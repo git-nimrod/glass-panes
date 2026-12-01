@@ -12,7 +12,7 @@ import javax.net.ssl.X509TrustManager
 /**
  * Android 6 does not trust ISRG Root X1, the Let's Encrypt root that most web sites now end at (ESPN's team logos, for one), so the
  * app's own downloads (pictures, logos) failed where the browser engine, with its own list, had no trouble. This adds that one root
- * (res/raw/isrg_root_x1.pem, SHA-256 96:BC:EC:06:...:DF:08:C6) to Android's own list for the app's HTTPS connections. Nothing is
+ * (res/raw/isrg_root_x1.crt, SHA-256 96:BC:EC:06:...:DF:08:C6) to Android's own list for the app's HTTPS connections. Nothing is
  * taken away: every certificate Android trusts is still trusted, and the browser engine is not touched.
  */
 object Roots {
