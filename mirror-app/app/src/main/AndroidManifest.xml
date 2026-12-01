@@ -18,9 +18,11 @@
     <!-- Wi-Fi for a fresh mirror, handed over by the installer (WifiSetup.kt): the app adds the network to Android's own settings -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <!-- Only granted when the app is built into the image as a privileged app (mirror-android-3 and later); ignored otherwise:
+    <!-- Only granted when the app is built into the image as a privileged app (the 2AO image from mirror-android-3 on); ignored otherwise:
          INSTALL_PACKAGES lets it install its own updates sent by Home Assistant (AppUpdate.kt), MANAGE_DEVICE_ADMINS lets it switch on
          its own screen-off admin (SystemSetup.kt). -->
+    <!-- going back to the version built into the mirror's image when an update keeps falling over (AppUpdate.rollback) -->
+    <uses-permission android:name="android.permission.DELETE_PACKAGES" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.INSTALL_PACKAGES" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.MANAGE_DEVICE_ADMINS" tools:ignore="ProtectedPermissions" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
@@ -35,7 +37,7 @@
         android:usesCleartextTraffic="true"
         android:persistent="true"
         android:hardwareAccelerated="true">
-        <!-- persistent: only counts for a built-in app (mirror-android-3 and later). Android then keeps the app's main process and starts
+        <!-- persistent: only counts for a built-in app (the 2AO image from mirror-android-3 on). Android then keeps the app's main process and starts
              it again if it ever dies; an app installed with adb ignores it. -->
 
         <!-- HOME category makes this the mirror's "home screen": Android starts it at boot

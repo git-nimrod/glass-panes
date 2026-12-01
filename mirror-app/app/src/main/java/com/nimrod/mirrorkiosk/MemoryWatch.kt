@@ -1,0 +1,22 @@
+package com.nimrod.mirrorkiosk
+
+/**
+ * Keeps telling the browser engine that memory is short while Android says it still is.
+ *
+ * Android sends onTrimMemory once each time the level rises, and the mirror can sit at "low" or "critical" for a long time. GeckoView
+ * reacts to that one message and then hears nothing more, so whatever the page allocates afterwards is kept. Every two minutes this
+ * reads Android's current level for the app (ActivityManager.getMyMemoryState) and, while it is RUNNING_LOW (10) or RUNNING_CRITICAL
+ * (15), or any level Android uses for a backgrounded app, sends Gecko "memory-pressure: low-memory" again (the same signal GeckoView
+ * itself sends for critical memory). Idea from the Glassworks project's legacy engine (MIT), measured there on an emulator only.
+ * Pure decision here so it is unit-tested; the timer is in MainActivity.
+ */
+object MemoryWatch {
+    const val EVERY_MS = 120_000L
+    const val RUNNING_LOW = 10            // ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+    const val RUNNING_CRITICAL = 15       // ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+    const val UI_HIDDEN = 20              // ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN: the screen is not ours, nothing to protect
+
+    /** Should the engine be told again? Low and critical while the page shows, and every background level from 40 up. */
+    fun shouldSignal(trimLevel: Int): Boolean =
+        trimLevel == RUNNING_LOW || trimLevel == RUNNING_CRITICAL || trimLevel >= 40
+}

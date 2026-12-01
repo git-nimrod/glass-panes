@@ -1,6 +1,7 @@
 package com.nimrod.mirrorkiosk
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -56,6 +57,23 @@ class UpdateLogicTest {
     @Test fun theStatusIsSafeJson() {
         val json = UpdateLogic.json(true, "failed", "a \"quoted\" \\ reason\n", 5, 10, 1300, key)
         assertTrue(json.startsWith("{\"can_install\":true,\"state\":\"failed\",\"detail\":\"a 'quoted' ' reason'\""))
-        assertTrue(json.endsWith("\"version_code\":1300,\"cert_sha256\":[\"" + key.first() + "\"]}"))
+        assertTrue(json.endsWith("\"version_code\":1300,\"running_version_code\":-1,\"cert_sha256\":[\"" + key.first() + "\"]}"))
+        assertTrue(UpdateLogic.json(true, "idle", "", 0, 0, 1302, key, 1301).contains("\"version_code\":1302,\"running_version_code\":1301,"))
+    }
+
+    @Test fun restartOnlyWhenOldCodeRunsAPersistentBuiltInApp() {
+        assertTrue(UpdateLogic.needsRestart(1301, 1302, persistentSystemApp = true, alreadyTriedFor = -1))
+        assertFalse(UpdateLogic.needsRestart(1302, 1302, true, -1))           // the new code runs: nothing to do
+        assertFalse(UpdateLogic.needsRestart(1301, 1302, false, -1))          // an adb-installed app restarts normally
+        assertFalse(UpdateLogic.needsRestart(1301, 1302, true, 1302))         // already asked once for this version: never loop
+        assertTrue(UpdateLogic.needsRestart(1302, 1303, true, 1302))          // a later update asks again
+        assertFalse(UpdateLogic.needsRestart(-1, 1302, true, -1))             // unknown running version: do nothing
+    }
+
+    @Test fun goingBackToTheBuiltInCopyDropsTheScreenAdminFirst() {
+        // Android refuses to remove an active device admin's updates (DELETE_FAILED_DEVICE_POLICY_MANAGER, on the mirror Nov 30)
+        org.junit.Assert.assertTrue(UpdateLogic.dropAdminFirst("built_in", adminActive = true))
+        org.junit.Assert.assertFalse(UpdateLogic.dropAdminFirst("built_in", adminActive = false))
+        org.junit.Assert.assertFalse(UpdateLogic.dropAdminFirst("file", adminActive = true))     // installing over it is a replace
     }
 }

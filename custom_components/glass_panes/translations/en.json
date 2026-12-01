@@ -62,6 +62,10 @@
         "endpoint": {
           "name": "Mirror address",
           "description": "Where the display's Mirror Kiosk app listens, such as mirror.local:8099 (host and port only). Empty removes it. The mirror key cannot be set here; use the builder."
+        },
+        "presence_sensor": {
+          "name": "Other presence sensor",
+          "description": "Optional: a binary sensor (a radar presence sensor, for example) that also counts as someone at the mirror, for a room too dark for the camera. Empty: the camera alone."
         }
       }
     },
@@ -113,7 +117,7 @@
     },
     "create_pane": {
       "name": "Create pane",
-      "description": "Make a new pane, blank or as a copy of another. Administrators only.",
+      "description": "Make a new pane: blank, a copy of another, or showing one of your Home Assistant dashboards. Administrators only.",
       "fields": {
         "name": {
           "name": "Name",
@@ -126,6 +130,14 @@
         "copy_from": {
           "name": "Copy from",
           "description": "The id of a pane to copy."
+        },
+        "dashboard": {
+          "name": "Dashboard",
+          "description": "Instead: show this Home Assistant dashboard view, filling the pane, like ang-day/today (the end of the dashboard's address)."
+        },
+        "dashboard_options": {
+          "name": "Dashboard look",
+          "description": "Optional: dark, hide_header, transparent (each true or false), zoom (0.5 to 2)."
         }
       }
     },
@@ -159,6 +171,58 @@
         }
       }
     },
+    "set_mirror_swipes": {
+      "name": "Set mirror swipes",
+      "description": "Turn swipe between panes on or off on a display's mirror, choose the panes a swipe steps through, in order (an empty list: all of them), and tune it. Needs a mirror app with swipes (tuning: Mirror app 1.0.0 or the Linux kiosk). Administrators only.",
+      "fields": {
+        "display": {
+          "name": "Display",
+          "description": "The display's id."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "On or off."
+        },
+        "panes": {
+          "name": "Panes",
+          "description": "Pane ids, in the order a swipe steps through them. An empty list means all panes."
+        },
+        "arms": {
+          "name": "Arm swipes",
+          "description": "A sweep of the whole arm counts."
+        },
+        "hands": {
+          "name": "Hand swipes",
+          "description": "A small, quick flick of the hand at chest height counts."
+        },
+        "sensitivity": {
+          "name": "Sensitivity",
+          "description": "high counts a shorter, slower sweep; low wants a longer, quicker one."
+        },
+        "rotation": {
+          "name": "Camera turned",
+          "description": "How the mirror's camera picture is turned from upright: 0, 90, 180 or 270 (270 on the tested Android mirror)."
+        },
+        "mirrored": {
+          "name": "Camera mirrored",
+          "description": "The camera picture already looks like a mirror (swipes go the wrong way otherwise)."
+        }
+      }
+    },
+    "set_up_mirror_gestures": {
+      "name": "Set up mirror gestures",
+      "description": "Start the gesture setup on a display's mirror. The mirror's own screen leads it: stand still, sweep an arm ten times towards your left and ten towards your right, then flick a hand ten times each way. It keeps only movement numbers, never a picture, and tunes swipes to the people who did it. Stop ends it with nothing saved; forget drops everything it learned. Needs Mirror app 1.0.0 or newer. Administrators only.",
+      "fields": {
+        "display": {
+          "name": "Display",
+          "description": "The display's id."
+        },
+        "action": {
+          "name": "Action",
+          "description": "start, stop or forget."
+        }
+      }
+    },
     "set_mirror_presence": {
       "name": "Set mirror presence",
       "description": "Turn camera presence on or off on a display's mirror. Administrators only.",
@@ -170,6 +234,86 @@
         "enabled": {
           "name": "Enabled",
           "description": "On or off."
+        }
+      }
+    },
+    "tune_mirror_engine": {
+      "name": "Tune mirror engine memory",
+      "description": "Change the mirror browser engine's memory settings; give any of them. They apply when the mirror app starts again (set Restart now). 0 puts Firefox's own value back. Administrators only.",
+      "fields": {
+        "display": {
+          "name": "Display",
+          "description": "The display's id."
+        },
+        "gpu_process": {
+          "name": "Separate GPU process",
+          "description": "Off draws in the app's own process."
+        },
+        "crash_helper": {
+          "name": "Crash reporter process",
+          "description": "Off leaves out Firefox's crash reporter."
+        },
+        "back_cache": {
+          "name": "Keep old pages for Back",
+          "description": "Off frees memory after a reload; the mirror never goes back."
+        },
+        "keep_process": {
+          "name": "Keep a page process",
+          "description": "Off (the default from Mirror app 1.0.0) lets the engine's page process end when the last page or browser box closes, and starts no spare one, so its memory comes back; the next browser box takes a little longer to appear. On keeps one alive, as Firefox does. Applies at the app's next start."
+        },
+        "image_cache": {
+          "name": "Picture cache share",
+          "description": "Decoded pictures may use 1/N of the RAM: 4 to 32 (Firefox uses 4, a quarter). 0 = Firefox's own."
+        },
+        "image_expire_s": {
+          "name": "Unused picture expiry",
+          "description": "Seconds before a picture nobody draws may be thrown away: 5 to 60 (Firefox uses 60). 0 = Firefox's own."
+        },
+        "frame_rate": {
+          "name": "Animation frame rate cap",
+          "description": "15 to 60 frames a second. 0 = the screen's own rate."
+        },
+        "restart": {
+          "name": "Restart now",
+          "description": "Restart the mirror app so the settings take effect (about half a minute)."
+        }
+      }
+    },
+    "rollback_mirror_app": {
+      "name": "Roll back mirror app",
+      "description": "Put back the last version of the mirror app that ran well (or the one built into the mirror's image). The mirror also does this by itself when a new version keeps stopping before it has run 3 minutes. Administrators only.",
+      "fields": {
+        "display": {
+          "name": "Display",
+          "description": "The display's id."
+        }
+      }
+    },
+    "set_mirror_renderer": {
+      "name": "Set mirror renderer",
+      "description": "How the mirror draws panes. native (the default from Mirror app 1.0.0) draws them with Android views and uses the browser engine only for the widgets it can't draw itself, each in a small box over its spot; web draws every pane in the browser engine. Applies when the mirror app starts again. Administrators only.",
+      "fields": {
+        "display": {
+          "name": "Display",
+          "description": "The display's id."
+        },
+        "mode": {
+          "name": "Renderer",
+          "description": "web or native."
+        },
+        "restart": {
+          "name": "Restart now",
+          "description": "Restart the mirror app so it applies now."
+        }
+      }
+    },
+    "free_mirror_memory": {
+      "name": "Free mirror memory",
+      "description": "Ask the mirror's browser engine to free what it can now: caches, decoded pictures, unused script memory. Administrators only.",
+      "fields": {
+        "display": {
+          "name": "Display",
+          "description": "The display's id."
         }
       }
     },
@@ -529,6 +673,10 @@
           "name": "Fade",
           "description": "Fade widgets in and out when their show-when rule switches them (new panes start with this on)."
         },
+        "fade_s": {
+          "name": "Fade s",
+          "description": "How long a fade takes, in seconds (0.6 to 2; 0.6 when left out). Needs fade on."
+        },
         "burn_in_saver": {
           "name": "Burn in saver",
           "description": "Drift the whole pane a few pixels very slowly, against burn-in on screens left on for hours."
@@ -616,6 +764,16 @@
           "description": "How long to show it (10 to 600, default 120)."
         }
       }
+    },
+    "stop_preview": {
+      "name": "End a draft preview now",
+      "description": "End a preview_draft early: the display goes back to its own pane straight away. Nothing is saved or discarded. Administrators only.",
+      "fields": {
+        "display": {
+          "name": "Display",
+          "description": "The display's id (as list_panes' displays or the builder show it)."
+        }
+      }
     }
   },
   "entity": {
@@ -627,7 +785,46 @@
           "on": "Always on",
           "off": "Always off"
         }
+      },
+      "presence_sensitivity": {
+        "state": {
+          "up_close": "Up close only",
+          "near": "Near",
+          "normal": "Normal",
+          "wide": "Across the room",
+          "anything": "Anything it sees"
+        }
+      },
+      "presence_hold": {
+        "state": {
+          "s30": "30 seconds",
+          "s60": "1 minute",
+          "s120": "2 minutes",
+          "s300": "5 minutes"
+        }
+      },
+      "update_style": {
+        "state": {
+          "live": "Live",
+          "calm": "Calm",
+          "still": "Still (e-ink)"
+        }
+      },
+      "fade_in": {
+        "state": {
+          "off": "Off",
+          "half": "0.5 seconds",
+          "s1": "1 second",
+          "s2": "2 seconds",
+          "s3": "3 seconds"
+        }
       }
+    }
+  },
+  "issues": {
+    "mirror_offline": {
+      "title": "Mirror {name} isn't answering",
+      "description": "Home Assistant hasn't reached the Glass Panes app on {name} for 15 minutes. Check that the mirror has power and Wi-Fi. If it is on, open the mirror's Settings in the Glass Panes builder to see its last status. This message goes away by itself once the mirror answers again."
     }
   }
 }

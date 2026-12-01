@@ -44,6 +44,8 @@ export function rss(ctx) {
       if (meta) d.appendChild(el('div', 'gp-label', meta));
       ctx.root.appendChild(d);
     });
+    // only whole stories: one that would hang past the bottom of the box goes (a grow-to-fit widget keeps them all)
+    if (!ctx.auto) { const box = ctx.root, stories = box.querySelectorAll('.gp-story'); for (let i = stories.length - 1; i > 0 && box.scrollHeight > box.clientHeight + 1; i--) stories[i].remove(); }
     if (!pick.length) ctx.root.appendChild(el('div', 'gp-dim', !o.url ? 'Add a feed address in More options' : r.problem && !(r.items || []).length ? 'News unavailable' : 'Slow news day.'));
   };
   const load = async () => {

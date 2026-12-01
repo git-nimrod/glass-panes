@@ -62,6 +62,30 @@
           "style": {}
         },
         {
+          "id": "bars",
+          "label": "Bars",
+          "options": {
+            "style": "bars"
+          },
+          "style": {}
+        },
+        {
+          "id": "flip",
+          "label": "Flip cards",
+          "options": {
+            "style": "flip"
+          },
+          "style": {}
+        },
+        {
+          "id": "words",
+          "label": "In words",
+          "options": {
+            "style": "words"
+          },
+          "style": {}
+        },
+        {
           "id": "galactic",
           "label": "Galactic",
           "options": {
@@ -78,13 +102,50 @@
         "format",
         "show_seconds",
         "face",
-        "timezone"
+        "card_colors",
+        "timezone",
+        "second_timezone",
+        "second_label"
       ]
     },
     "date": {
       "label": "Date",
-      "description": "Today's date, or another day's, in the format you choose.",
-      "slots": {}
+      "description": "Today's date, or another day's, in the format you choose, or on flip cards.",
+      "slots": {},
+      "looks": [
+        {
+          "id": "text",
+          "label": "Text",
+          "options": {
+            "cards": "none"
+          },
+          "style": {}
+        },
+        {
+          "id": "stack",
+          "label": "Card stack",
+          "options": {
+            "cards": "stack"
+          },
+          "style": {}
+        },
+        {
+          "id": "big",
+          "label": "One big card",
+          "options": {
+            "cards": "big"
+          },
+          "style": {}
+        },
+        {
+          "id": "row",
+          "label": "Card row",
+          "options": {
+            "cards": "row"
+          },
+          "style": {}
+        }
+      ]
     },
     "text": {
       "label": "Text",
@@ -116,6 +177,38 @@
       "description": "A full-screen looping video, played by the display app itself.",
       "slots": {}
     },
+    "camera": {
+      "label": "Camera",
+      "description": "A live picture from a camera, only while the widget is on screen (and, by default, only while someone is at the mirror). Nothing is shown or fetched otherwise.",
+      "slots": {
+        "entity": {
+          "kind": "entity",
+          "domains": [
+            "camera"
+          ],
+          "required": false,
+          "label": "Camera"
+        }
+      },
+      "looks": [
+        {
+          "id": "rounded",
+          "label": "Rounded with name",
+          "options": {
+            "look": "rounded"
+          },
+          "style": {}
+        },
+        {
+          "id": "plain",
+          "label": "Plain",
+          "options": {
+            "look": "plain"
+          },
+          "style": {}
+        }
+      ]
+    },
     "divider": {
       "label": "Divider line",
       "description": "A line between sections, in several styles, or a rounded box that frames a group of widgets.",
@@ -135,7 +228,7 @@
     },
     "message": {
       "label": "Message",
-      "description": "A friendly line that rotates through your list, or the text of an entity.",
+      "description": "A line of text that rotates through your list, or the text of an entity.",
       "slots": {
         "entity": {
           "kind": "entity",
@@ -253,7 +346,7 @@
     },
     "calendar_agenda": {
       "label": "Calendar agenda",
-      "description": "Your next events from one or more calendars.",
+      "description": "Your next events from one or more calendars, as a list or a month, two-week or week grid.",
       "needs": "one or more calendar entities",
       "slots": {
         "calendars": {
@@ -264,11 +357,64 @@
           "required": true,
           "label": "Calendars"
         }
-      }
+      },
+      "looks": [
+        {
+          "id": "list",
+          "label": "List",
+          "options": {
+            "view": "list"
+          },
+          "style": {}
+        },
+        {
+          "id": "month",
+          "label": "Month grid",
+          "options": {
+            "view": "month"
+          },
+          "style": {}
+        },
+        {
+          "id": "poster",
+          "label": "Poster month",
+          "options": {
+            "view": "month",
+            "face": "poster"
+          },
+          "style": {}
+        },
+        {
+          "id": "two_weeks",
+          "label": "Two weeks",
+          "options": {
+            "view": "two_weeks"
+          },
+          "style": {}
+        },
+        {
+          "id": "week",
+          "label": "Week",
+          "options": {
+            "view": "week"
+          },
+          "style": {}
+        }
+      ],
+      "basics": [
+        "show_all_day",
+        "face",
+        "grid_lines",
+        "week_numbers",
+        "agenda_side",
+        "cell",
+        "week_start",
+        "color_mode"
+      ]
     },
     "todo_list": {
       "label": "To-do list",
-      "description": "The open items of a to-do list.",
+      "description": "The open items of a to-do list, as a list or as paper sticky notes.",
       "needs": "a to-do list entity",
       "slots": {
         "list": {
@@ -279,7 +425,29 @@
           "required": true,
           "label": "To-do list"
         }
-      }
+      },
+      "looks": [
+        {
+          "id": "list",
+          "label": "List",
+          "options": {
+            "look": "list"
+          },
+          "style": {}
+        },
+        {
+          "id": "sticky",
+          "label": "Sticky notes",
+          "options": {
+            "look": "sticky"
+          },
+          "style": {}
+        }
+      ],
+      "basics": [
+        "max_items",
+        "note_color"
+      ]
     },
     "now_playing": {
       "label": "Now playing",
@@ -404,8 +572,8 @@
       },
       "looks": [
         {
-          "id": "scorebug",
-          "label": "Scorebug",
+          "id": "scores",
+          "label": "Scores",
           "options": {
             "layout": "rows",
             "head_top": false
@@ -446,6 +614,11 @@
         "game_day_only",
         "show_next"
       ]
+    },
+    "ha_dashboard": {
+      "label": "Home Assistant dashboard",
+      "description": "A Lovelace dashboard view with all its cards, HACS ones too. Size it to the pane for a whole dashboard. Uses more memory.",
+      "slots": {}
     },
     "rss": {
       "label": "News from a web feed",
@@ -560,7 +733,7 @@
     },
     "radar": {
       "label": "Weather radar",
-      "description": "A live radar map: the US colour composite for your area, a radar camera or image entity, or any radar picture on the web, in a frame made for glass.",
+      "description": "Live NOAA radar over a map round your home, a radar camera or image, or any radar picture, framed for glass.",
       "group": "home",
       "slots": {
         "entity": {
@@ -601,8 +774,8 @@
       ],
       "basics": [
         "source",
-        "region",
-        "layers",
+        "zoom",
+        "map",
         "url",
         "dim",
         "show_updated"
@@ -866,6 +1039,38 @@
         "units",
         "max_flights",
         "labels"
+      ]
+    },
+    "countdown": {
+      "label": "Countdown",
+      "description": "Days until a date (12-25 every year, or once) or until the next event on a calendar, as a big number or one line.",
+      "slots": {
+        "calendar": {
+          "kind": "entity",
+          "domains": [
+            "calendar"
+          ],
+          "required": false,
+          "label": "Calendar (optional)"
+        }
+      },
+      "looks": [
+        {
+          "id": "big",
+          "label": "Big number",
+          "options": {
+            "style": "big"
+          },
+          "style": {}
+        },
+        {
+          "id": "line",
+          "label": "One line",
+          "options": {
+            "style": "line"
+          },
+          "style": {}
+        }
       ]
     }
   }

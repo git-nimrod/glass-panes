@@ -33,4 +33,15 @@ class OriginsTest {
         assertFalse(Origins.same("", ""))                                            // no page set: nothing is allowed
         assertEquals("http://a:80", Origins.of("http://A/"))
     }
+
+    @Test fun onlyThePlayersOwnPageSkipsTheKeyOnTheMirror() {
+        val page = "http://homeassistant.local:8123"
+        assertFalse(Origins.localNeedsKey("/video/start", page, page))                 // the player itself
+        assertTrue(Origins.localNeedsKey("/update/rollback", "", page))                // an <img> in a foreign frame sends no Origin
+        assertTrue(Origins.localNeedsKey("/renderer", "http://evil.example", page))
+        assertTrue(Origins.localNeedsKey("/esphome/key/forget", "null", page))
+        assertFalse(Origins.localNeedsKey("/alive", "", page))                         // harmless calls an older player makes with no-cors
+        assertFalse(Origins.localNeedsKey("/brightness/40", "", page))
+        assertFalse(Origins.localNeedsKey("/video/stop", "", page))
+    }
 }

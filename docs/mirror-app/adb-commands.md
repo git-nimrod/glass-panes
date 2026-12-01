@@ -1,10 +1,10 @@
 # `adb`, `fastboot` and `scrcpy` command glossary
 
-This page lists every command the guides use with the mirror: what it does, when you need it, and what it can break. You don't need to read it top to bottom. Look a command up when a guide sends you here.
+This page lists every command the guides use with the mirror: what it does, when you need it, and what it can break. Look up a command when a guide links here.
 
 Run them all in **PowerShell**, on the computer plugged into the mirror's micro-USB port. Words in `<angle brackets>` are placeholders for your own values.
 
-**Where the tools come from:** `adb` and `fastboot` are part of Google's *Platform-Tools*, which Android Studio's SDK Manager installs. `scrcpy` is a separate free tool (`winget install Genymobile.scrcpy`). If you don't want to type the folder every time, add it to the path for the current window:
+**Where the tools come from:** `adb` and `fastboot` are part of Google's *Platform-Tools*, which Android Studio's SDK Manager installs. `scrcpy` is a separate free tool (`winget install Genymobile.scrcpy`). To avoid typing the folder each time, add it to the path for the current window:
 
 ```powershell
 $env:Path += ";$env:LOCALAPPDATA\Android\Sdk\platform-tools"
@@ -18,9 +18,35 @@ $env:Path += ";$env:LOCALAPPDATA\Android\Sdk\platform-tools"
 |---|---|---|
 | `adb devices -l` | Lists connected devices. The mirror should say **`device`**. `unauthorized` means the mirror does not trust your computer's key (on a mirror flashed by the installer, use the computer that ran it; flashed by hand, see [Install by hand](install-android-lululemon-studio.md#install-by-hand)). An empty list means there is no connection. Try another cable or port, or wait, because it takes about 3 to 5 minutes after boot | ✅ |
 | `adb kill-server` | Stops the background `adb` helper so the next command starts a fresh one. You need this after you swap the key in `%USERPROFILE%\.android\`, because an old helper keeps using the old key | ✅ |
-| `scrcpy` (or `scrcpy -w`) | Shows the mirror's screen in a window on your computer, and lets you click it with the mouse (the mirror's own touch screen does not work). `-w` keeps the mirror awake. The first time, the mirror may ask **"Allow USB debugging?"**. Tick *Always allow* and click OK | ✅ |
+| `scrcpy` (or `scrcpy -w`) | Shows the mirror's screen in a window on your computer, and lets you click it with the mouse (the mirror's own touch screen does not work). `-w` keeps the mirror awake. It needs adb to say `device` first; for **"Allow USB debugging?"** see [the next section](#approving-allow-usb-debugging-with-no-touch-screen) | ✅ |
+| `scrcpy --otg --keyboard=aoa --mouse=disabled` | Makes your computer's keyboard act as a USB keyboard on the mirror, without adb, so you can answer **"Allow USB debugging?"** with Tab, Space and Enter. Run `adb kill-server` first. See [the next section](#approving-allow-usb-debugging-with-no-touch-screen) | ✅ |
 | `adb shell ip -f inet addr show wlan0` | Prints the mirror's Wi-Fi address (look for `inet 192.168...`) | ✅ |
-| `adb shell wm size` | Prints the screen size. On the reference mirror: `1920x1080` (the panel is landscape-native; the picture is turned to portrait) | ✅ |
+| `adb shell wm size` | Prints the screen size. On the tested unit: `1920x1080` (the panel is landscape-native; the picture is turned to portrait) | ✅ |
+
+
+### Approving "Allow USB debugging?" with no touch screen
+
+When a computer the mirror doesn't know yet plugs in, Android shows **Allow USB debugging?** on the mirror and `adb devices -l` says `unauthorized` until someone answers it. The mirror's touch screen doesn't work, and the normal `scrcpy` window needs adb, so it can't help yet. `scrcpy --otg` works without adb: it makes your computer's keyboard act like a USB keyboard plugged into the mirror. (Idea from the [lululemon-mirror-repurpose](https://github.com/TimStewartJ/lululemon-mirror-repurpose) project.)
+
+1. Plug in the mirror, wake its screen, and run `adb devices -l`. It should say `unauthorized`, and the mirror's screen should show **Allow USB debugging?**.
+2. Stop adb, because it holds the USB connection that scrcpy needs. This also ends any other adb session on this computer:
+   ```powershell
+   adb kill-server
+   ```
+3. Start the keyboard window:
+   ```powershell
+   scrcpy --otg --keyboard=aoa --mouse=disabled
+   ```
+   The window stays empty. It's only a keyboard, not a picture of the mirror.
+4. Click into that window, but **watch the mirror's screen**. Press **Tab** (or **Shift+Tab**) until **Always allow from this computer** is highlighted and press **Space** to tick it. Then Tab to **OK** (or **Allow**) and press **Enter**. Where the highlight starts can vary, so look before each key instead of typing a fixed sequence.
+5. Close the scrcpy window and check:
+   ```powershell
+   adb start-server
+   adb devices -l
+   ```
+   **Expected:** the mirror listed as `device`.
+
+If the question disappeared from the mirror's screen when adb stopped, close scrcpy, run `adb devices -l` again so it comes back, and repeat from step 2. Don't press keys while the question isn't showing. If scrcpy can't open the mirror on Windows, see scrcpy's [OTG notes](https://github.com/Genymobile/scrcpy/blob/master/doc/otg.md).
 
 ## The app
 

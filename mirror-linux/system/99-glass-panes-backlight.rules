@@ -1,0 +1,2 @@
+# Let the Glass Panes agent (group glasspanes) set the screen light. Nothing else is opened up.
+SUBSYSTEM=="backlight", ACTION=="add", RUN+="/bin/chgrp glasspanes /sys%p/brightness", RUN+="/bin/chmod g+w /sys%p/brightness"

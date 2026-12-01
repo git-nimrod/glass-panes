@@ -14,13 +14,15 @@ import copy
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
 from . import bindings as bindings_lib
 from . import displays as displays_lib
 from . import groups as groups_lib
 from . import media as media_lib
-from .const import DOMAIN, LOGGER
+from . import panes as panes_lib
+from .const import DOMAIN, LOGGER, SIGNAL_PANES_CHANGED
 
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.bindings"          # kept under this name so existing installs keep their bindings
@@ -31,23 +33,39 @@ DRAFTS_KEY = f"{DOMAIN}.drafts"
 GROUPS_KEY = f"{DOMAIN}.groups"
 
 
+async def _keep_unreadable(hass: HomeAssistant, key: str, stored: Any, problems: list[str]) -> None:
+    """A whole file this version can't read (say, from a newer version) is copied to <key>.unreadable before anything can be saved
+    over it, so going back to an older version never loses it for good."""
+    LOGGER.warning("Stored %s can't be read by this version and was copied to %s.unreadable: %s", key, key, "; ".join(problems[:5]))
+    await Store(hass, STORAGE_VERSION, f"{key}.unreadable", private=True).async_save(stored)
+
+
 class BindingsStore:
-    """The current bindings document, loaded once and saved whenever it is replaced."""
+    """The current bindings document, loaded once and saved whenever it is replaced. A pane's bindings this version can't read are
+    set aside and written back on every save (like PaneStore), so a version change never erases them."""
 
     def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY, private=True)
         self.data: dict[str, Any] = bindings_lib.empty()
+        self.set_aside: dict[str, Any] = {}
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
         if stored is None:
             return
-        problems = bindings_lib.validate(stored)
-        if problems:
-            # keep running with nothing bound rather than half-trusting a damaged file
-            LOGGER.warning("Stored bindings are not valid and were ignored: %s", "; ".join(problems[:5]))
+        if not isinstance(stored, dict) or not isinstance(stored.get("bindings"), dict) or stored.get("schema_version") != bindings_lib.SCHEMA_VERSION:
+            await _keep_unreadable(self._hass, STORAGE_KEY, stored, ["not a bindings document this version knows"])
             return
-        self.data = stored
+        good: dict[str, Any] = {}
+        for pane_id, widgets in stored["bindings"].items():
+            problems = bindings_lib.validate({"schema_version": bindings_lib.SCHEMA_VERSION, "bindings": {pane_id: widgets}})
+            if problems:
+                LOGGER.warning("Stored bindings of pane '%s' can't be read by this version; kept as they were: %s", pane_id, "; ".join(problems[:3]))
+                self.set_aside[pane_id] = widgets
+            else:
+                good[pane_id] = widgets
+        self.data = {"schema_version": bindings_lib.SCHEMA_VERSION, "bindings": good}
 
     async def async_set(self, document: Any) -> list[str]:
         """Replace everything. Returns the problems found; nothing is saved if there are any."""
@@ -55,7 +73,10 @@ class BindingsStore:
         if problems:
             return problems
         self.data = copy.deepcopy(document)
-        await self._store.async_save(self.data)
+        for pane_id in self.data["bindings"]:
+            self.set_aside.pop(pane_id, None)          # bindings saved now for that pane replace the old ones
+        await self._store.async_save({**self.data, "bindings": {**self.set_aside, **self.data["bindings"]}})
+        async_dispatcher_send(self._hass, SIGNAL_PANES_CHANGED)     # a pane on screen picks up its new entities (pane_revision)
         return []
 
 
@@ -75,6 +96,8 @@ class PaneStore:
         if not isinstance(stored, dict) or not isinstance(stored.get("panes"), dict):
             return
         for pane_id, pane in stored["panes"].items():
+            if panes_lib.upgrade_pane(pane):
+                LOGGER.info("Saved pane '%s' used the sports layout taken out in 1.0 (bug): it shows the score rows now", pane_id)
             problems = check(pane)
             if problems or not isinstance(pane, dict) or pane.get("id") != pane_id:
                 LOGGER.warning("Saved pane '%s' is not valid for this version, so it is not shown; it is kept as it was: %s",
@@ -105,21 +128,29 @@ class DisplayStore:
     `private=True` makes Home Assistant write the file readable by its own user only, because it can hold a mirror's key."""
 
     def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, DISPLAYS_KEY, private=True)
         self.displays: dict[str, dict[str, Any]] = {}
+        self.set_aside: dict[str, Any] = {}             # records this version can't read; written back unchanged (see async_load)
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
         if stored is None:
             return
-        problems = displays_lib.validate_document(stored)
-        if problems:
-            LOGGER.warning("Stored displays are not valid and were ignored: %s", "; ".join(problems[:5]))
+        if not isinstance(stored, dict) or not isinstance(stored.get("displays"), dict) or stored.get("schema_version") != displays_lib.SCHEMA_VERSION:
+            await _keep_unreadable(self._hass, DISPLAYS_KEY, stored, ["not a displays document this version knows"])
             return
-        self.displays = stored["displays"]
+        for display_id, record in stored["displays"].items():
+            problems = displays_lib.validate_document({"schema_version": displays_lib.SCHEMA_VERSION, "displays": {display_id: record}})
+            if problems:
+                # set aside, not dropped: its mirror key, address and login stay in the file, and removal still revokes the login
+                LOGGER.warning("Stored display '%s' can't be read by this version; kept as it was: %s", display_id, "; ".join(problems[:3]))
+                self.set_aside[display_id] = record
+            else:
+                self.displays[display_id] = record
 
     async def async_save(self) -> None:
-        await self._store.async_save({"schema_version": displays_lib.SCHEMA_VERSION, "displays": self.displays})
+        await self._store.async_save({"schema_version": displays_lib.SCHEMA_VERSION, "displays": {**self.set_aside, **self.displays}})
 
 
 class MediaStore:
@@ -171,6 +202,7 @@ class DraftStore:
             if not isinstance(draft, dict) or not isinstance(draft.get("pane"), dict) or not isinstance(draft.get("bindings", {}), dict):
                 LOGGER.warning("A saved draft '%s' is not valid and was dropped", draft_id)
                 continue
+            panes_lib.upgrade_pane(draft["pane"])
             problems = check(draft["pane"])
             if problems:
                 LOGGER.warning("A saved draft '%s' is not valid and was dropped: %s", draft_id, "; ".join(problems[:3]))
@@ -196,6 +228,7 @@ class GroupStore:
         if isinstance(stored, dict) and isinstance(stored.get("groups"), dict):
             for group_id, group in stored["groups"].items():
                 if groups_lib.is_stored_group(group_id, group):
+                    panes_lib.upgrade_widgets(group["widgets"])
                     self.groups[group_id] = group
                 else:
                     LOGGER.warning("A saved widget group is not valid and was ignored: %s", group_id)

@@ -50,6 +50,57 @@ class VideoLayer(
     var framesShown = 0L
         private set
 
+    // ---- smoothness report (diary, every 30 s while a video plays): frames per second on screen, stalls (a gap between frames
+    // over 150 ms), how often and how long the main thread was held (the TextureView only gets a new frame on screen when the main
+    // thread is free), and buffering (the player waiting for data from Home Assistant).
+    private var lastFrameAt = 0L
+    private var windowFrames = 0
+    private var windowStart = 0L
+    private var stalls = 0
+    private var longestStall = 0L
+    private var held = 0
+    private var longestHeld = 0L
+    private var buffering = 0
+    private var tickExpected = 0L
+    private val tick = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            if (tickExpected > 0) { val late = now - tickExpected; if (late > 150) { held++; longestHeld = maxOf(longestHeld, late) } }
+            tickExpected = now + 100
+            main.postDelayed(this, 100)
+        }
+    }
+    private val report = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            val secs = (now - windowStart) / 1000.0
+            if (secs > 0) note(String.format(java.util.Locale.ROOT, "smoothness: %.1f fps, %d stalls (longest %d ms), main thread held %dx (longest %d ms), buffering %dx",
+                windowFrames / secs, stalls, longestStall, held, longestHeld, buffering))
+            resetWindow(now)
+            main.postDelayed(this, 30_000)
+        }
+    }
+    private fun resetWindow(now: Long) { windowStart = now; windowFrames = 0; stalls = 0; longestStall = 0; held = 0; longestHeld = 0; buffering = 0 }
+    private fun startReport() {
+        stopReport(); resetWindow(SystemClock.uptimeMillis()); lastFrameAt = 0; tickExpected = 0
+        main.post(tick); main.postDelayed(report, 30_000)
+    }
+    private fun stopReport() { main.removeCallbacks(tick); main.removeCallbacks(report) }
+
+    /**
+     * Degrees the layer turns the picture itself: a wide video (1920 x 1080, the shape this mirror's video chip decodes smoothly) on a
+     * tall screen is turned 90 degrees to fill it, with no setting and no flag in the file. 0 = shown as stored.
+     */
+    private var turn = 0
+
+    /** The frame on screen now, for the screen capture (null when no video is up). Main thread. */
+    fun frame(): Pair<android.graphics.Bitmap, android.graphics.Rect>? {
+        val v = view ?: return null
+        if (!v.isAvailable) return null
+        val b = try { v.getBitmap(v.width, v.height) } catch (e: Throwable) { null } ?: return null
+        return b to android.graphics.Rect(v.left, v.top, v.right, v.bottom)
+    }
+
     fun play(wanted: String) {
         when (VideoLogic.decide(view != null, url, shown, wanted)) {
             VideoLogic.Start.IGNORE -> return
@@ -83,6 +134,7 @@ class VideoLayer(
 
     /** Takes the video away and shows what is under it. [finalState] is what /status says afterwards. */
     fun stop(finalState: String = "stopped") {
+        stopReport()
         val v = view
         gate.newPlayer()                          // late callbacks from the old player change nothing
         releasePlayer()
@@ -108,6 +160,7 @@ class VideoLayer(
         val target = url ?: return
         val g = gate.newPlayer()
         val mp = MediaPlayer()
+        readRotation(target)
         player = mp
         try {
             mp.setSurface(s)
@@ -121,14 +174,26 @@ class VideoLayer(
                 gate.prepared(g)
                 p.start()
                 set("playing")
+                startReport()
+                note("playing " + p.videoWidth + "x" + p.videoHeight + if (turn != 0) " turned $turn degrees to fill the tall screen" else if (rotation != 0) " turned $rotation degrees by its flag" else "")
                 // a device that never reports its first frame must not keep the old picture up for long
                 main.postDelayed({ if (gate.stillTimedOut(g)) dropStill("no first-frame report") }, VideoLogic.STILL_MAX_MS)
             }
             mp.setOnInfoListener { _, what, _ ->
-                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) gate.renderingStarted(g)
+                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) { gate.renderingStarted(g); note("first frame on screen") }
+                if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) { buffering++; note("buffering (waiting for data)") }
+                if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) note("buffering over")
                 false
             }
-            mp.setOnVideoSizeChangedListener { _, w, h -> if (g == gate.gen) view?.setVideoSize(w, h) }
+            // A video stored landscape with a 90 or 270 degree rotation flag (1920x1080 frames the decoder handles in hardware, shown
+            // upright as 1080x1920): the player reports the stored size, so the box is fitted to the turned one.
+            mp.setOnVideoSizeChangedListener { _, w, h ->
+                if (g != gate.gen || w <= 0 || h <= 0) return@setOnVideoSizeChangedListener
+                // a wide video on a tall screen (and no rotation flag of its own): turn it to fill the screen
+                turn = if (rotation == 0 && w > h && root.height > root.width) 90 else 0
+                view?.turn = turn
+                if ((if (turn != 0) turn else rotation) % 180 == 90) view?.setVideoSize(h, w) else view?.setVideoSize(w, h)
+            }
             mp.setOnErrorListener { _, what, extra ->
                 if (g == gate.gen) fail("$what/$extra")
                 true
@@ -141,6 +206,19 @@ class VideoLayer(
         } catch (e: Exception) {
             fail("1/0 " + e.javaClass.simpleName)                  // 1 = MEDIA_ERROR_UNKNOWN
         }
+    }
+
+    /** The video's rotation flag (0, 90, 180, 270), read on a thread before the player has its size (MediaMetadataRetriever, API 10). */
+    @Volatile private var rotation = 0
+    private fun readRotation(target: String) {
+        rotation = 0
+        Thread({
+            val r = android.media.MediaMetadataRetriever()
+            try {
+                r.setDataSource(target, HashMap())
+                rotation = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            } catch (e: Exception) { } finally { try { r.release() } catch (e: Exception) { } }
+        }, "video-rotation").start()
     }
 
     private fun fail(what: String) {
@@ -182,6 +260,7 @@ class VideoLayer(
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
         if (view?.surfaceTexture !== st) return
+        note("surface ready " + width + "x" + height)
         surface?.release()
         surface = Surface(st)
         if (player == null && url != null) {
@@ -207,6 +286,10 @@ class VideoLayer(
 
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
         framesShown++
+        windowFrames++
+        val now = SystemClock.uptimeMillis()
+        if (lastFrameAt > 0) { val gap = now - lastFrameAt; if (gap > 150) { stalls++; longestStall = maxOf(longestStall, gap) } }
+        lastFrameAt = now
         // called while the frame is being drawn, so the still comes down in the next one, with the new video already under it
         if (gate.frameShown() && still != null) main.post { dropStill("first frame") }
     }
@@ -216,10 +299,26 @@ class VideoLayer(
         private var videoW = 0
         private var videoH = 0
 
+        /** Degrees to turn the picture (the layer does it, for a video with no rotation flag). */
+        var turn = 0
+            set(v) { if (field != v) { field = v; applyTurn() } }
+
         fun setVideoSize(w: Int, h: Int) {
             if (w == videoW && h == videoH) return
             videoW = w; videoH = h
             requestLayout()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); applyTurn() }
+
+        /** The stored (landscape) picture is first stretched to the box, so squeeze it to the box turned on its side, then turn it. */
+        private fun applyTurn() {
+            val w = width.toFloat(); val h = height.toFloat()
+            if (turn == 0 || w == 0f || h == 0f) { setTransform(null); return }
+            val m = android.graphics.Matrix()
+            if (turn % 180 == 90) m.setScale(h / w, w / h, w / 2, h / 2)
+            m.postRotate(turn.toFloat(), w / 2, h / 2)
+            setTransform(m)
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

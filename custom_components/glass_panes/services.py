@@ -1,6 +1,6 @@
 """Services: glass_panes.show_pane, set_pane_bindings, get_schema, list_panes, get_pane, create_pane, save_pane, delete_pane, set_bindings, get_bindings,
 save_display, delete_display,
-get_mirror_status, set_mirror_presence, tune_mirror_presence, set_mirror_brightness, measure_presence_cost.
+get_mirror_status, set_mirror_presence, tune_mirror_presence, set_mirror_swipes, set_up_mirror_gestures, set_mirror_brightness, measure_presence_cost.
 
 show_pane is the friendly way to switch a display from an automation; it does the same as select.select_option on the
 display's select entity. The rest manage panes, bindings and displays and need an administrator (reading panes does not).
@@ -36,24 +36,17 @@ SERVICE_SAVE_PANE = "save_pane"
 SERVICE_DELETE_PANE = "delete_pane"
 SERVICE_GET_MIRROR_STATUS = "get_mirror_status"
 SERVICE_SET_MIRROR_PRESENCE = "set_mirror_presence"
+SERVICE_SET_MIRROR_SWIPES = "set_mirror_swipes"
+SERVICE_SET_UP_MIRROR_GESTURES = "set_up_mirror_gestures"
 SERVICE_TUNE_MIRROR_PRESENCE = "tune_mirror_presence"
+SERVICE_TUNE_MIRROR_ENGINE = "tune_mirror_engine"
+SERVICE_FREE_MIRROR_MEMORY = "free_mirror_memory"
+SERVICE_SET_MIRROR_RENDERER = "set_mirror_renderer"
+SERVICE_ROLLBACK_MIRROR_APP = "rollback_mirror_app"
 SERVICE_SET_MIRROR_BRIGHTNESS = "set_mirror_brightness"
 SERVICE_MEASURE_PRESENCE_COST = "measure_presence_cost"
-MIRROR_SERVICES = (SERVICE_GET_MIRROR_STATUS, SERVICE_SET_MIRROR_PRESENCE, SERVICE_TUNE_MIRROR_PRESENCE, SERVICE_SET_MIRROR_BRIGHTNESS, SERVICE_MEASURE_PRESENCE_COST)
+MIRROR_SERVICES = (SERVICE_GET_MIRROR_STATUS, SERVICE_SET_MIRROR_PRESENCE, SERVICE_TUNE_MIRROR_PRESENCE, SERVICE_SET_MIRROR_SWIPES, SERVICE_SET_MIRROR_BRIGHTNESS, SERVICE_MEASURE_PRESENCE_COST)
 ALL = MIRROR_SERVICES + tuple(t.name for t in draft_tools.TOOLS) + (SERVICE_SET_PANE_BINDINGS, SERVICE_LIST_MEDIA, SERVICE_GET_SCHEMA, SERVICE_LIST_PANES, SERVICE_GET_PANE, SERVICE_CREATE_PANE, SERVICE_SAVE_PANE, SERVICE_DELETE_PANE, SERVICE_SHOW_PANE, SERVICE_SET_BINDINGS, SERVICE_GET_BINDINGS, SERVICE_SAVE_DISPLAY, SERVICE_DELETE_DISPLAY)
-
-
-def _load_scorebugs() -> list[dict]:
-    """The broadcast scorebug catalogue (schema/scorebugs.json): id, label, era and sports of each, for sports widgets with layout bug.
-    Read once when the module is imported (Home Assistant imports integrations outside its event loop)."""
-    try:
-        data = json.loads((Path(__file__).parent / "schema" / "scorebugs.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    return [{k: b.get(k) for k in ("id", "label", "era", "sports", "default_for", "tv")} for b in data.get("bugs", [])]
-
-
-SCOREBUGS = _load_scorebugs()
 
 
 def _load_fonts() -> list[dict]:
@@ -76,7 +69,6 @@ def schema_for_agents(manager: Manager) -> dict:
         "safe_zone": 40,
         "pane_schema": manager.pane_schema,
         "widgets": manager.registry,
-        "scorebugs": SCOREBUGS,
         "fonts": LOOK_FONTS,
         "notes": [
             "To build a pane widget by widget, use a draft: start_draft, then add_widget, place_widget, bind_widget, update_widget, align_widgets, set_pane and remove_widget as needed, then finish_draft. A draft is private (not shown on any display, not in the pane list) and every step is checked, so a refused step changes nothing and says why. finish_draft saves a normal pane that a person can open in the builder and edit by hand, and never overwrites an existing pane unless you ask with replace. save_pane remains for sending a whole finished pane in one go.",
@@ -93,13 +85,17 @@ def schema_for_agents(manager: Manager) -> dict:
             "A status_summary's `checks` slot takes entity ids or rules {entity, name, text, bad: [states] | ok: [states] | below | above}: bad warns when the state is one of those, ok warns when it is anything else, below/above warn on a number. Add from and to (HH:MM, the display's timezone) to warn only in that part of the day, e.g. {entity: 'light.porch', bad: ['on'], from: '01:00', to: '04:00'}; a from later than to runs through midnight.",
             "Some widget types in `widgets` list `looks` (named presets such as a clock's Digital, Thin, Clock face and Alarm clock): to use one, set its `options` and `style` with update_widget, and remove style keys another look set. `basics` names the options the builder shows first; every other option is still yours to set.",
             "Decorations need no entity: `sparkles` (twinkles and stars, a new scatter each day; options count, palette, stars, twinkle, whole_screen to cover the whole pane behind everything, keep_middle to leave the face area clear). A widget type's `group` in `widgets` is where the builder files it (decorations).",
-            "A weather radar is the `radar` widget (not image): source us_composite (the US colour radar composite; region conus, lot or a 3-letter NWS office; layers counties, roads, places, temps, warnings), source url (any https radar picture), or bind a radar camera.* or image.* entity to its entity slot. Options frame, dim, grayscale, anchor, show_updated, label, refresh_s.",
+            "A weather radar is the `radar` widget (not image): source live_map (NOAA's live radar over a street map centred on Home Assistant's home; zoom 3-10, default 7; map dark or light; show_home, show_scale; animate presence (default: loops the last hour only while someone is at the mirror), on or off; US only), source url (any https radar picture), or bind a radar camera.* or image.* entity to its entity slot. Options frame, dim, grayscale, anchor, show_updated, label, refresh_s.",
+            "countdown: days until options.target (MM-DD every year, or YYYY-MM-DD once) with a label, or bind slots.calendar to count down to its next event (match narrows it by name); style big|line; hide_when_done, done_text. Clock extras: style words (the time in words), second_timezone and second_label (a small second-zone line under any clock look). Date: show_week iso|us, and 19 formats including day-first (weekday_day_month, dmy, dmy_dots) and iso. Calendar grids: week_numbers.",
             "ascii_art: show art (art: one of the library names in the schema, or custom with your own text), clock or weather (bind its optional weather slot); look green, amber or plain; scanlines, cursor. The text sizes itself to the box.",
             "Anime-inspired looks (our own drawings): petals (falling cherry-blossom petals; palette, motion fall|still, speed), sparkles shape kira, message look bubble|thought (tail, bubble_color), weather icon chibi.",
+            "Motion: the mirror lags when a lot moves at once. Keep a pane's moving widgets under 5: sparkles 2 (3 with whole_screen), petals 2 (still petals 0), clock style flip 1 (2 with show_seconds), date cards, art_pond, radar animating, slideshow with fade, now_playing vinyl and a photo_background 1 each. The builder warns at 5 or more.",
+            "Sticky notes: todo_list with look sticky (note_color mixed|yellow|pink|blue|green|orange, max_items). The notes are the bound Home Assistant to-do list, so add or tick off notes with HA's own todo.add_item / todo.update_item (status completed), never by editing the pane. An empty list shows nothing.",
             "flights (Planes overhead) shows planes near home from a flight-tracking integration the person installed from HACS: bind slots.entities to FlightRadar24's sensor.flightradar24_current_in_area, or to Flights Above's Flights overhead sensor plus its Flight 1..n sensors; options look overhead|radar|board, units km|mi, max_flights, labels, radius_km, empty_text.",
+            "ha_dashboard (Home Assistant dashboard) shows a Lovelace view with all its cards inside the pane: options.path is the view address after the host (lovelace/0, dashboard-mirror/kitchen); make it 1080x1920 for a dashboard-only pane, then switching panes switches between Glass Panes and Lovelace; zoom 0.5-2, hide_header, transparent, dark. It loads the whole Home Assistant frontend on the display, so use at most one per pane.",
+            "camera shows a camera live (video only; the Android mirror plays its HLS stream, other displays and WebRTC-only cameras use WebRTC) and nothing otherwise, never stills: bind slots.entity to a camera.* entity; options look plain|rounded (name and Live dot), fit cover|contain, live presence (only while someone is at the mirror, the default)|always (whenever on screen), when_off card|hide (a camera switched off or unreachable), label, radius. One camera plays at a time on the Android mirror (one video decoder); 640x360 is a good start.",
             "moon (Moon phase) draws tonight's moon with its real shadow, worked out from the date (no entity needed); options look realistic|line|glow, layout stacked|side|moon, show_name, show_percent, show_next, hemisphere north|south; bind slots.entity to the Moon integration's sensor to use its phase names.",
             "art_pond (Lily pond) arranges cut-outs from Monet's Water Lilies (built in, set monet_lilies, the default) like a pond strip, anew each day; set own uses the person's uploads instead: options.pieces [{media id from list_media, role: base|accent|edge}]. Also clusters, per_cluster, accents, edge, size, depth.",
-            "sports layout bug draws broadcast-style scorebugs: options.bug is an id from `scorebugs` in this reply (or auto), bug_by_league maps a league (NFL, NHL, MLB, NBA, MLS, NCAAF, NCAAM ...) to an id; bug_tv auto|clean|soft|vhs sets an old-TV picture (bugs with tv in the catalogue default to it); bug_marks both|league|ha|none puts the league's logo where the broadcast had it and the Home Assistant logo where the network's mark was; bug_logos default|dark picks the team logo version.",
             "news: rotate_minutes shows the next group of max_stories headlines every that many minutes; same_size draws every headline at the widget's size.",
             "A digital clock can stand up: options.orientation stacked (hours over minutes) or sideways (reads top to bottom along a narrow strip); the box sizes the digits, so give it a tall, narrow box. style.font galactic is an alien alphabet for fun looks; a clock in it can add options.plain_line (a small line in ordinary digits).",
             "A display's time zone is empty to follow Home Assistant's own. `add_group` drops a widget group the person saved in the builder into a draft.",
@@ -194,7 +190,8 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
 
     async def create_pane(call: ServiceCall) -> dict:
         await _require_admin(hass, call)
-        problems, pane = await manager.create_pane(call.data.get("name"), call.data.get("description", ""), call.data.get("copy_from"))
+        problems, pane = await manager.create_pane(call.data.get("name"), call.data.get("description", ""), call.data.get("copy_from"),
+                                                   call.data.get("dashboard"), call.data.get("dashboard_options"))
         if problems:
             raise ServiceValidationError("The pane is not valid: " + "; ".join(problems[:10]))
         return {"pane": pane}
@@ -235,6 +232,46 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
         values = {k: v for k, v in call.data.items() if k != "display"}
         return _mirror_outcome(*await manager.mirror_tune(call.data.get("display"), values))
 
+    async def set_mirror_swipes(call: ServiceCall) -> dict:
+        """Swipe between panes on or off, the panes a swipe steps through (an empty list: all of them), and its tuning."""
+        await _require_admin(hass, call)
+        display = call.data.get("display")
+        tuning = {k: call.data[k] for k in ("arms", "hands", "sensitivity", "rotation", "mirrored") if k in call.data}
+        if "enabled" not in call.data and "panes" not in call.data and not tuning:
+            raise ServiceValidationError("Give enabled, panes, or a tuning field (arms, hands, sensitivity, rotation, mirrored)")
+        if "enabled" in call.data and not isinstance(call.data.get("enabled"), bool):
+            raise ServiceValidationError("enabled must be true or false")
+        result: dict = {"ok": True}
+        if "panes" in call.data:
+            result = _mirror_outcome(*await manager.mirror_swipe_panes(display, call.data.get("panes")))
+        if tuning:
+            result = {**result, **_mirror_outcome(*await manager.mirror_gesture_tune(display, tuning))}
+        if "enabled" in call.data:
+            result = {**result, **_mirror_outcome(*await manager.mirror_tune(display, {"swipes": 1 if call.data["enabled"] else 0}))}
+        return result
+
+    async def set_up_mirror_gestures(call: ServiceCall) -> dict:
+        """Start (or stop, or forget) the gesture setup that the mirror's own screen leads. Numbers only; nothing to answer on the mirror."""
+        await _require_admin(hass, call)
+        return _mirror_outcome(*await manager.mirror_gesture_setup(call.data.get("display"), call.data.get("action", "start")))
+
+    async def tune_mirror_engine(call: ServiceCall) -> dict:
+        await _require_admin(hass, call)
+        values = {k: v for k, v in call.data.items() if k != "display"}
+        return _mirror_outcome(*await manager.mirror_engine_tune(call.data.get("display"), values))
+
+    async def set_mirror_renderer(call: ServiceCall) -> dict:
+        await _require_admin(hass, call)
+        return _mirror_outcome(*await manager.mirror_renderer(call.data.get("display"), call.data.get("mode"), call.data.get("restart", False)))
+
+    async def rollback_mirror_app(call: ServiceCall) -> dict:
+        await _require_admin(hass, call)
+        return _mirror_outcome(*await manager.mirror_rollback(call.data.get("display")))
+
+    async def free_mirror_memory(call: ServiceCall) -> dict:
+        await _require_admin(hass, call)
+        return _mirror_outcome(*await manager.mirror_free_memory(call.data.get("display")))
+
     async def set_mirror_brightness(call: ServiceCall) -> dict:
         await _require_admin(hass, call)
         return _mirror_outcome(*await manager.mirror_set_brightness(call.data.get("display"), call.data.get("brightness")))
@@ -258,7 +295,13 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
         reg(DOMAIN, tool.name, _draft_service(tool), supports_response=SupportsResponse.ONLY if tool.read_only else SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_GET_MIRROR_STATUS, get_mirror_status, supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, SERVICE_SET_MIRROR_PRESENCE, set_mirror_presence, supports_response=SupportsResponse.OPTIONAL)
+    reg(DOMAIN, SERVICE_SET_MIRROR_SWIPES, set_mirror_swipes, supports_response=SupportsResponse.OPTIONAL)
+    reg(DOMAIN, SERVICE_SET_UP_MIRROR_GESTURES, set_up_mirror_gestures, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_TUNE_MIRROR_PRESENCE, tune_mirror_presence, supports_response=SupportsResponse.OPTIONAL)
+    reg(DOMAIN, SERVICE_TUNE_MIRROR_ENGINE, tune_mirror_engine, supports_response=SupportsResponse.OPTIONAL)
+    reg(DOMAIN, SERVICE_FREE_MIRROR_MEMORY, free_mirror_memory, supports_response=SupportsResponse.OPTIONAL)
+    reg(DOMAIN, SERVICE_SET_MIRROR_RENDERER, set_mirror_renderer, supports_response=SupportsResponse.OPTIONAL)
+    reg(DOMAIN, SERVICE_ROLLBACK_MIRROR_APP, rollback_mirror_app, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SET_MIRROR_BRIGHTNESS, set_mirror_brightness, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_MEASURE_PRESENCE_COST, measure_presence_cost, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SET_PANE_BINDINGS, set_pane_bindings)

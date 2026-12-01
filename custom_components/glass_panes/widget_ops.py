@@ -50,11 +50,14 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "sparkles": {"w": 240, "h": 600, "options": {"count": 10}},
     "radar": {"w": 560, "h": 560, "style": {"size": 22}, "options": {}},
     "ascii_art": {"w": 480, "h": 320, "options": {"art": "coffee", "look": "green", "scanlines": True}},
+    "countdown": {"w": 400, "h": 280, "options": {"target": "12-25", "label": "Christmas"}},
     "petals": {"w": 1000, "h": 800, "options": {"count": 14}},
     "moon": {"w": 360, "h": 440, "options": {}},
     "flights": {"w": 1000, "h": 240, "options": {}},
     "art_pond": {"w": 1000, "h": 320, "options": {}},
     "rss": {"w": 760, "h": 200, "auto_height": True, "style": {"size": 26}, "options": {"max_stories": 3}},
+    "ha_dashboard": {"w": 1000, "h": 1000, "options": {"hide_header": True, "transparent": True, "dark": True}},
+    "camera": {"w": 640, "h": 360, "options": {"look": "rounded"}},
 }
 FALLBACK_DEFAULT = {"w": 560, "h": 120}                     # a widget type the builder's palette does not offer (for example status_summary)
 
@@ -451,7 +454,7 @@ def align_widgets(pane: dict[str, Any], widget_ids: Any, mode: Any) -> dict[str,
 
 def set_pane_fields(
     pane: dict[str, Any], *, name: Any = None, description: Any = None, theme: Any = "unchanged", background: Any = None, brightness: Any = "unchanged",
-    fade: Any = None, burn_in_saver: Any = None, photo_background: Any = "unchanged",
+    fade: Any = None, fade_s: Any = None, burn_in_saver: Any = None, photo_background: Any = "unchanged",
 ) -> dict[str, Any]:
     """Change the pane's name, description, theme, background, brightness or fade. `theme` and `brightness` accept null to remove them.
     `fade` true makes show-when widgets fade in and out; false removes it. `photo_background` is {folder, photo?, interval_s?, shuffle?,
@@ -484,6 +487,12 @@ def set_pane_fields(
             out["motion"] = {**(out.get("motion") or {}), "widgets": "fade"}
         else:
             out.pop("motion", None)
+    if fade_s is not None:
+        if isinstance(fade_s, bool) or not isinstance(fade_s, (int, float)) or not 0.6 <= fade_s <= 2:
+            raise OpError("fade_s must be a number of seconds from 0.6 to 2")
+        if (out.get("motion") or {}).get("widgets") != "fade":
+            raise OpError("fade_s needs fade on (set fade to true as well)")
+        out["motion"] = {**out["motion"], "fade_s": fade_s}
     if photo_background != "unchanged":
         if photo_background is None or (isinstance(photo_background, dict) and not photo_background.get("folder")):
             out.pop("photo_background", None)

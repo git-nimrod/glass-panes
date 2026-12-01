@@ -27,20 +27,21 @@ const q = new URLSearchParams(location.search);
 // Served by Home Assistant (the normal case), the player only ever talks to that same Home Assistant: an `ha=` in the address is ignored,
 // so a crafted link can never make it send its login somewhere else.
 const SERVED_BY_HA = location.pathname.startsWith('/glass_panes/');
+const own = (v) => { try { return v && (!SERVED_BY_HA || new URL(v, location.href).origin == location.origin) ? v : null; } catch (e) { } };   // and so do panes=, assets=, bindings=
 const cfg = {
   pane: q.get('pane') || 'mirror',
   follow: q.get('follow'),
   display: q.get('display'),
   mock: q.has('mock'),
-  bindings: q.get('bindings'),
+  bindings: own(q.get('bindings')),
   kiosk: q.has('kiosk'),
   debug: q.has('debug'),
   ha: SERVED_BY_HA ? '' : (q.get('ha') || ''),
-  paneBase: q.get('panes') || '../panes/',
-  assetBase: q.get('assets') || '../assets/',
+  paneBase: own(q.get('panes')) || '../panes/',
+  assetBase: own(q.get('assets')) || '../assets/',
   schemaBase: '../schema/',
   appUrl: 'http://127.0.0.1:8099',
-  // ?force=sports:hide,photo:show  pretend those widgets are switched off / on (overrides their "show when" rules; for looking at a layout)
+  island: /^[a-z0-9_]{1,64}$/.test(q.get('island') || '') ? q.get('island') : null,   // island.js
   force: Object.fromEntries((q.get('force') || '').split(',').map((p) => p.split(':')).filter((p) => /^[a-z0-9_]+$/.test(p[0]) && (p[1] === 'show' || p[1] === 'hide'))),
 };
 
@@ -67,6 +68,7 @@ let time = makeTime(q.get('tz') || undefined);   // replaced by the display's ti
 const stage = document.getElementById('stage');
 const errBox = document.getElementById('errors');
 let registry = {}, client = null, renderer = null, bindingsFile = null, current = null;
+let isl = null, islW = null;     // island.js and the island's widget, only for ?island=
 let mock = null;                // mock.js, loaded only for ?mock=1 (a display that talks to Home Assistant never downloads it)
 
 function logError(where, err) {
@@ -77,8 +79,10 @@ function logError(where, err) {
 }
 
 // ---------------------------------------------------------------- scaling
-// The canvas is always 1080x1920; scale it to fit whatever window it is in (1:1 on the mirror itself).
+// The canvas is always 1080x1920; scale it to fit whatever window it is in (1:1 on the mirror itself, where the app sets the
+// engine to one CSS pixel per glass pixel; older apps gave a 720x1280 window and this scaled by 2/3).
 function fit() {
+  if (isl) return isl.islandFit(stage, islW);
   const s = Math.min(window.innerWidth / 1080, window.innerHeight / 1920);
   stage.style.transform = 'translate(-50%, -50%) scale(' + s + ')';
 }
@@ -109,7 +113,8 @@ function beat() {
 }
 
 async function showPane(id) {
-  const pane = await loadPane(id);
+  let pane = await loadPane(id);
+  if (isl) { pane = isl.islandPane(pane, cfg.island); islW = pane.widgets[0]; fit(); }
   // pick up bindings changed since the last pane (not for ?bindings=<file> or mock mode, which stay as they were)
   if (!cfg.mock && !cfg.bindings && current !== null) bindingsFile = (await client.bindings()) || bindingsFile;
   current = pane.id;
@@ -121,22 +126,24 @@ async function showPane(id) {
   updateNotice(pane);              // a pane with no widgets at all says so for a few minutes, instead of looking broken
   if (cfg.force) renderer.setForce(cfg.force);          // ?force=: look at both layouts of a pane with rules
   // a pane with no video should never sit under a video the app is still playing (an older page may have started one)
-  if (cfg.kiosk && !(pane.widgets || []).some((w) => w.type === 'video')) fetch(cfg.appUrl + '/video/stop', { mode: 'no-cors' }).catch(() => {});
+  if (cfg.kiosk && !(pane.widgets || []).some((w) => w.type === 'video')) fetch(cfg.appUrl + '/video/stop', { mode: 'cors' }).catch(() => {});
   if (cfg.kiosk && pane.brightness != null) {
     // only inside the kiosk app, which listens on the device itself; this is not sent anywhere else
-    fetch(cfg.appUrl + '/brightness/' + pane.brightness, { mode: 'no-cors' }).catch(() => {});
+    fetch(cfg.appUrl + '/brightness/' + pane.brightness, { mode: 'cors' }).catch(() => {});
   }
   if (beating) beat();            // a pane change reaches the mirror app now, not up to 30 s later
 }
 
 async function followEntity() {
+  let shown = null;         // pane_revision on screen: a save of that pane or its bindings changes it
   const apply = async () => {
     const s = await client.state(cfg.follow);
-    const id = s && s.state ? String(s.state).toLowerCase() : '';
+    const id = s && s.state ? String(s.state).toLowerCase() : '', rev = ((s && s.attributes) || {}).pane_revision;
     if (id) wanted = id;
-    if (id && id !== current) {
+    if (id && (id !== current || rev && shown && rev !== shown)) {
       try { await showPane(id); } catch (e) { logError('follow', e); }
     }
+    if (id && id === current) shown = rev;
   };
   client.track([cfg.follow]);
   client.onChange((changed) => { if (changed === null || changed === cfg.follow) apply(); });
@@ -163,6 +170,7 @@ function showSetup(message) {
 async function main() {
   const bootStarted = Date.now();
   if (cfg.kiosk) document.getElementById('boot').style.display = 'flex';       // the mirror app shows the brand while the player starts
+  if (cfg.island) isl = await import('./island.js');
   fit();
   window.addEventListener('resize', fit);
   registry = (await (await fetch(cfg.schemaBase + 'widgets.json')).json()).widgets;
@@ -189,8 +197,19 @@ async function main() {
     if (!display) throw new Error('could not look up display "' + cfg.display + '" yet');
     if (display) {
       if (!q.has('pane')) cfg.pane = display.pane;
-      if (!q.has('follow') && display.entity_id) cfg.follow = display.entity_id;
+      if (!q.has('follow') && display.entity_id && !isl) cfg.follow = display.entity_id;
       if (!q.has('tz') && displayZone(display)) time = makeTime(displayZone(display));    // its own zone, else Home Assistant's
+      // presence rules and the update style follow this display's entities
+      const ents = display.entities || {};
+      renderer.presenceEntity = ents.someone_there || null;
+      renderer.setUpdateStyle(display.update_style);
+      if (ents.update_style) {
+        const follow = () => Promise.resolve(client.state(ents.update_style)).then((st) => { if (st) renderer.setUpdateStyle(st.state); }).catch(() => {});
+        client.track([ents.update_style]);
+        client.onChange((id) => { if (id === ents.update_style || id === null) follow(); });
+      }
+      // fade in when the screen light comes on (fadein.js, loaded only for a mirror that has the setting)
+      if (ents.fade_in) import('./fadein.js').then((m) => m.startFadeIn(stage, client, ents)).catch((e) => logError('fade in', e));
     } else logError('display', new Error('there is no display "' + cfg.display + '"'));
   }
   wanted = cfg.pane;
@@ -209,6 +228,10 @@ main().then(() => {
   // From app 0.10.8 the heartbeat also says which pane is on screen and which one was asked for, so the app knows when the mirror
   // has really finished starting ("fully booted" = the selected pane is showing). An older app ignores the extra words.
   if (cfg.kiosk) { beating = true; beat(); setInterval(beat, 30000); }
+  // The microphone sign. The Android app draws its own and answers /sign with "not found", which ends this at once. A Linux kiosk
+  // can't draw over the page, so the page asks it every second and shows the sign itself: a small dot while the mic listens for
+  // the wake word, "Listening…" while what you say goes to Home Assistant, "Thinking…" while it answers.
+  if (cfg.kiosk) import('./sign.js').then((m) => m.watchSign(cfg.appUrl)).catch((e) => logError('sign', e));
 }).catch((e) => {
   hideBoot();
   logError('start', e);

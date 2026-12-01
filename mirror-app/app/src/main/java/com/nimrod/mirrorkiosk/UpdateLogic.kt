@@ -13,6 +13,11 @@ package com.nimrod.mirrorkiosk
  *    release install; a stranger on the network who somehow had the control key still could not install anything else.
  */
 object UpdateLogic {
+    /** Going back to the built-in copy removes the app's installed updates, and Android refuses that while the app is an active
+     *  device administrator (DELETE_FAILED_DEVICE_POLICY_MANAGER; it is one on the 2AO image, for the Screen switch). So the admin
+     *  is dropped first. Installing the kept file over it is a replace, not a removal, and needs nothing. Found on the mirror Nov 30. */
+    fun dropAdminFirst(target: String, adminActive: Boolean): Boolean = target == "built_in" && adminActive
+
     const val MAX_BYTES = 200L * 1024 * 1024          // a release APK is about 90 MB; anything far bigger is not ours
     const val MIN_BYTES = 1024L
 
@@ -52,10 +57,23 @@ object UpdateLogic {
     }
 
     /** The /update answer: what the updater is doing, safe to show. */
-    fun json(canInstall: Boolean, state: String, detail: String, received: Long, total: Long, versionCode: Int, signers: Set<String>): String =
+    /** [versionCode] is what Android has installed; [runningVersionCode] is the code actually running (they differ after an update until
+     *  the mirror is powered off and on: see AppUpdate.checkRunningCode). -1 = not known. */
+    fun json(canInstall: Boolean, state: String, detail: String, received: Long, total: Long, versionCode: Int, signers: Set<String>,
+             runningVersionCode: Int = -1): String =
         "{\"can_install\":" + canInstall + ",\"state\":\"" + safe(state) + "\",\"detail\":\"" + safe(detail) + "\"," +
             "\"received_bytes\":" + received + ",\"total_bytes\":" + total + ",\"version_code\":" + versionCode + "," +
+            "\"running_version_code\":" + runningVersionCode + "," +
             "\"cert_sha256\":[" + signers.sorted().joinToString(",") { "\"" + safe(it) + "\"" } + "]}"
+
+    /**
+     * Whether the mirror must be powered off and on so a newer installed version actually runs. Android 6 keeps a persistent built-in app's process
+     * pointed at the code it found at boot (seen on the tested mirror, Nov 24 2026: after an update the app reported the new version but
+     * ran the old code, even after the app restarted; only a power cycle fixed it). [alreadyTriedFor] is the installed version a restart
+     * was last asked for, so a mirror that cannot restart itself never loops.
+     */
+    fun needsRestart(runningVersionCode: Int, installedVersionCode: Int, persistentSystemApp: Boolean, alreadyTriedFor: Int): Boolean =
+        persistentSystemApp && runningVersionCode in 1 until installedVersionCode && alreadyTriedFor != installedVersionCode
 
     /** Text for a JSON string: no quotes, backslashes or control characters, at most 200 characters. */
     fun safe(s: String): String = s.map { if (it == '"' || it == '\\' || it.code < 32) '\'' else it }.joinToString("").take(200)

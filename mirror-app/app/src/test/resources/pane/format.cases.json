@@ -1,0 +1,537 @@
+{
+ "now": 1795557443629,
+ "cases": [
+  {
+   "raw": 23.456,
+   "opts": {}
+  },
+  {
+   "raw": 1234.56,
+   "opts": {}
+  },
+  {
+   "raw": 1.005,
+   "opts": {}
+  },
+  {
+   "raw": -0.04,
+   "opts": {}
+  },
+  {
+   "raw": 100.5,
+   "opts": {}
+  },
+  {
+   "raw": 99.95,
+   "opts": {}
+  },
+  {
+   "raw": "02139",
+   "opts": {}
+  },
+  {
+   "raw": "1e3",
+   "opts": {}
+  },
+  {
+   "raw": 72,
+   "opts": {}
+  },
+  {
+   "raw": "72",
+   "opts": {}
+  },
+  {
+   "raw": "-3.25",
+   "opts": {}
+  },
+  {
+   "raw": "0",
+   "opts": {}
+  },
+  {
+   "raw": 1234567.891,
+   "opts": {}
+  },
+  {
+   "raw": "abc",
+   "opts": {}
+  },
+  {
+   "raw": "",
+   "opts": {}
+  },
+  {
+   "raw": null,
+   "opts": {}
+  },
+  {
+   "raw": true,
+   "opts": {}
+  },
+  {
+   "raw": false,
+   "opts": {}
+  },
+  {
+   "raw": [
+    "a",
+    1,
+    {
+     "x": 1
+    }
+   ],
+   "opts": {}
+  },
+  {
+   "raw": {
+    "a": 1
+   },
+   "opts": {}
+  },
+  {
+   "raw": 1234.567,
+   "opts": {
+    "decimals": 2
+   }
+  },
+  {
+   "raw": 1234.567,
+   "opts": {
+    "decimals": 0,
+    "thousands": false
+   }
+  },
+  {
+   "raw": 0.125,
+   "opts": {
+    "decimals": 2
+   }
+  },
+  {
+   "raw": 2.5,
+   "opts": {
+    "decimals": 0
+   }
+  },
+  {
+   "raw": -2.5,
+   "opts": {
+    "decimals": 0
+   }
+  },
+  {
+   "raw": 75,
+   "opts": {
+    "format": "duration"
+   }
+  },
+  {
+   "raw": 5,
+   "opts": {
+    "format": "duration"
+   }
+  },
+  {
+   "raw": 0.2,
+   "opts": {
+    "format": "duration"
+   }
+  },
+  {
+   "raw": 0,
+   "opts": {
+    "format": "duration"
+   }
+  },
+  {
+   "raw": -90,
+   "opts": {
+    "format": "duration"
+   }
+  },
+  {
+   "raw": 3600,
+   "opts": {
+    "format": "duration",
+    "durationUnit": "seconds"
+   }
+  },
+  {
+   "raw": 1.5,
+   "opts": {
+    "format": "duration",
+    "durationUnit": "hours"
+   }
+  },
+  {
+   "raw": "x",
+   "opts": {
+    "format": "duration"
+   }
+  },
+  {
+   "raw": "2026-11-24T21:15:00Z",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2026-11-24T21:15:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "time"
+   }
+  },
+  {
+   "raw": "2026-11-24T21:15:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "date"
+   }
+  },
+  {
+   "raw": "2026-11-24T21:15:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "datetime"
+   }
+  },
+  {
+   "raw": "2026-11-24T20:00:00Z",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2026-11-24T20:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "time"
+   }
+  },
+  {
+   "raw": "2026-11-24T20:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "date"
+   }
+  },
+  {
+   "raw": "2026-11-24T20:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "datetime"
+   }
+  },
+  {
+   "raw": "2026-11-24T18:30:00+00:00",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2026-11-24T18:30:00+00:00",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "time"
+   }
+  },
+  {
+   "raw": "2026-11-24T18:30:00+00:00",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "date"
+   }
+  },
+  {
+   "raw": "2026-11-24T18:30:00+00:00",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "datetime"
+   }
+  },
+  {
+   "raw": "2026-11-23T23:00:00Z",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2026-11-23T23:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "time"
+   }
+  },
+  {
+   "raw": "2026-11-23T23:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "date"
+   }
+  },
+  {
+   "raw": "2026-11-23T23:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "datetime"
+   }
+  },
+  {
+   "raw": "2026-11-25T15:00:00Z",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2026-11-25T15:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "time"
+   }
+  },
+  {
+   "raw": "2026-11-25T15:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "date"
+   }
+  },
+  {
+   "raw": "2026-11-25T15:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "datetime"
+   }
+  },
+  {
+   "raw": "2026-11-20T12:00:00Z",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2026-11-20T12:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "time"
+   }
+  },
+  {
+   "raw": "2026-11-20T12:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "date"
+   }
+  },
+  {
+   "raw": "2026-11-20T12:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "datetime"
+   }
+  },
+  {
+   "raw": "2025-06-01T12:00:00Z",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2025-06-01T12:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "time"
+   }
+  },
+  {
+   "raw": "2025-06-01T12:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "date"
+   }
+  },
+  {
+   "raw": "2025-06-01T12:00:00Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "datetime"
+   }
+  },
+  {
+   "raw": "2026-11-24T21:47:00.123Z",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2026-11-24T21:47:00.123Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "time"
+   }
+  },
+  {
+   "raw": "2026-11-24T21:47:00.123Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "date"
+   }
+  },
+  {
+   "raw": "2026-11-24T21:47:00.123Z",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "datetime"
+   }
+  },
+  {
+   "raw": "2026-11-24 22:30:00-06:00",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2026-11-24 22:30:00-06:00",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "time"
+   }
+  },
+  {
+   "raw": "2026-11-24 22:30:00-06:00",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "date"
+   }
+  },
+  {
+   "raw": "2026-11-24 22:30:00-06:00",
+   "opts": {
+    "zone": "America/Chicago",
+    "format": "datetime"
+   }
+  },
+  {
+   "raw": "2026-11-30",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2025-12-25",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "07:30",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "14:05:00",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "00:00",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "24:00",
+   "opts": {
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2026-11-30",
+   "opts": {
+    "zone": "America/Chicago",
+    "domain": "input_datetime"
+   }
+  },
+  {
+   "raw": "on",
+   "opts": {
+    "domain": "binary_sensor",
+    "deviceClass": "door"
+   }
+  },
+  {
+   "raw": "off",
+   "opts": {
+    "domain": "binary_sensor",
+    "deviceClass": "door"
+   }
+  },
+  {
+   "raw": "on",
+   "opts": {
+    "domain": "binary_sensor"
+   }
+  },
+  {
+   "raw": "not_home",
+   "opts": {
+    "domain": "person"
+   }
+  },
+  {
+   "raw": "home",
+   "opts": {
+    "domain": "person"
+   }
+  },
+  {
+   "raw": "on",
+   "opts": {
+    "domain": "light"
+   }
+  },
+  {
+   "raw": "on",
+   "opts": {
+    "domain": "light",
+    "rawState": true
+   }
+  },
+  {
+   "raw": "cleaning",
+   "opts": {
+    "domain": "vacuum"
+   }
+  },
+  {
+   "raw": "weird",
+   "opts": {
+    "domain": "sensor"
+   }
+  },
+  {
+   "raw": "2026-11-24T21:00:00Z",
+   "opts": {
+    "domain": "sensor",
+    "deviceClass": "timestamp",
+    "zone": "America/Chicago"
+   }
+  },
+  {
+   "raw": "2026-11-24T21:00:00Z",
+   "opts": {
+    "format": "raw"
+   }
+  },
+  {
+   "raw": 5,
+   "opts": {
+    "format": "raw"
+   }
+  }
+ ]
+}

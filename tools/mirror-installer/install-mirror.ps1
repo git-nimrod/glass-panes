@@ -8,17 +8,22 @@
   script swaps that key for yours, byte for byte, in a COPY of the file. The download is never
   changed. Then it flashes system.img (as released) and your userdata.
 
+  Nothing to install first: double-click "Install Glass Panes mirror.cmd" (or run this script with no options) and it
+  asks what it needs.
   Steps:
-    1. checks that `adb` and `fastboot` are on your PATH,
-    2. checks the SHA-256 of the release files against SHA256SUMS,
+    1. finds Google's `adb` and `fastboot`; when they are not on this computer it downloads Google's own platform-tools into
+       %LOCALAPPDATA%\GlassPanes and checks that Google signed them,
+    2. downloads the lemon glass panes 2AO release files (lemonglass-panes-2ao-v1.0.1226) when you give no -ImageDir (or uses yours), and checks every file's
+       SHA-256 against SHA256SUMS,
     3. reads YOUR adb public key (%USERPROFILE%\.android\adbkey.pub; created if missing),
     4. writes userdata-yours.sparse with your key in place of the project key, and checks it,
-    5. with your OK (type FLASH), flashes system + your userdata and reboots,
+    5. with your OK (type FLASH), waits for the mirror in fastboot (if Windows has no driver for it, downloads Google's USB
+       driver, opens Device Manager and walks you through choosing it), flashes system + your userdata and reboots,
     6. waits for Android to finish starting, then finishes the setup over the USB cable (no scrcpy, no taps):
-       - the Mirror Kiosk app: built into mirror-android-3 and later; on an older image it is installed (from -AppApk, or the
+       - the Mirror Kiosk app: built into the 2AO image from mirror-android-3 on; on an older image it is installed (from -AppApk, or the
          newest app release on GitHub, checked against GitHub's SHA-256),
        - camera, microphone and location permissions, the screen-off switch, and the stock launcher hidden (all already done by
-         mirror-android-3's built-in app; repeated here so older images get them too),
+         the built-in app on the 2AO image from mirror-android-3 on; repeated here so older images get them too),
        - Wi-Fi: with -WifiSsid the app adds your network (you type the password here; it is never written to a file),
        - the pairing code on the mirror's screen, and the mirror's address to type into Home Assistant.
 
@@ -29,7 +34,8 @@
   and SELinux label intact, and the filesystem checks clean. Try it with -NoFlash first.
 
 .PARAMETER ImageDir
-  Folder holding system.img, userdata.sparse and SHA256SUMS (the release download).
+  Folder holding system.img, userdata.sparse and SHA256SUMS (the release download). Leave it out and the installer downloads
+  them (about 1.2 GB) into Downloads\lemonglass-panes-2ao-v1.0.1226, skipping files that are already there and correct.
 
 .PARAMETER KeyPub
   Your adb public key. Default: %USERPROFILE%\.android\adbkey.pub.
@@ -53,15 +59,21 @@
   connected with the USB cable. Handy after a flash done by hand, or to change the Wi-Fi.
 
 .PARAMETER NetworkAdb
-  Turn on adb over the network (port 5555), kept on across restarts (mirror-android-3 and later).
+  Turn on adb over the network (port 5555), kept on across restarts (the 2AO image from mirror-android-3 on).
   It is set in your copy of userdata before flashing: Android does not let adb change it later, so
   turning it on or off afterwards means running the installer again (which erases the mirror).
   Only keys on the mirror's list can connect, but the mirror checks the public key only, so keep
   your adbkey.pub to yourself.
 
+.PARAMETER ToolsDir
+  Where downloaded tools are kept (Google's platform-tools and USB driver). Default: %LOCALAPPDATA%\GlassPanes.
+.PARAMETER Guided
+  Ask for the Wi-Fi network instead of taking it as an option, and wait for a key press at the end. The double-click
+  launcher uses this.
 .EXAMPLE
-  .\install-mirror.ps1 -ImageDir C:\mirror-android-3 -NoFlash
-  .\install-mirror.ps1 -ImageDir C:\mirror-android-3 -WifiSsid "My Home Wi-Fi"
+  .\install-mirror.ps1
+  .\install-mirror.ps1 -ImageDir C:\lemonglass-panes-2ao-v1.0.1226 -NoFlash
+  .\install-mirror.ps1 -ImageDir C:\lemonglass-panes-2ao-v1.0.1226 -WifiSsid "My Home Wi-Fi"
   .\install-mirror.ps1 -SetupOnly -WifiSsid "My Home Wi-Fi"
 #>
 [CmdletBinding()]
@@ -73,10 +85,14 @@ param(
   [string]$WifiSsid,
   [switch]$WifiHidden,
   [string]$AppApk,
-  [switch]$SetupOnly
+  [switch]$SetupOnly,
+  [string]$ToolsDir = (Join-Path $env:LOCALAPPDATA "GlassPanes"),
+  [switch]$Guided
 )
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"      # Windows PowerShell 5.1 downloads many times slower while it draws a progress bar
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 # The key baked into the released userdata.sparse: the shared Glass Panes project key
 # (mirror-app/android/project-key/adbkey.pub). It is public. We look for it and replace it.
@@ -86,10 +102,122 @@ $KEY_CHARS = 700          # every Android adb RSA public key is 700 base64 chara
 $NET_ADB_OFF = "0000 glass-panes-network-adb"
 $NET_ADB_ON  = "5555 glass-panes-network-adb"
 
+# Google's own downloads. The address always gives the newest platform-tools; the files inside are checked for Google's
+# signature (Authenticode) instead of a fixed hash, so a newer release still passes and a changed file never does.
+$PLATFORM_TOOLS_URL = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+$USB_DRIVER_URL     = "https://dl.google.com/android/repository/usb_driver_r13-windows.zip"
+$IMAGE_RELEASE_API  = "https://api.github.com/repos/git-nimrod/glass-panes/releases/tags/lemonglass-panes-2ao-v1.0.1226"
+$FASTBOOT_ID        = "VID_18D1&PID_D00D"       # the mirror in fastboot, as Windows sees it
+
+# True when Windows says `file` carries a valid signature whose signer name contains `who`.
+function Signed-By([string]$file, [string]$who) {
+  $sig = Get-AuthenticodeSignature -FilePath $file
+  return ($sig.Status -eq "Valid") -and ($sig.SignerCertificate.Subject -match [regex]::Escape($who))
+}
+
+# Makes `adb` and `fastboot` work in this window: the ones already on PATH, else a copy kept in ToolsDir, else Google's
+# platform-tools downloaded now (8 MB) and checked for Google's signature. Nothing is installed system-wide.
 function Need($exe) {
-  if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) {
-    throw "$exe is not on your PATH. Install Google's platform-tools (adb + fastboot) and try again."
+  if (Get-Command $exe -ErrorAction SilentlyContinue) { return }
+  $dir = Join-Path $ToolsDir "platform-tools"
+  if (-not (Test-Path (Join-Path $dir "$exe.exe"))) {
+    Write-Host "`n$exe is not on this computer. Downloading Google's platform-tools (about 8 MB) into $ToolsDir..."
+    New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
+    $zip = Join-Path $ToolsDir "platform-tools.zip"
+    Invoke-WebRequest -Uri $PLATFORM_TOOLS_URL -OutFile $zip -UseBasicParsing
+    if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+    Expand-Archive -Path $zip -DestinationPath $ToolsDir -Force
+    Remove-Item $zip
   }
+  foreach ($t in @("adb", "fastboot")) {
+    $f = Join-Path $dir "$t.exe"
+    if (-not (Test-Path $f)) { throw "Google's platform-tools download has no $t.exe. Delete $dir and try again." }
+    if (-not (Signed-By $f "Google")) {
+      Remove-Item -Recurse -Force $dir
+      throw "$t.exe from the download is not signed by Google, so it was deleted. Try again later."
+    }
+  }
+  $env:Path = "$dir;$env:Path"
+  Write-Host "  ok  using Google's platform-tools from $dir (signed by Google)" -ForegroundColor Green
+}
+
+# Downloads the lemon glass panes 2AO release files into `dir`, each checked against the SHA-256 GitHub publishes for it. A file
+# that is already there and matches is kept, so running again after a broken connection only fetches what is missing.
+function Get-ImageRelease([string]$dir) {
+  Write-Host "`nGetting the lemon glass panes 2AO image from GitHub into $dir..."
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $rel = Invoke-RestMethod -Uri $IMAGE_RELEASE_API -Headers @{ "User-Agent" = "glass-panes-installer" }
+  foreach ($name in @("SHA256SUMS", "userdata.sparse", "system.img")) {
+    $asset = $rel.assets | Where-Object { $_.name -eq $name } | Select-Object -First 1
+    if (-not $asset -or "$($asset.digest)" -notmatch '^sha256:([0-9a-f]{64})$') { throw "The release has no $name with a published SHA-256." }
+    $sha = $Matches[1]
+    $file = Join-Path $dir $name
+    if ((Test-Path $file) -and ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -eq $sha)) { Write-Host "  ok  $name (already here)" -ForegroundColor Green; continue }
+    $mb = [math]::Round($asset.size / 1MB)
+    Write-Host "  downloading $name ($mb MB)$(if ($mb -gt 500) { '; this can take a while' })..."
+    $part = "$file.part"
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $part -UseBasicParsing
+    if ((Get-FileHash $part -Algorithm SHA256).Hash.ToLower() -ne $sha) { Remove-Item $part; throw "$name did not match its published SHA-256 after downloading. Run the installer again." }
+    Move-Item -Force $part $file
+    Write-Host "  ok  $name" -ForegroundColor Green
+  }
+}
+
+# The mirror in fastboot, as Windows sees it: "" (not plugged in or not in fastboot), "ok" (driver working), or "nodriver".
+function Fastboot-Usb {
+  $dev = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match [regex]::Escape($FASTBOOT_ID) })
+  if ($dev.Count -eq 0) { return "" }
+  if ($dev | Where-Object { $_.Status -eq "OK" }) { return "ok" }
+  return "nodriver"
+}
+
+# Windows has no built-in driver for the mirror's fastboot. Google's USB driver works, but Windows will not pick it by
+# itself, so: download it (checked for a valid signature), copy its folder to the clipboard, open Device Manager, and say
+# exactly what to click. Driver installs need you (Windows asks for an administrator's OK); this script never forces one.
+function Help-Driver {
+  $dir = Join-Path $ToolsDir "usb_driver"
+  if (-not (Test-Path (Join-Path $dir "android_winusb.inf"))) {
+    Write-Host "  downloading Google's USB driver (about 8 MB)..."
+    New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
+    $zip = Join-Path $ToolsDir "usb_driver.zip"
+    Invoke-WebRequest -Uri $USB_DRIVER_URL -OutFile $zip -UseBasicParsing
+    Expand-Archive -Path $zip -DestinationPath $ToolsDir -Force
+    Remove-Item $zip
+  }
+  $cats = @(Get-ChildItem -Path $dir -Filter *.cat -ErrorAction SilentlyContinue)
+  if ($cats.Count -eq 0 -or ($cats | Where-Object { (Get-AuthenticodeSignature -FilePath $_.FullName).Status -ne "Valid" })) {
+    throw "Google's USB driver download is not correctly signed. Delete $dir and try again."
+  }
+  try { Set-Clipboard -Value $dir } catch { }
+  Start-Process devmgmt.msc
+  Write-Host ""
+  Write-Host "Windows sees the mirror but has no driver for it. Device Manager is opening:" -ForegroundColor Yellow
+  Write-Host "  1. Find 'Android' (with a yellow mark) under 'Other devices'. Right-click it > Update driver."
+  Write-Host "  2. Browse my computer for drivers > Let me pick from a list > Next > Have Disk... > Browse."
+  Write-Host "  3. Paste this folder (it is on your clipboard) and pick android_winusb.inf:"
+  Write-Host "       $dir" -ForegroundColor Cyan
+  Write-Host "  4. Choose 'Android Bootloader Interface' > Next > Yes. Leave this window open: it carries on by itself."
+}
+
+# Waits until fastboot lists the mirror (up to 15 minutes), helping with the driver when Windows needs one.
+function Wait-Fastboot {
+  $helped = $false
+  for ($i = 0; $i -lt 180; $i++) {
+    $listed = @(fastboot devices 2>$null | Where-Object { $_ -match '\sfastboot\s*$' })
+    if ($listed.Count -eq 1) { Write-Host "  ok  the mirror is in fastboot" -ForegroundColor Green; return }
+    if ($listed.Count -gt 1) { throw "more than one device is in fastboot. Unplug the others and run the installer again." }
+    $usb = Fastboot-Usb
+    if ($usb -eq "nodriver" -and -not $helped) { Help-Driver; $helped = $true }
+    if ($i -eq 0 -and $usb -eq "") { Write-Host "  waiting for the mirror in fastboot (hold VOL- while switching the mirror on, about 5 seconds)..." }
+    Start-Sleep -Seconds 5
+  }
+  throw "the mirror did not show up in fastboot within 15 minutes. Check that it is a data cable (many only charge), try another USB port, and see the install guide's 'Get Windows to see fastboot'."
+}
+
+# Runs one fastboot step and stops the installer if it fails (a half-flashed mirror must not go on to the next step).
+function Fastboot-Step([string[]]$fbArgs) {
+  & fastboot @fbArgs
+  if ($LASTEXITCODE -ne 0) { throw "fastboot $($fbArgs -join ' ') failed. Nothing after it was done; fix the cause and run the installer again (it is safe to repeat)." }
 }
 
 function Verify-Sha($dir, [string[]]$required) {
@@ -122,7 +250,7 @@ function Swap-Once([byte[]]$buf, [byte[]]$old, [byte[]]$new) {
     for ($j = 1; $j -lt $old.Length; $j++) { if ($buf[$i + $j] -ne $old[$j]) { $match = $false; break } }
     if ($match) { if ($first -lt 0) { $first = $i }; $count++ }
   }
-  if ($count -eq 0) { throw "the project key was not found in userdata.sparse. Is this a Glass Panes mirror-android release?" }
+  if ($count -eq 0) { throw "the project key was not found in userdata.sparse. Is this a lemon glass panes 2AO (or mirror-android) image?" }
   if ($count -gt 1) { throw "the project key appears $count times in userdata.sparse; the file is not as expected." }
   [System.Array]::Copy($new, 0, $buf, $first, $new.Length)
   return $first
@@ -205,12 +333,19 @@ function Finish-Setup {
     adb install -r $apk
     $where = (adb shell pm path $KIOSK 2>$null | Out-String).Trim()
     if (-not $where) { throw "The app did not install. Check the messages above." }
+  } elseif ($AppApk) {
+    # an app given with -AppApk (or sitting next to the installer) goes on as an update, over the built-in one too
+    if (-not (Test-Path $AppApk)) { throw "App file not found: $AppApk" }
+    Write-Host "  installing $(Split-Path -Leaf $AppApk) over the app that is there..."
+    adb install -r $AppApk
+    if ($LASTEXITCODE -ne 0) { throw "The app did not install. Check the messages above." }
+    Write-Host "  ok  the Mirror Kiosk app is updated" -ForegroundColor Green
   } elseif ($where -match '/system/priv-app/') {
     Write-Host "  ok  the Mirror Kiosk app is built into this image" -ForegroundColor Green
   } else {
     Write-Host "  ok  the Mirror Kiosk app is installed" -ForegroundColor Green
   }
-  # Repeated on purpose: mirror-android-3's built-in app already has all of these, older images need them. Errors are harmless here.
+  # Repeated on purpose: the 2AO image's built-in app (from mirror-android-3 on) already has all of these, older images need them. Errors are harmless here.
   foreach ($perm in @("android.permission.CAMERA", "android.permission.RECORD_AUDIO", "android.permission.ACCESS_COARSE_LOCATION")) {
     adb shell pm grant $KIOSK $perm 2>$null | Out-Null
   }
@@ -250,13 +385,28 @@ function Finish-Setup {
   Write-Host ("In Home Assistant: Glass Panes (sidebar) > Mirrors > Add mirror > Pair with a code. Type the code" + $(if ($ip) { " and the address $ip" } else { " and the mirror's address" }) + ".")
 }
 
+# Files in this same folder (a test package, or downloads put next to the installer) are used as they are: the image files after the
+# SHA-256 check, and a Mirror Kiosk APK as the app to install (it is checked too when SHA256SUMS lists it)
+$Here = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (-not $AppApk) {
+  $nextApk = Get-ChildItem -Path $Here -Filter "mirror-kiosk-v*.apk" -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+  if ($nextApk) { $AppApk = $nextApk.FullName }
+}
 Write-Host "`nGlass Panes mirror installer" -ForegroundColor Cyan
+if ($Guided -and -not $WifiSsid) {
+  $WifiSsid = (Read-Host "Name of the Wi-Fi network the mirror should join (leave empty to skip)").Trim()
+  if ($WifiSsid -and -not $WifiHidden) { $WifiHidden = ((Read-Host "Is it a hidden network? (y/N)").Trim() -match '^[yY]') }
+}
 if ($SetupOnly) {
   Need adb
   Finish-Setup
   exit 0
 }
-if (-not $ImageDir) { throw "Give -ImageDir (the folder with the release download), or -SetupOnly to only finish the setup." }
+if (-not $ImageDir -and (Test-Path (Join-Path $Here "userdata.sparse")) -and (Test-Path (Join-Path $Here "SHA256SUMS"))) { $ImageDir = $Here }
+if (-not $ImageDir) {
+  $ImageDir = Join-Path $env:USERPROFILE "Downloads\lemonglass-panes-2ao-v1.0.1226"
+  Get-ImageRelease $ImageDir
+}
 if (-not $NoFlash) { Need adb; Need fastboot }
 
 $system = Join-Path $ImageDir "system.img"
@@ -291,7 +441,7 @@ $buf = [System.IO.File]::ReadAllBytes($udata)
 $at = Swap-Once $buf ($enc.GetBytes($SHIPPED_KEY)) ($enc.GetBytes($yourKey))
 $offCount = Count-Of $buf ($enc.GetBytes($NET_ADB_OFF))
 if ($NetworkAdb) {
-  if ($offCount -ne 1) { throw "this userdata.sparse has no network adb setting (found $offCount); it needs mirror-android-3 or later. Run again without -NetworkAdb." }
+  if ($offCount -ne 1) { throw "this userdata.sparse has no network adb setting (found $offCount); it needs the 2AO image from mirror-android-3 on. Run again without -NetworkAdb." }
   $off = $enc.GetBytes($NET_ADB_OFF); $on = $enc.GetBytes($NET_ADB_ON)
   $last = $buf.Length - $off.Length
   for ($i = 0; $i -le $last; $i++) {
@@ -317,14 +467,16 @@ if ($NoFlash) {
 
 # confirm, then flash
 Write-Host "`n*** This ERASES the mirror and installs Glass Panes. It cannot be undone. ***" -ForegroundColor Red
-Write-Host "Put the mirror in fastboot (adb reboot bootloader) with the USB cable connected, then:"
+Write-Host "Connect the USB cable and put the mirror in fastboot: with the power switch off, hold VOL- and switch it on, keep"
+Write-Host "holding about 5 seconds (the screen stays black). A mirror already running Glass Panes: adb reboot bootloader."
 $go = Read-Host "Type FLASH to continue, anything else to stop"
 if ($go -ne "FLASH") { Write-Host "Stopped. Nothing was flashed. userdata-yours.sparse is ready whenever you are."; exit 0 }
 
-fastboot getvar product
-fastboot flash system $system
-fastboot -S 0 flash userdata $out     # -S 0 as in the install guide: send userdata exactly as built
-fastboot reboot
+Wait-Fastboot
+Fastboot-Step @("getvar", "product")
+Fastboot-Step @("flash", "system", $system)
+Fastboot-Step @("-S", "0", "flash", "userdata", $out)     # -S 0 as in the install guide: send userdata exactly as built
+Fastboot-Step @("reboot")
 
 Write-Host "`nRebooting. The first boot is slow (up to about 5 minutes)."
 Finish-Setup
@@ -333,4 +485,4 @@ if ($NetworkAdb) {
   Write-Host "Unplug the USB cable first: while USB is connected, Android 6 gives the approval to USB and the network shows 'unauthorized'." -ForegroundColor Yellow
   Write-Host "('failed to authenticate' before 'device' is normal.)" -ForegroundColor Yellow
 }
-Write-Host "`nDone. After pairing, app updates come from Home Assistant (Settings > Updates) on mirror-android-3 and later." -ForegroundColor Cyan
+Write-Host "`nDone. After pairing, app updates come from Home Assistant (Settings > Updates) on the 2AO image from mirror-android-3 on." -ForegroundColor Cyan

@@ -1,0 +1,443 @@
+{
+ "about": "Made by the player",
+ "results": {
+  "words": [
+   "It's midnight",
+   "It's midnight",
+   "It's five past twelve",
+   "It's five past twelve",
+   "It's ten past twelve",
+   "It's half past twelve",
+   "It's twenty-five to one",
+   "It's twenty-five to one",
+   "It's quarter to one",
+   "It's five to one",
+   "It's one o'clock",
+   "It's one o'clock",
+   "It's one o'clock",
+   "It's one o'clock",
+   "It's five past one",
+   "It's five past one",
+   "It's ten past one",
+   "It's half past one",
+   "It's twenty-five to two",
+   "It's twenty-five to two",
+   "It's quarter to two",
+   "It's five to two",
+   "It's two o'clock",
+   "It's two o'clock",
+   "It's eleven o'clock",
+   "It's eleven o'clock",
+   "It's five past eleven",
+   "It's five past eleven",
+   "It's ten past eleven",
+   "It's half past eleven",
+   "It's twenty-five to twelve",
+   "It's twenty-five to twelve",
+   "It's quarter to twelve",
+   "It's five to twelve",
+   "It's noon",
+   "It's noon",
+   "It's noon",
+   "It's noon",
+   "It's five past twelve",
+   "It's five past twelve",
+   "It's ten past twelve",
+   "It's half past twelve",
+   "It's twenty-five to one",
+   "It's twenty-five to one",
+   "It's quarter to one",
+   "It's five to one",
+   "It's one o'clock",
+   "It's one o'clock",
+   "It's one o'clock",
+   "It's one o'clock",
+   "It's five past one",
+   "It's five past one",
+   "It's ten past one",
+   "It's half past one",
+   "It's twenty-five to two",
+   "It's twenty-five to two",
+   "It's quarter to two",
+   "It's five to two",
+   "It's two o'clock",
+   "It's two o'clock",
+   "It's eleven o'clock",
+   "It's eleven o'clock",
+   "It's five past eleven",
+   "It's five past eleven",
+   "It's ten past eleven",
+   "It's half past eleven",
+   "It's twenty-five to twelve",
+   "It's twenty-five to twelve",
+   "It's quarter to twelve",
+   "It's five to twelve",
+   "It's midnight",
+   "It's midnight"
+  ],
+  "angles": [
+   {
+    "hour": 0,
+    "minute": 0,
+    "second": 0
+   },
+   {
+    "hour": 97.75,
+    "minute": 93,
+    "second": 180
+   },
+   {
+    "hour": 29.991666666666667,
+    "minute": 359.9,
+    "second": 354
+   },
+   {
+    "hour": 345,
+    "minute": 180,
+    "second": 0
+   },
+   {
+    "hour": 213.55833333333334,
+    "minute": 42.699999999999996,
+    "second": 42
+   }
+  ],
+  "pieces": [
+   [
+    "12",
+    "05",
+    "",
+    "",
+    "12:05"
+   ],
+   [
+    "13",
+    "05",
+    "09",
+    "",
+    "13:05:09"
+   ],
+   [
+    "1",
+    "05",
+    "",
+    "PM",
+    "1:05 PM"
+   ],
+   [
+    "09",
+    "00",
+    "",
+    "",
+    "09:00"
+   ]
+  ],
+  "second": [
+   "Tokyo  1:05 PM Wed",
+   "London  14:05",
+   "LA  11:59 PM Mon"
+  ],
+  "zones": [
+   "Tokyo",
+   "New York",
+   "Buenos Aires",
+   "UTC",
+   ""
+  ],
+  "stacked": [
+   {
+    "big": 156,
+    "small": 0
+   },
+   {
+    "big": 150,
+    "small": 60
+   },
+   {
+    "big": 70,
+    "small": 28
+   },
+   {
+    "big": 55,
+    "small": 0
+   },
+   {
+    "big": 8,
+    "small": 8
+   }
+  ],
+  "sideways": [
+   88,
+   87,
+   60,
+   37
+  ],
+  "flip": [
+   [
+    {
+     "key": "hh",
+     "kind": "num",
+     "x": 0,
+     "y": 0,
+     "w": 196.5,
+     "h": 200,
+     "font": 142.29310344827587
+    },
+    {
+     "key": "mm",
+     "kind": "num",
+     "x": 203.5,
+     "y": 0,
+     "w": 196.5,
+     "h": 200,
+     "font": 142.29310344827587
+    }
+   ],
+   [
+    {
+     "key": "hh",
+     "kind": "num",
+     "x": 0,
+     "y": 9.933333333333351,
+     "w": 128.66666666666666,
+     "h": 180.1333333333333,
+     "font": 93.17241379310344
+    },
+    {
+     "key": "mm",
+     "kind": "num",
+     "x": 135.66666666666666,
+     "y": 9.933333333333351,
+     "w": 128.66666666666666,
+     "h": 180.1333333333333,
+     "font": 93.17241379310344
+    },
+    {
+     "key": "ss",
+     "kind": "num",
+     "x": 271.3333333333333,
+     "y": 9.933333333333351,
+     "w": 128.66666666666666,
+     "h": 180.1333333333333,
+     "font": 93.17241379310344
+    }
+   ],
+   [
+    {
+     "key": "hh",
+     "kind": "num",
+     "x": 0,
+     "y": 198.85000000000002,
+     "w": 144.5,
+     "h": 202.29999999999998,
+     "font": 104.63793103448276
+    },
+    {
+     "key": "mm",
+     "kind": "num",
+     "x": 155.5,
+     "y": 198.85000000000002,
+     "w": 144.5,
+     "h": 202.29999999999998,
+     "font": 104.63793103448276
+    }
+   ],
+   [
+    {
+     "key": "day",
+     "kind": "word",
+     "x": 0,
+     "y": 0,
+     "w": 300,
+     "h": 95.6,
+     "font": 43.43434343434343
+    },
+    {
+     "key": "date",
+     "kind": "num",
+     "x": 0,
+     "y": 106.6,
+     "w": 300,
+     "h": 286.79999999999995,
+     "font": 217.24137931034485
+    },
+    {
+     "key": "month",
+     "kind": "word",
+     "x": 0,
+     "y": 404.4,
+     "w": 300,
+     "h": 95.6,
+     "font": 43.43434343434343
+    }
+   ],
+   [
+    {
+     "key": "day3",
+     "kind": "label",
+     "x": 0,
+     "y": 0,
+     "w": 200,
+     "h": 48,
+     "font": 38.400000000000006,
+     "align": "left"
+    },
+    {
+     "key": "month3",
+     "kind": "label",
+     "x": 200,
+     "y": 0,
+     "w": 200,
+     "h": 48,
+     "font": 38.400000000000006,
+     "align": "right"
+    },
+    {
+     "key": "date",
+     "kind": "num",
+     "x": 0,
+     "y": 59,
+     "w": 400,
+     "h": 241,
+     "font": 192.8
+    }
+   ],
+   [
+    {
+     "key": "day3",
+     "kind": "word",
+     "x": 0,
+     "y": 0,
+     "w": 180.30769230769232,
+     "h": 200,
+     "font": 78.31546231546233
+    },
+    {
+     "key": "date",
+     "kind": "num",
+     "x": 187.30769230769232,
+     "y": 0,
+     "w": 225.38461538461542,
+     "h": 200,
+     "font": 160
+    },
+    {
+     "key": "month3",
+     "kind": "word",
+     "x": 419.69230769230774,
+     "y": 0,
+     "w": 180.30769230769232,
+     "h": 200,
+     "font": 78.31546231546233
+    }
+   ],
+   [
+    {
+     "key": "day3",
+     "kind": "word",
+     "x": 0,
+     "y": 390.12307692307695,
+     "w": 85.53846153846153,
+     "h": 119.75384615384614,
+     "font": 37.153069153069154
+    },
+    {
+     "key": "date",
+     "kind": "num",
+     "x": 96.53846153846153,
+     "y": 390.12307692307695,
+     "w": 106.92307692307692,
+     "h": 119.75384615384614,
+     "font": 77.42705570291778
+    },
+    {
+     "key": "month3",
+     "kind": "word",
+     "x": 214.46153846153845,
+     "y": 390.12307692307695,
+     "w": 85.53846153846153,
+     "h": 119.75384615384614,
+     "font": 37.153069153069154
+    }
+   ],
+   [
+    {
+     "key": "hh",
+     "kind": "num",
+     "x": 0,
+     "y": 0,
+     "w": 98,
+     "h": 100,
+     "font": 70.9655172413793
+    },
+    {
+     "key": "mm",
+     "kind": "num",
+     "x": 102,
+     "y": 0,
+     "w": 98,
+     "h": 100,
+     "font": 70.9655172413793
+    }
+   ]
+  ],
+  "values": [
+   {
+    "day": "TUESDAY",
+    "day3": "TUE",
+    "date": "24",
+    "month": "NOVEMBER",
+    "month3": "NOV",
+    "hh": "12",
+    "mm": "05",
+    "ss": "09",
+    "ampm": "AM"
+   },
+   {
+    "day": "WEDNESDAY",
+    "day3": "WED",
+    "date": "3",
+    "month": "FEBRUARY",
+    "month3": "FEB",
+    "hh": "15",
+    "mm": "00",
+    "ss": "59",
+    "ampm": "PM"
+   }
+  ],
+  "weeks": [
+   [
+    1,
+    1
+   ],
+   [
+    53,
+    53
+   ],
+   [
+    53,
+    1
+   ],
+   [
+    53,
+    2
+   ],
+   [
+    53,
+    53
+   ],
+   [
+    48,
+    48
+   ],
+   [
+    1,
+    53
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+}

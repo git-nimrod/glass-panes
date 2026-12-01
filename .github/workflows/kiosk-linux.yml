@@ -1,0 +1,123 @@
+name: Linux kiosk
+
+# Builds the Linux kiosk (mirror-linux/, for the NXP Lululemon mirror running LemonadeMirror) for a release. The Linux kiosk has its OWN
+# releases, separate from the Home Assistant integration and the Android app: a release whose tag starts with "kiosk-linux-v"
+# (kiosk-linux-v0.1.0 and so on), always published as a PRE-release (release-guard.yml turns it back if it isn't), so HACS never takes
+# it for the integration. Two files are attached:
+#   glass-panes-kiosk-linux-vX.Y.Z.tar              the signed update bundle Home Assistant sends to mirrors (POST /update/install)
+#   glass-panes-kiosk-linux-vX.Y.Z-install.tar.gz   the installer folder, for setting up a mirror over SSH (sudo sh install.sh)
+# Needs one repository secret, LINUX_KIOSK_SIGNING_KEY: the PEM private key made with `python mirror-linux/tools/kiosk_bundle.py
+# new-key <file>`, whose public half is committed as mirror-linux/release-key.pub. The run refuses to sign with any other key.
+# It runs in both repositories: releases are made in the public one, and a dry run works in either. The public repository has no
+# tests folder, so the test step runs only where the tests are.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:          # "Run workflow" button: a dry run that puts both files on a DRAFT release (nothing is published)
+
+jobs:
+  release:
+    name: Build and sign the Linux kiosk
+    if: (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'kiosk-linux-v')) || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # to attach the files to the release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"          # Debian 13's Python, what the mirror runs
+      - name: Install what the mirror has, plus ESPHome's own client and the wake-word library for the tests
+        run: pip install cryptography aioesphomeapi==46.30.1 pymicro-wakeword
+
+      - name: Read the kiosk's version
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' mirror-linux/agent/gpagent/__init__.py)
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "mirror-linux/agent/gpagent/__init__.py has no usable VERSION"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Check the tag matches the kiosk's own version
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          HAVE: ${{ steps.version.outputs.version }}
+        run: |
+          WANT="${TAG#kiosk-linux-v}"
+          test "$WANT" = "$HAVE" || { echo "The tag says $WANT but mirror-linux/agent/gpagent/__init__.py says $HAVE. Make them match and release again."; exit 1; }
+
+      - name: Run the tests (the same ones CI runs, including the kiosk API contract check)
+        if: hashFiles('mirror-linux/agent/tests/**') != ''
+        run: python -m unittest discover -s mirror-linux/agent/tests
+      - name: Shell scripts parse
+        run: for f in mirror-linux/install.sh mirror-linux/get.sh mirror-linux/system/*.sh; do sh -n "$f"; done
+
+      - name: Restore the signing key from the secret
+        env:
+          LINUX_KIOSK_SIGNING_KEY: ${{ secrets.LINUX_KIOSK_SIGNING_KEY }}
+        run: |
+          test -f mirror-linux/release-key.pub || { echo "mirror-linux/release-key.pub is missing: make the key pair with kiosk_bundle.py new-key and commit the public half"; exit 1; }
+          test -n "$LINUX_KIOSK_SIGNING_KEY" || { echo "The LINUX_KIOSK_SIGNING_KEY secret is not set (add it under Settings > Secrets and variables > Actions)"; exit 1; }
+          umask 077
+          printf '%s\n' "$LINUX_KIOSK_SIGNING_KEY" > "$RUNNER_TEMP/kiosk-signing.pem"
+      - name: Check the secret is the private half of the committed public key
+        run: |
+          python - "$RUNNER_TEMP/kiosk-signing.pem" <<'PY'
+          import sys
+          from cryptography.hazmat.primitives import serialization
+          key = serialization.load_pem_private_key(open(sys.argv[1], "rb").read(), password=None)
+          mine = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+          pinned = open("mirror-linux/release-key.pub", "rb").read()
+          if mine.strip() != pinned.strip():
+              sys.exit("The signing key in LINUX_KIOSK_SIGNING_KEY does not match mirror-linux/release-key.pub; mirrors would refuse its updates.")
+          print("The signing key matches the pinned public key.")
+          PY
+
+      - name: Build and sign the update bundle
+        run: python mirror-linux/tools/kiosk_bundle.py build "$RUNNER_TEMP/kiosk-signing.pem" out
+      - name: Check the bundle with the mirror's own code (the same checks a mirror runs before installing)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python - "out/glass-panes-kiosk-linux-v$VERSION.tar" <<'PY'
+          import io, sys, tarfile
+          sys.path.insert(0, "mirror-linux/agent")
+          from gpagent import update
+          data = open(sys.argv[1], "rb").read()
+          bundle = update.read_bundle(data)
+          assert not isinstance(bundle, str), bundle
+          payload, sig = bundle
+          assert update.verify_signature(open("mirror-linux/release-key.pub", "rb").read(), payload, sig), "signature does not verify"
+          with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as tar:
+              problem = update.payload_problem(tar)
+              assert problem is None, problem
+          print("The bundle passes the mirror's checks.")
+          PY
+      - name: Forget the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kiosk-signing.pem"
+
+      - name: Pack the installer folder
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          find mirror-linux -name __pycache__ -prune -exec rm -rf {} +
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' \
+              --exclude='mirror-linux/agent/tests' --exclude='mirror-linux/TESTING.md' -czf "out/glass-panes-kiosk-linux-v$VERSION-install.tar.gz" mirror-linux
+          cd out && sha256sum * | tee SHA256SUMS
+
+      - name: Dry run only - put the files on a DRAFT release (not published)
+        # A draft is visible only to people who can push here, makes no tag, and HACS never sees it. Delete it after looking.
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "dry-run-linux-${{ github.run_id }}" out/* --repo "${{ github.repository }}" --draft --target "$GITHUB_SHA" \
+            --title "Dry run: Linux kiosk $VERSION (${GITHUB_REF_NAME})" \
+            --notes "Signed test build from ${GITHUB_REF_NAME} at ${GITHUB_SHA}. Draft only, never publish; delete it after downloading."
+      - name: Attach them to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" out/* --repo "${{ github.repository }}" --clobber

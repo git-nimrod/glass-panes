@@ -24,7 +24,8 @@ from .const import (
     SIGNAL_PANES_CHANGED,
 )
 from .manager import Manager
-from .mirror_entities import ScheduleSetting, async_setup_controls
+from . import mirror_lib
+from .mirror_entities import MirrorControl, ScheduleSetting, async_setup_controls
 from .screen_lib import MODES
 
 
@@ -50,6 +51,8 @@ async def async_setup_entry(
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DISPLAY_ADDED, display_added))
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DISPLAY_REMOVED, display_removed))
     await async_setup_controls(hass, entry, async_add_entities, "select", DisplayScreenMode.suffix, DisplayScreenMode)
+    for cls in (PresenceSensitivity, PresenceHold, UpdateStyle, FadeIn):
+        await async_setup_controls(hass, entry, async_add_entities, "select", cls.suffix, cls)
 
 
 class DisplayPaneSelect(SelectEntity):
@@ -75,6 +78,8 @@ class DisplayPaneSelect(SelectEntity):
             options = [*options, preview]
         self._attr_options = options
         self._attr_current_option = pane if pane in options else None
+        # changes whenever the pane on screen (or its bindings) is saved, so the mirror reloads it without a pane switch
+        self._attr_extra_state_attributes = {"pane_revision": self._manager.pane_revision(self._display_id, self._attr_current_option)}
         if record:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, self._display_id)},
@@ -133,3 +138,97 @@ class DisplayScreenMode(ScheduleSetting, SelectEntity):
         if option not in MODES:
             raise ServiceValidationError(f"Screen mode must be one of {', '.join(MODES)}")
         await self._schedule.async_update(self._display_id, mode=option)
+
+
+class PresenceSensitivity(MirrorControl, SelectEntity):
+    """How easily the mirror notices someone, from Up close only to Anything it sees (mirror_lib.PRESENCE_SENSITIVITY). Shows the choice closest to what the
+    mirror has, so exact numbers set under Advanced still show their nearest name."""
+
+    suffix = "presence_sensitivity"
+    _attr_name = "Presence sensitivity"
+    _attr_icon = "mdi:motion-sensor"
+    _attr_options = list(mirror_lib.PRESENCE_SENSITIVITY)
+    _attr_translation_key = "presence_sensitivity"
+
+    @property
+    def current_option(self) -> str | None:
+        return mirror_lib.nearest_sensitivity(((self._status or {}).get("presence") or {}).get("settings") or {})
+
+    async def async_select_option(self, option: str) -> None:
+        if option not in mirror_lib.PRESENCE_SENSITIVITY:
+            raise ServiceValidationError("Presence sensitivity must be " + ", ".join(mirror_lib.PRESENCE_SENSITIVITY))
+        await self._command(lambda: self._manager.mirror_tune(self._display_id, dict(mirror_lib.PRESENCE_SENSITIVITY[option])))
+
+
+class PresenceHold(MirrorControl, SelectEntity):
+    """How long "someone there" lasts after the last movement: 30 s, 1, 2 or 5 minutes."""
+
+    suffix = "presence_hold"
+    _attr_name = "Presence stays on for"
+    _attr_icon = "mdi:timer-sand"
+    _attr_options = list(mirror_lib.PRESENCE_HOLD)
+    _attr_translation_key = "presence_hold"
+
+    @property
+    def current_option(self) -> str | None:
+        return mirror_lib.nearest_hold(((self._status or {}).get("presence") or {}).get("settings") or {})
+
+    async def async_select_option(self, option: str) -> None:
+        if option not in mirror_lib.PRESENCE_HOLD:
+            raise ServiceValidationError("Choose 30 seconds, 1, 2 or 5 minutes")
+        await self._command(lambda: self._manager.mirror_tune(self._display_id, {"hold": mirror_lib.PRESENCE_HOLD[option]}))
+
+
+class UpdateStyle(MirrorControl, SelectEntity):
+    """How often the display redraws: Live (as things change), Calm (in batches every few seconds) or Still (about once a minute, with
+    animations paused, like an e-ink screen). Stored in Home Assistant with the display; the player follows this entity."""
+
+    suffix = "update_style"
+    _attr_name = "Update style"
+    _attr_icon = "mdi:update"
+    _attr_options = list(mirror_lib.UPDATE_STYLES)
+    _attr_translation_key = "update_style"
+
+    async def async_added_to_hass(self) -> None:
+        """Nothing to read on the mirror: follow the stored setting."""
+        @callback
+        def changed(display_id: str) -> None:
+            if display_id == self._display_id:
+                self.async_write_ha_state()
+
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_DISPLAY_UPDATED, changed))
+
+    async def async_update(self) -> None:
+        """Nothing to read: the value lives in Home Assistant."""
+
+    @property
+    def current_option(self) -> str | None:
+        record = self._manager.display_store.displays.get(self._display_id) or {}
+        return record.get("update_style") or "live"
+
+    async def async_select_option(self, option: str) -> None:
+        problem = await self._manager.set_update_style(self._display_id, option)
+        if problem:
+            raise ServiceValidationError(problem)
+
+
+class FadeIn(UpdateStyle):
+    """How long the pane takes to fade in when the screen light comes on (for example when someone walks up and an automation turns
+    the brightness up): Off, 0.5, 1, 2 or 3 seconds. Stored in Home Assistant with the display, like the update style; the player
+    keeps the pane invisible while the screen is dark and fades it in when the light comes on (player/fadein.js)."""
+
+    suffix = "fade_in"
+    _attr_name = "Fade in"
+    _attr_icon = "mdi:transition"
+    _attr_options = list(mirror_lib.FADE_INS)
+    _attr_translation_key = "fade_in"
+
+    @property
+    def current_option(self) -> str | None:
+        record = self._manager.display_store.displays.get(self._display_id) or {}
+        return record.get("fade_in") or "off"
+
+    async def async_select_option(self, option: str) -> None:
+        problem = await self._manager.set_fade_in(self._display_id, option)
+        if problem:
+            raise ServiceValidationError(problem)

@@ -27,7 +27,7 @@ class EspLogicTest {
         assertEquals(0, EspLogic.voiceFlags(sw(voice = true, key = true), handover))
         assertEquals(EspProto.VA_FLAGS, EspLogic.voiceFlags(sw(voice = true, key = true), enc))
         assertEquals(0, EspLogic.voiceFlags(sw(voice = false, key = true), enc))
-        assertEquals(53, EspProto.VA_FLAGS)
+        assertEquals(61, EspProto.VA_FLAGS)   // voice, API audio, timers, announce, start conversation
     }
 
     @Test fun bluetoothWorksOnAnyRealConnection() {

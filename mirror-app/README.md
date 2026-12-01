@@ -1,23 +1,23 @@
 # Mirror app (Android kiosk)
 
-This folder is the **separate** half of the project: a small Android app that runs the Glass Panes player full screen on a physical smart mirror (the Lululemon-style hardware). It also does camera presence detection, which sends **numbers only, never pictures**.
+This folder is the **separate** half of the project: a small Android app that shows Glass Panes full screen on a Lululemon Studio mirror. It also does camera presence detection, which sends **numbers only, never pictures**.
 
 The app is for the Lululemon Studio mirror. Any other screen with a browser (a tablet, a wall panel, a laptop) can open the player page without it. The Home Assistant integration (`custom_components/glass_panes/`) and this app are built and released separately.
 
-**To put the app on a Lululemon Studio mirror, follow [`docs/mirror-app/install-app-lululemon-studio.md`](../docs/mirror-app/install-app-lululemon-studio.md).** It has every command, and says which steps carry risk and how to undo them.
+**To put the app on a Lululemon Studio mirror, follow [part 1 of the install guide](../docs/mirror-app/install-android-lululemon-studio.md).** The lemon glass panes 2AO image includes the app. For mirrors on images 1 or 2, [part 2](../docs/mirror-app/install-app-lululemon-studio.md) installs it by hand and lists the risk of each step and how to undo it.
 
 | | |
 |---|---|
 | Package | `com.nimrod.mirrorkiosk` |
-| Version | The app has its **own** version, separate from the Home Assistant integration's: `versionName` in `app/build.gradle.kts` (`0.10.4` at the time of writing), changed only when the app's code changes; `versionCode` = major x 10000 + minor x 100 + patch (`0.10.4` is `1004`) and must always go up. Releases are tagged `app-v<version>` ([CONTRIBUTING.md](../.github/CONTRIBUTING.md)) |
-| Runs on | Android 6.0.1 (API 23), 64-bit ARM; the reference mirror is a Qualcomm MSM8916 with about 950 MB of RAM |
+| Version | The app has its **own** version, separate from the Home Assistant integration's: `versionName` in `app/build.gradle.kts`, changed only when the app's code changes; `versionCode` = major x 1000000 + minor x 10000 + patch x 100 (`1.0.0` is `1000000`) and must always go up. Releases are tagged `app-v<version>` ([CONTRIBUTING.md](../.github/CONTRIBUTING.md)) |
+| Runs on | Android 6.0.1 (API 23), 64-bit ARM; the tested unit is a Qualcomm MSM8916 with about 950 MB of RAM |
 | Browser engine | GeckoView 143 (Firefox's engine), 64-bit ARM build, pulled by Gradle from Mozilla's Maven repository |
 | What is in git | Source only. **APK files are attached to GitHub releases, never committed** |
 
 ## What the app does
 
 - **Shows one page full screen** (the Glass Panes player for your display): black background, no browser bars, screen kept awake. It is the device's home screen, so Android starts it at boot and restarts it if it crashes.
-- **Launch screen**: a black screen with the Glass Panes boot animation while the page loads. If the network or Home Assistant is not reachable, it shows a calm "Waiting for Wi-Fi or Home Assistant" line and retries automatically. The mirror never shows white or a browser error page. If no page address is set, it says "Not set up yet".
+- **Launch screen**: a black screen with the Glass Panes boot animation while the page loads. If the network or Home Assistant is not reachable, it shows "Waiting for Wi-Fi or Home Assistant" and retries automatically. The mirror never shows white or a browser error page. If no page address is set, it says "Not set up yet".
 - **Control server on port 8099** (local network), so Home Assistant and the player can talk to it (below).
 - **Native video**: Android's own player draws a looping video above the page (the browser engine cannot start a video decoder on this device).
 - **Camera presence**: motion from changes in light, no faces. See `docs/mirror-app/install-app-lululemon-studio.md` ("What the camera does and does not do").
@@ -76,18 +76,18 @@ These fields are unchanged: `ok`, `app`, `page_ok`, `seconds_since_page_load`, `
 | `free_mb`, `cached_mb` | `MemFree` and `Cached` from `/proc/meminfo` (`-1` if unreadable) |
 | `app_pss_mb` | The app's own main process |
 | `engine_pss_mb` | The browser engine's separate processes (content, GPU and so on), all started by this app |
-| `app_total_pss_mb` | `app_pss_mb` plus `engine_pss_mb`: what the app really holds |
+| `app_total_pss_mb` | `app_pss_mb` plus `engine_pss_mb`: the app's total memory |
 | `processes` | The list behind those two numbers: `[{"name": "...", "pss_mb": n}, ...]` |
 | `presence_enabled` | Whether camera presence is on, so readings can be compared with and without it |
 
-"PSS" is the memory a process really holds, with memory shared between processes divided among them, so adding the processes together does not count anything twice. The numbers move with whatever the page and video are doing. To learn what a given pane or video costs, read `/status` while it is on screen. **Checked on a real mirror (Nov 4 2026, a fresh install):** `/status` returned real numbers (929 MB total, 330 MB available, `low_memory` false), and `engine_pss_mb` (128 MB) covered the browser engine's separate processes (a content tab, the GPU process and the crash helper), so it does see the engine's processes on Android 6.0.1. Numbers from one unit and one pane, not a benchmark.
+"PSS" is the memory a process holds, with memory shared between processes divided among them, so adding the processes together does not count anything twice. The numbers move with whatever the page and video are doing. To learn what a given pane or video costs, read `/status` while it is on screen. **Checked on a real mirror (Nov 4 2026, a fresh install):** `/status` returned real numbers (929 MB total, 330 MB available, `low_memory` false), and `engine_pss_mb` (128 MB) covered the browser engine's separate processes (a content tab, the GPU process and the crash helper), so it does see the engine's processes on Android 6.0.1. Numbers from one unit and one pane, not a benchmark.
 
 ## Build it yourself
 
 You need:
 
 - **JDK 17 or newer** (21 was used to check this build).
-- **Android SDK Platform 35** and the matching Build-Tools. The easiest way is to install Android Studio and open this folder (`mirror-app/`) as the project. It offers to download the pieces. Without Studio, install the command-line tools, run `sdkmanager --licenses`, install `platforms;android-35`, and point `ANDROID_HOME` at the SDK folder.
+- **Android SDK Platform 35** and the matching Build-Tools. With Android Studio, open this folder (`mirror-app/`) as the project; Studio offers to download the missing parts. Without Studio, install the command-line tools, run `sdkmanager --licenses`, install `platforms;android-35`, and point `ANDROID_HOME` at the SDK folder.
 - Internet access the first time (Gradle downloads itself, the Android plugin, Kotlin 2.2.20 and GeckoView).
 
 From this folder:

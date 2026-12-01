@@ -27,12 +27,20 @@ import kotlin.concurrent.thread
  *   GET /display/fix          -> run the display clean-up again (turns off Qualcomm CABL/PP)
  *   GET /presence              -> camera presence: someone there? (from changes in light only, see Presence.kt)
  *   GET /presence/on | /off    -> turn the camera presence on or off (remembered across restarts)
+ *   GET /presence/external?on=1|0 -> Home Assistant's own presence sensor says someone is there (counts like the camera; 15 min unless repeated)
+ *   GET /gesture               -> swipe-between-panes status (Gestures.kt)
+ *   GET /gesture/swipes?on=1&panes=a,b -> swipes on/off (remembered) and the panes they step through (empty = all)
+ *   GET /gesture/tune?arms=1&hands=1&sensitivity=normal&rot=270&mirror=0 -> swipe tuning and how the camera picture is turned
+ *   GET /gesture/setup?start=1|stop=1|forget=1 -> the guided gesture setup on the mirror's own screen (GestureSetupScreen.kt)
  *   GET /presence/tune?scans=120&hold=30&thr=10 -> looks per minute (1-240) / seconds to stay "present"
  *                                 after movement (5-600) / how big a brightness change counts (2-60, lower = more
  *                                 sensitive). &vscans=12 is the looks per minute while a video plays, &fps=0 the
  *                                 camera frame rate (0 = the slowest it offers, otherwise 1-30), &report=60 the
  *                                 seconds between "still here" messages to Home Assistant (10-3600). Any can be
  *                                 left out; the camera picks up fps on its next start (/presence/off, /presence/on).
+ *                                 &screen=1 makes the screen follow presence on the mirror itself, dimming to
+ *                                 &away=<0-100> while nobody is there (PresenceLight; capability presence_screen);
+ *                                 &fade=<0-3000> ms for the light to rise when someone walks up (Home Assistant sends it).
  *   GET /presence/size?w=640   -> camera picture width (default 320; bigger uses more CPU)
  *   GET /log                   -> the mirror's diary of what it did (kept in a file, so it survives a power cycle). ?boot=previous
  *                                 (or current, or a number, default all kept) and ?since=<n> to skip the first n
@@ -52,15 +60,20 @@ import kotlin.concurrent.thread
  *   GET /esphome/lock/on | /off -> accept 6053 only from the paired Home Assistant host (default on)
  *   GET /esphome/key/forget    -> forget the encryption key Home Assistant handed over (it hands over a new one on its next connection)
  *   GET /voice/test?source=vr|vc|mic&aec=0|1 -> start one voice turn now (the source and aec choices are remembered)
+ *   GET /voice/timer/stop -> stop a finished voice timer's ring ({"ok":true,"was_ringing":true|false})
  *   GET /wake/selftest         -> run the bundled test sound through each wake-word model (no mic) and compare with a PC's answers
  *   GET /recovery              -> the settings for getting unstuck and for the "still alive" messages
  *   GET /recovery/tune?load_timeout=90&restart_after=15&reload_hours=0&alive_report=60 -> change them (ranges in Recovery.kt)
  *   GET /update                -> the self-updater: can this mirror install updates by itself, what it is doing (AppUpdate.kt)
  *   POST /update/install?sha256=<hex> -> body = a newer APK of this app, sent by Home Assistant. Installed only when the hash matches,
  *                                 it is this app, newer, and signed with the same key as the installed one (UpdateLogic.kt). Needs the
- *                                 control key, and only works when the app is built into the image (mirror-android-3 and later).
+ *                                 control key, and only works when the app is built into the image (the 2AO image from mirror-android-3 on).
  *   GET /engine                -> the browser engine's two memory switches (EngineConfig.kt)
- *   GET /engine/tune?gpu_process=0|1&crash_helper=0|1&restart=1 -> change them; they apply at the next app start (restart=1 does that now)
+ *   GET /engine/tune?gpu_process=0|1&crash_helper=0|1&image_cache=4..32&image_expire_s=5..60&back_cache=0|1&frame_rate=15..60&restart=1
+ *                                 -> change them (0 = Firefox's own value); they apply at the next app start (restart=1 does that now)
+ *   GET /engine/minimize       -> ask the engine to free what it can now (caches, decoded pictures, unused script memory)
+ *   GET /renderer              -> "web" (default) or "native", and what the native renderer is doing
+ *   GET /renderer?mode=native|web&restart=1 -> switch it (applies at the next start; restart=1 does that now)
  *
  * If you set an API key (adb ... --es key "something"), every call from another device needs ?key=something.
  * Calls from the mirror itself (the page running inside this app) never need it.
@@ -99,6 +112,8 @@ class ControlService : Service() {
         serverThread = thread(name = "mirror-control-http", isDaemon = true) { serve() }
         if (Kiosk.prefs(this).getBoolean("presence", true)) Presence.start(this)
         EspServer.init(this)                      // starts nothing unless a switch is on
+        CastServer.start(this)                    // casting from phones: nothing unless switched on (setting "fcast")
+        AppUpdate.watchHealth(this)               // a new version that keeps falling over goes back to the last good one
     }
 
     private fun serve() {
@@ -165,7 +180,9 @@ class ControlService : Service() {
                 val method = first.substringBefore(' ')
                 // A web page from another site, opened in any browser on the home network, must not be able to drive the mirror.
                 // Requests with no Origin (Home Assistant, curl, a typed address) and from the player's own page are fine.
-                if (origin.isNotEmpty() && origin != "null" && origin != pageOrigin() && !(s.inetAddress?.isLoopbackAddress == true)) {
+                // On the mirror itself, a page from another site (an iframe card on a dashboard) is refused too, "null" origins included.
+                val local = s.inetAddress?.isLoopbackAddress == true
+                if (origin.isNotEmpty() && origin != pageOrigin() && (origin != "null" || local)) {
                     reply(s, 403, """{"ok":false,"error":"not allowed from this web page"}""")
                     return
                 }
@@ -175,13 +192,14 @@ class ControlService : Service() {
                 val query = target.substringAfter('?', "")
 
                 val wantedKey = Kiosk.prefs(this).getString("key", "") ?: ""
-                val fromThisDevice = s.inetAddress?.isLoopbackAddress == true
+                val fromThisDevice = local
                 val givenKey = query.split("&").map { it.split("=", limit = 2) }
                     .firstOrNull { it[0] == "key" }?.getOrNull(1)
                     ?.let { try { URLDecoder.decode(it, "UTF-8") } catch (e: Exception) { it } } ?: ""
                 // compared in constant time, so the key cannot be guessed a character at a time
                 val keyOk = java.security.MessageDigest.isEqual(wantedKey.toByteArray(Charsets.UTF_8), givenKey.toByteArray(Charsets.UTF_8))
-                if (wantedKey.isNotEmpty() && !keyOk && !fromThisDevice && path != "/pair") {          // /pair has its own credential: the code on the screen
+                // /pair has its own credential (the code on the screen); the mirror's own page needs no key (Origins.localNeedsKey)
+                if (wantedKey.isNotEmpty() && !keyOk && path != "/pair" && (!fromThisDevice || Origins.localNeedsKey(path, origin, pageOrigin()))) {
                     reply(s, 403, """{"ok":false,"error":"bad key"}""")
                     return
                 }
@@ -213,18 +231,40 @@ class ControlService : Service() {
                         }
                     }
                     path == "/update" -> reply(s, 200, AppUpdate.json(this))
+                    path == "/update/rollback" -> {
+                        // go back to the last version that ran well (or to the one built into the mirror's image)
+                        val problem = AppUpdate.rollback(this, "asked for by Home Assistant")
+                        if (problem == null) reply(s, 200, "{\"ok\":true,\"note\":\"going back; the app restarts\"}")
+                        else reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem) + "\"}")
+                    }
                     path == "/engine" -> reply(s, 200, engineJson())
+                    path == "/renderer" -> {
+                        // GET /renderer -> the setting and what it is doing; /renderer?mode=native|web&restart=1 -> change it (applies at the next start)
+                        val mode = params(query)["mode"]
+                        if (mode != null && mode != "native" && mode != "web") reply(s, 400, "{\"ok\":false,\"error\":\"mode must be native or web\"}")
+                        else {
+                            if (mode != null) { Kiosk.prefs(this).edit().putString("renderer", mode).putInt("native_off_for", -1).commit(); Kiosk.log("settings", "renderer " + mode) }
+                            reply(s, 200, "{\"ok\":true,\"renderer\":\"" + Kiosk.renderer(this) + "\",\"native\":\"" + UpdateLogic.safe(Kiosk.activity?.nativeStatus() ?: "") + "\"}")
+                            if (mode != null && params(query)["restart"] == "1") Kiosk.main.postDelayed({ Kiosk.activity?.restartForSettings("renderer changed") }, 500)
+                        }
+                    }
+                    path == "/screen/capture" -> {
+                        // Only Home Assistant (with the key) may ask: never the page on the mirror, never a web page in some browser.
+                        if (fromThisDevice || origin.isNotEmpty()) reply(s, 403, """{"ok":false,"error":"only Home Assistant may ask for a picture of the screen"}""")
+                        else screenCapture(s, (params(query)["scale"]?.toFloatOrNull() ?: 0.5f).coerceIn(0.25f, 1f))
+                    }
+                    path == "/engine/minimize" -> {
+                        // the player asks for this itself after taking a heavy thing off the screen (a Home Assistant dashboard)
+                        val done = Kiosk.freeEngineMemory(if (fromThisDevice) "asked by the page" else "asked over the network")
+                        reply(s, 200, "{\"ok\":true,\"started\":" + done + ",\"times\":" + Kiosk.memoryFrees + "}")
+                    }
                     path == "/engine/tune" -> {
                         val args = params(query)
-                        val gpu = if (args.containsKey("gpu_process")) EngineConfig.flag(args["gpu_process"]) else null
-                        val crash = if (args.containsKey("crash_helper")) EngineConfig.flag(args["crash_helper"]) else null
-                        if ((args.containsKey("gpu_process") && gpu == null) || (args.containsKey("crash_helper") && crash == null)) {
-                            reply(s, 400, """{"ok":false,"error":"use gpu_process=0 or 1 and crash_helper=0 or 1"}""")
+                        val (next, problem) = EngineConfig.tune(Kiosk.engineSettings(this), args)
+                        if (next == null) {
+                            reply(s, 400, "{\"ok\":false,\"error\":\"" + (problem ?: "not understood") + "\"}")
                         } else {
-                            val ed = Kiosk.prefs(this).edit()
-                            if (gpu != null) ed.putBoolean("engine_gpu_process", gpu)
-                            if (crash != null) ed.putBoolean("engine_crash_helper", crash)
-                            ed.commit()
+                            Kiosk.saveEngineSettings(this, next)
                             Kiosk.log("settings", "engine " + engineJson())
                             reply(s, 200, "{\"ok\":true,\"engine\":" + engineJson() + "}")
                             if (args["restart"] == "1") Kiosk.main.postDelayed({ Kiosk.activity?.restartForSettings("engine settings changed") }, 500)
@@ -317,6 +357,39 @@ class ControlService : Service() {
                             reply(s, 200, """{"ok":true}""")
                         }
                     }
+                    path == "/camera/start" -> {
+                        val q = params(query)
+                        val entity = q["entity"]
+                        val dm = resources.displayMetrics
+                        val box = com.nimrod.mirrorkiosk.camera.CameraLogic.box(q, dm.widthPixels, dm.heightPixels)
+                        if (entity == null || !com.nimrod.mirrorkiosk.camera.CameraLogic.validEntity(entity)) {
+                            reply(s, 400, """{"ok":false,"error":"need ?entity=camera.<name>"}""")
+                        } else if (box == null) {
+                            reply(s, 400, """{"ok":false,"error":"need x, y, w and h in screen pixels (w and h at least 16)"}""")
+                        } else {
+                            val label = q["label"]?.take(60)?.takeIf { it.isNotBlank() }
+                            val look = com.nimrod.mirrorkiosk.camera.CameraView.Look(
+                                radius = (q["radius"]?.toFloatOrNull() ?: 0f).coerceIn(0f, 400f),
+                                fit = if (q["fit"] == "contain") "contain" else "cover",
+                                label = label, whenOff = "none", textPx = (box.h / 14f).coerceIn(14f, 40f))
+                            val done = java.util.concurrent.CountDownLatch(1)
+                            var why: String? = "the app is not on screen"
+                            Kiosk.main.post {
+                                val a = Kiosk.activity
+                                why = if (a == null) "the app is not on screen" else a.startCamera(entity, box, look)
+                                done.countDown()
+                            }
+                            done.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                            val w = why
+                            if (w == null) reply(s, 200, """{"ok":true}""")
+                            else reply(s, 409, "{\"ok\":false,\"error\":" + com.nimrod.mirrorkiosk.pane.Json.write(w) + "}")
+                        }
+                    }
+                    path == "/camera/stop" -> {
+                        val entity = params(query)["entity"]
+                        Kiosk.main.post { Kiosk.activity?.stopCamera(entity) }
+                        reply(s, 200, """{"ok":true}""")
+                    }
                     path == "/video/stop" -> {
                         Kiosk.main.post { Kiosk.activity?.stopVideo() }
                         reply(s, 200, """{"ok":true}""")
@@ -362,7 +435,42 @@ class ControlService : Service() {
                         if (problem == null) reply(s, 200, """{"ok":true,"note":"speak now; check /esphome for the result"}""")
                         else reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem) + "\"}")
                     }
+                    path == "/voice/timer/stop" -> reply(s, 200, "{\"ok\":true,\"was_ringing\":" + EspServer.stopTimerRing() + "}")
                     path == "/wake/selftest" -> reply(s, 200, WakeWord.selftest(this))
+                    path == "/cast" -> reply(s, 200, CastPlayer.json())
+                    path == "/cast/fcast" -> {
+                        val on = params(query)["on"]
+                        if (on != "0" && on != "1") reply(s, 400, "{\"ok\":false,\"error\":\"on must be 0 or 1\"}")
+                        else { CastServer.set(this, on == "1"); reply(s, 200, CastPlayer.json()) }
+                    }
+                    path == "/cast/play" -> {
+                        // Home Assistant's Screen media player: a video, a song or a picture full screen, as an FCast sender would
+                        val args = params(query)
+                        val url = args["url"]
+                        val problem = CastLogic.urlProblem(url)
+                        val kind = if (problem == null) (args["kind"]?.takeIf { it in setOf("video", "audio", "image") } ?: CastLogic.kindOf(args["container"], url!!)) else null
+                        if (problem != null || kind == null) reply(s, 400, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem ?: "the mirror can't play that") + "\"}")
+                        else {
+                            val play = CastLogic.Play(url!!, kind, AudioLogic.cleanText(args["title"]).ifEmpty { null },
+                                (args["start"]?.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0), args["volume"]?.toIntOrNull()?.let { (it.coerceIn(0, 100)) / 100.0 }, null,
+                                CastLogic.mimeOf(args["container"]))
+                            Kiosk.main.post { CastPlayer.play(play, "home_assistant") }
+                            reply(s, 200, """{"ok":true}""")
+                        }
+                    }
+                    path == "/cast/pause" -> { Kiosk.main.post { CastPlayer.pause() }; reply(s, 200, """{"ok":true}""") }
+                    path == "/cast/resume" -> { Kiosk.main.post { CastPlayer.resume() }; reply(s, 200, """{"ok":true}""") }
+                    path == "/cast/stop" -> { Kiosk.main.post { CastPlayer.stop() }; reply(s, 200, """{"ok":true}""") }
+                    path == "/cast/seek" -> {
+                        val sec = params(query)["s"]?.toDoubleOrNull()
+                        if (sec == null || sec < 0) reply(s, 400, """{"ok":false,"error":"give ?s= in seconds"}""")
+                        else { Kiosk.main.post { CastPlayer.seek(sec) }; reply(s, 200, """{"ok":true}""") }
+                    }
+                    path == "/cast/volume" -> {
+                        val v = params(query)["v"]?.toIntOrNull()
+                        if (v == null || v !in 0..100) reply(s, 400, """{"ok":false,"error":"give ?v= from 0 to 100"}""")
+                        else { Kiosk.main.post { CastPlayer.changeVolume(v / 100.0) }; reply(s, 200, """{"ok":true}""") }
+                    }
                     path == "/audio" -> reply(s, 200, AudioPlayer.json())
                     path == "/audio/play" -> {
                         val args = params(query)
@@ -391,7 +499,98 @@ class ControlService : Service() {
                         if (problem != null) reply(s, 400, """{"ok":false,"error":"$problem"}""")
                         else { AudioPlayer.setVolume(this, v!!); reply(s, 200, """{"ok":true,"volume":$v}""") }
                     }
+                    // ---- gesture research (test builds only, GestureProbe): numbers only, one job at a time ----
+                    path == "/probe" -> reply(s, 200, GestureProbe.json())
+                    path == "/probe/rows" -> reply(s, 200, GestureProbe.rowsJson(params(query)["from"]?.toIntOrNull() ?: 0))
+                    path == "/probe/track" -> reply(s, 200, HandPose.trackJson(params(query)["from"]?.toIntOrNull() ?: 0))
+                    path == "/probe/dark/rows" -> reply(s, 200, DarkProbe.rowsJson(params(query)["from"]?.toIntOrNull() ?: 0))
+                    path == "/probe/dark" -> {
+                        // with s=: start a silent dark-room recording for s seconds (30-600); without: what has been recorded
+                        val secs = params(query)["s"]?.toIntOrNull()
+                        if (secs == null) reply(s, 200, DarkProbe.json())
+                        else if (secs !in 30..600) reply(s, 400, "{\"ok\":false,\"error\":\"s must be 30-600\"}")
+                        else DarkProbe.start(secs)?.let { reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(it) + "\"}") }
+                            ?: reply(s, 200, DarkProbe.json())
+                    }
+                    path == "/probe/orient" || path == "/probe/cursor" -> {
+                        val q = params(query)
+                        val secs = if (path == "/probe/orient") 0 else (q["s"]?.toIntOrNull() ?: 90)
+                        val orient = path == "/probe/orient" || q["orient"] == "1"
+                        // w: the camera's width while it runs (0 = leave it; 320 to 1280, the camera picks its nearest 4:3 size)
+                        val camW = q["w"]?.toIntOrNull() ?: 640
+                        val problem = if (secs !in 0..300) "s must be 0-300"
+                            else if (camW != 0 && camW !in 320..1280) "w must be 0 or 320-1280"
+                            else HandPose.start(this, orient, secs, camW, q["crop"] != "0")
+                        if (problem != null) reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem) + "\"}")
+                        else reply(s, 200, "{\"ok\":true,\"started\":\"" + path.removePrefix("/probe/") + "\",\"note\":\"read /probe for the result\"}")
+                    }
+                    path == "/probe/cpu" || path == "/probe/model" || path == "/probe/record" -> {
+                        val q = params(query)
+                        val secs = q["s"]?.toIntOrNull() ?: 30
+                        val runs = q["runs"]?.toIntOrNull() ?: 20
+                        val fps = q["fps"]?.toIntOrNull() ?: 15
+                        val perSec = q["per_s"]?.toIntOrNull() ?: 15
+                        val label = (q["label"] ?: "now").filter { it.isLetterOrDigit() || it == '_' }.take(20).ifEmpty { "now" }
+                        val problem = when (path) {
+                            "/probe/cpu" -> if (secs !in 5..120) "s must be 5-120" else GestureProbe.startCpu(this, secs, label)
+                            "/probe/model" -> if (runs !in 5..50) "runs must be 5-50" else GestureProbe.startModel(this, runs)
+                            else -> if (fps !in 0..30 || perSec !in 1..30) "fps 0-30, per_s 1-30" else GestureProbe.startRecord(this, fps, perSec)
+                        }
+                        if (problem != null) reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem) + "\"}")
+                        else reply(s, 200, "{\"ok\":true,\"started\":\"" + path.removePrefix("/probe/") + "\",\"note\":\"read /probe for the result\"}")
+                    }
                     path == "/presence" -> reply(s, 200, Presence.json())
+                    path == "/presence/external" -> {
+                        // on=1|0: Home Assistant's own presence sensor (for a room too dark for the camera) says someone is there or not
+                        val on = params(query)["on"]
+                        if (on != "0" && on != "1") reply(s, 400, "{\"ok\":false,\"error\":\"on must be 0 or 1\"}")
+                        else { Presence.setExternal(on == "1"); reply(s, 200, "{\"ok\":true,\"external\":${Presence.externalOn()}}") }
+                    }
+                    path == "/gesture" -> reply(s, 200, Gestures.json(this))
+                    path == "/gesture/tune" -> {
+                        // arms=0|1, hands=0|1, sensitivity=low|normal|high, rot=0|90|180|270 (how the camera picture is turned), mirror=0|1
+                        val q = params(query)
+                        fun flag(k: String): Boolean? = q[k]?.let { if (it == "1") true else if (it == "0") false else null }
+                        val rot = q["rot"]?.toIntOrNull()
+                        val problem = when {
+                            listOf("arms", "hands", "mirror").any { q[it] != null && flag(it) == null } -> "arms, hands and mirror must be 0 or 1"
+                            q["sensitivity"] != null && q["sensitivity"] !in SwipeLogic.SENSITIVITY -> "sensitivity must be low, normal or high"
+                            q["rot"] != null && rot !in SwipeLogic.ROTATIONS -> "rot must be 0, 90, 180 or 270"
+                            listOf("arms", "hands", "sensitivity", "rot", "mirror").none { q.containsKey(it) } -> "give arms, hands, sensitivity, rot or mirror"
+                            else -> Gestures.tune(this, flag("arms"), flag("hands"), q["sensitivity"], rot, flag("mirror"))
+                        }
+                        if (problem != null) reply(s, 400, "{\"ok\":false,\"error\":\"" + problem + "\"}")
+                        else reply(s, 200, Gestures.json(this))
+                    }
+                    path == "/gesture/setup" -> {
+                        // start=1 shows the guided setup on the mirror's own screen; stop=1 ends it (nothing saved); forget=1 drops
+                        // every sample and fitted number. With none of them it answers the /gesture JSON (its "setup" block).
+                        val q = params(query)
+                        val asked = listOf("start", "stop", "forget").filter { q[it] == "1" }
+                        val problem = when {
+                            asked.size > 1 -> "give one of start, stop or forget"
+                            asked == listOf("start") -> GestureSetupScreen.start(this)
+                            asked == listOf("stop") -> GestureSetupScreen.stop()
+                            asked == listOf("forget") -> GestureSetupScreen.forget(this)
+                            else -> null
+                        }
+                        if (problem != null) reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem) + "\"}")
+                        else reply(s, 200, Gestures.json(this))
+                    }
+                    path == "/gesture/swipes" -> {
+                        // on=1|0 switches swipe-between-panes on or off; panes=a,b,c (or panes= to clear) sets the panes they step through
+                        val q = params(query)
+                        val list = q["panes"]?.let { Gestures.parsePanes(it) }
+                        if (q["on"] != null && q["on"] != "0" && q["on"] != "1") reply(s, 400, "{\"ok\":false,\"error\":\"on must be 0 or 1\"}")
+                        else if (q.containsKey("panes") && list == null) reply(s, 400, "{\"ok\":false,\"error\":\"panes must be up to 30 pane ids (a-z, 0-9, _), comma separated\"}")
+                        else {
+                            val ed = Kiosk.prefs(this).edit()
+                            q["on"]?.let { ed.putBoolean("swipes", it == "1") }
+                            list?.let { ed.putString("swipe_panes", it.joinToString(",")) }
+                            ed.apply()
+                            reply(s, 200, Gestures.json(this))
+                        }
+                    }
                     path == "/presence/on" -> {
                         Kiosk.prefs(this).edit().putBoolean("presence", true).apply()
                         Presence.start(this)
@@ -410,12 +609,22 @@ class ControlService : Service() {
                         val vscans = args.firstOrNull { it[0] == "vscans" }?.getOrNull(1)?.toIntOrNull()
                         val fps = args.firstOrNull { it[0] == "fps" }?.getOrNull(1)?.toIntOrNull()
                         val report = args.firstOrNull { it[0] == "report" }?.getOrNull(1)?.toIntOrNull()
+                        val screen = args.firstOrNull { it[0] == "screen" }?.getOrNull(1)?.toIntOrNull()      // presence_screen
+                        val away = args.firstOrNull { it[0] == "away" }?.getOrNull(1)?.toIntOrNull()
+                        val fade = args.firstOrNull { it[0] == "fade" }?.getOrNull(1)?.toIntOrNull()      // ms the light rises over
+                        val swipes = args.firstOrNull { it[0] == "swipes" }?.getOrNull(1)?.toIntOrNull()  // swipe between panes (Gestures)
                         if ((hold != null && hold !in 5..600) || (thr != null && thr !in 2..60) ||
                             (scans != null && scans !in 1..240) || (vscans != null && vscans !in 1..240) ||
-                            (fps != null && fps !in 0..30) || (report != null && report !in 10..3600)) {
-                            reply(s, 400, """{"ok":false,"error":"hold 5-600 seconds, thr 2-60, scans and vscans 1-240 per minute, fps 0-30, report 10-3600 seconds"}""")
+                            (fps != null && fps !in 0..30) || (report != null && report !in 10..3600) ||
+                            (screen != null && screen !in 0..1) || (away != null && away !in 0..100) || (fade != null && fade !in 0..3000) ||
+                            (swipes != null && swipes !in 0..1)) {
+                            reply(s, 400, """{"ok":false,"error":"hold 5-600 seconds, thr 2-60, scans and vscans 1-240 per minute, fps 0-30, report 10-3600 seconds, screen 0 or 1, away 0-100, fade 0-3000 milliseconds, swipes 0 or 1"}""")
                         } else {
                             val ed = Kiosk.prefs(this).edit()
+                            if (screen != null) ed.putBoolean("presence_screen", screen == 1)
+                            if (away != null) ed.putInt("away_brightness", away)
+                            if (fade != null) ed.putInt("presence_fade_ms", fade)
+                            if (swipes != null) ed.putBoolean("swipes", swipes == 1)
                             if (scans != null) ed.putInt("scans_per_min", scans)
                             if (vscans != null) ed.putInt("video_scans_per_min", vscans)
                             if (fps != null) ed.putInt("preview_fps", fps)
@@ -423,6 +632,10 @@ class ControlService : Service() {
                             if (hold != null) ed.putInt("presence_hold_s", hold)
                             if (thr != null) ed.putInt("motion_thr", thr)
                             ed.apply()
+                            if (screen != null || away != null) {
+                                Kiosk.applyLight()                // ?screen= and ?away= take effect straight away
+                                if (screen != null) Kiosk.log("presence_screen", if (screen == 1) "on" else "off")
+                            }
                             reply(s, 200, """{"ok":true}""")
                         }
                     }
@@ -490,12 +703,17 @@ class ControlService : Service() {
             "\"page_ok\":" + Kiosk.pageOk + "," +
             "\"seconds_since_page_load\":" + since + "," +
             "\"engine_restarts\":" + Kiosk.engineRestarts + "," +
+            "\"memory_frees\":" + Kiosk.memoryFrees + "," +
+            "\"renderer\":\"" + Kiosk.renderer(this) + "\",\"native\":\"" + UpdateLogic.safe(Kiosk.activity?.nativeStatus() ?: "") + "\"," +
+            "\"low_memory_signals\":" + Kiosk.lowMemorySignals + "," +
             "\"blocked_loads\":" + Kiosk.blockedLoads + "," +
             "\"seconds_since_heartbeat\":" + (if (Kiosk.lastAliveMs == 0L) -1L else (now - Kiosk.lastAliveMs) / 1000) + "," +
-            "\"brightness\":" + Kiosk.brightnessPct + "," +
+            "\"brightness\":" + Kiosk.brightnessPct + "," +                       // the level asked for (-1 = Android's own)
+            "\"brightness_now\":" + PresenceLight.now(Screen.isOn(this), Kiosk.shownBrightness(this)) + "," +   // what the screen shows
             "\"screen\":" + Screen.json(this) + "," +
             "\"orientation\":\"" + Kiosk.orientation + "\"," +
             "\"video\":\"" + Kiosk.videoState + "\"," +
+            "\"camera\":" + (Kiosk.activity?.cameraStatus ?: com.nimrod.mirrorkiosk.camera.CameraLogic.statusJson(null, "stopped")) + "," +
             "\"display_pp\":\"" + DisplayPostProc.state + "\"," +
             "\"display_pp_detail\":\"" + DisplayPostProc.detail.replace("\"", "'") + "\"," +
             "\"boot\":" + Kiosk.boot.json(Kiosk.bootId) + "," +
@@ -504,18 +722,18 @@ class ControlService : Service() {
             "\"audio\":" + AudioPlayer.json() + "," +
             "\"presence\":" + Presence.json() + "," +
             "\"esphome\":" + EspServer.json() + "," +
+            "\"cast\":" + CastPlayer.json() + "," +
+            "\"gesture\":" + Gestures.json(this) + "," +
             "\"memory\":" + Kiosk.memoryJson(this) + "," +
             "\"update\":" + AppUpdate.json(this) + "," +
             "\"engine\":" + engineJson() + "," +
             "\"uptime_s\":" + up + "}"
     }
 
-    /** The two engine switches as saved, and whether the running engine still has the old ones (they apply at the next start). */
+    /** The engine switches as saved, and whether the running engine still has the old ones (they apply at the next start). */
     private fun engineJson(): String {
-        val p = Kiosk.prefs(this)
-        val gpu = p.getBoolean("engine_gpu_process", true)
-        val crash = p.getBoolean("engine_crash_helper", true)
-        return EngineConfig.json(gpu, crash, gpu != MainActivity.engineGpu || crash != MainActivity.engineCrash)
+        val saved = Kiosk.engineSettings(this)
+        return EngineConfig.json(saved, saved != MainActivity.engineRunning)
     }
 
     /**
@@ -562,6 +780,46 @@ class ControlService : Service() {
             val v = kv.getOrElse(1) { "" }
             kv[0] to (try { URLDecoder.decode(v, "UTF-8") } catch (e: Exception) { v })
         }
+
+    /** One picture at a time: a second request while one is being made is told to wait (each holds a screen-sized picture in memory). */
+    private val capturing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Take the picture on the main thread, wait for it here (at most 10 s), and send it as PNG. Nothing is kept afterwards. */
+    private fun screenCapture(s: Socket, scale: Float) {
+        val activity = Kiosk.activity
+        if (activity == null) { reply(s, 409, """{"ok":false,"error":"the screen is not running"}"""); return }
+        if (!capturing.compareAndSet(false, true)) { reply(s, 409, """{"ok":false,"error":"a picture is being made already; try again in a moment"}"""); return }
+        try {
+            val picture = java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap?>(null)
+            val problem = java.util.concurrent.atomic.AtomicReference<String?>(null)
+            val ready = java.util.concurrent.CountDownLatch(1)
+            Kiosk.main.post {
+                try {
+                    activity.captureScreen(scale) { pic, why -> picture.set(pic); problem.set(why); ready.countDown() }
+                } catch (e: Exception) {
+                    problem.set("could not take the picture (" + e.javaClass.simpleName + ")"); ready.countDown()
+                }
+            }
+            if (!ready.await(10, java.util.concurrent.TimeUnit.SECONDS)) { reply(s, 409, """{"ok":false,"error":"taking the picture took too long"}"""); return }
+            val pic = picture.get()
+            if (pic == null) { reply(s, 409, "{\"ok\":false,\"error\":\"" + UpdateLogic.safe(problem.get() ?: "no picture") + "\"}"); return }
+            val png = java.io.ByteArrayOutputStream()
+            pic.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png)
+            pic.recycle()
+            replyBytes(s, png.toByteArray(), "image/png")
+        } finally {
+            capturing.set(false)
+        }
+    }
+
+    private fun replyBytes(s: Socket, bytes: ByteArray, type: String) {
+        val head = "HTTP/1.1 200 OK\r\nContent-Type: $type\r\nCache-Control: no-store\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+        s.getOutputStream().apply {
+            write(head.toByteArray(Charsets.UTF_8))
+            write(bytes)
+            flush()
+        }
+    }
 
     private fun reply(s: Socket, code: Int, body: String) {
         val text = when (code) { 200 -> "OK"; 400 -> "Bad Request"; 403 -> "Forbidden"; 404 -> "Not Found"; 405 -> "Method Not Allowed"; 409 -> "Conflict"; else -> "Error" }

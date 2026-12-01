@@ -20,4 +20,13 @@ object Origins {
         val oa = of(a) ?: return false
         return oa == of(b)
     }
+
+    /** Calls the page on the mirror may make without the key even when it sends no Origin (an older player calls some with mode
+     *  no-cors, which sends none). Only harmless ones: a page from some other site, shown in a frame on the mirror, reaches no more. */
+    private val OPEN_ON_THE_MIRROR = setOf("/alive", "/status", "/sign", "/video/stop")
+
+    /** A request from the mirror itself (127.0.0.1) skips the key only from the player's own page ([origin] == [pageOrigin]) or for
+     *  the harmless calls above. Anything else on the mirror (a dashboard's iframe card from another site) needs the key like the network. */
+    fun localNeedsKey(path: String, origin: String, pageOrigin: String): Boolean =
+        !(origin.isNotEmpty() && origin == pageOrigin) && path !in OPEN_ON_THE_MIRROR && !path.startsWith("/brightness/")
 }

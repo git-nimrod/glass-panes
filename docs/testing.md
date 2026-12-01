@@ -1,14 +1,14 @@
 # How Glass Panes is tested
 
-Glass Panes controls what a screen in your home shows and creates logins, so we check it hard before every release. Hundreds of automated checks run in four groups. We don't publish the test code, but this is what they cover.
+Glass Panes controls what a screen in your home shows and creates Home Assistant logins, so every release goes through automated checks in four groups. The test code is not published; this page lists what the checks cover.
 
 ## Inside a real Home Assistant
 
-The integration runs inside a real Home Assistant core, not a simulation. The checks cover:
+The integration runs inside a real Home Assistant core. The checks cover:
 
-- **Who may do what.** Signing in is required, only administrators can change anything, and a display's login can read but never change.
+- **Who may do what.** Signing in is required, only administrators can change anything, and a mirror's login can read but never change anything in the house: the one thing it may set is which pane its own mirror shows.
 - **Your data.** Panes, displays, bindings and uploads survive a reload and an update, and are kept when the integration is removed.
-- **Entities.** Each display gets its `select` entity and pane buttons, switching works through every route, and everything cleans up after itself.
+- **Entities.** Each display gets its `select` entity and pane buttons, switching works through each route (select, button, service), and removing a display removes its entities.
 - **Refusing bad input.** An invalid pane, display, address or upload is refused with a plain reason, and nothing is changed.
 - **Secrets.** A mirror's key and a display's token are never returned by anything, and never appear in logs.
 
@@ -28,4 +28,4 @@ Everything an agent can do is held to the same rules as the builder: every step 
 
 Home Assistant's own validators (hassfest) and HACS's validation run on every push to this repository, and the app is built and signed by CI.
 
-If you find something we missed, please tell us on [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose).
+To report a problem the checks missed, open a [GitHub issue](https://github.com/git-nimrod/glass-panes/issues/new/choose).

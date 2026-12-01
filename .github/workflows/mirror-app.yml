@@ -11,6 +11,9 @@ on:
     types: [published]
   workflow_dispatch:          # "Run workflow" button / `gh workflow run`: a dry run of the signed build (nothing is published)
 
+permissions:
+  contents: read          # the release job asks for more on its own
+
 jobs:
   build:
     name: Build the debug APK

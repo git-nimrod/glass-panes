@@ -57,11 +57,12 @@
       "type": "boolean"
     },
     "motion": {
-      "description": "How things move on this pane. `widgets: fade` fades a widget in and out when its show-when rule switches it (about half a second). Left out means no fade. Displays that ask for reduced motion never fade.",
+      "description": "How things move on this pane. `widgets: fade` fades a widget in and out when its show-when rule switches it, over `fade_s` seconds (0.6 when left out). Left out means no fade. Displays that ask for reduced motion never fade.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "widgets": { "enum": ["none", "fade"] }
+        "widgets": { "enum": ["none", "fade"] },
+        "fade_s": { "type": "number", "minimum": 0.6, "maximum": 2, "default": 0.6, "description": "How long a fade takes, in seconds." }
       }
     },
     "widgets": {
@@ -132,15 +133,15 @@
       }
     },
     "condition": {
-      "description": "One condition of a show_when rule. kind has_content / empty need `widget`; entity needs `slot` and `test` (and `value` unless test is unavailable); time needs `from` and `to`; days needs `days`.",
+      "description": "One condition of a show_when rule. kind has_content / empty need `widget`; entity needs `slot` and `test` (and `value` unless test is unavailable); time needs `from` and `to`; days needs `days`; presence (someone in front of the display showing the pane, from its mirror's Someone there sensor; test is or is_not, default is) needs nothing else. Widgets with a presence condition always fade in and out.",
       "type": "object",
       "required": ["kind"],
       "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["has_content", "empty", "entity", "time", "days"] },
+        "kind": { "enum": ["has_content", "empty", "entity", "time", "days", "presence"] },
         "widget": { "$ref": "#/$defs/slug", "description": "has_content / empty: the other widget to look at. has_content: it is showing something. empty: it is showing nothing (this is how a fallback takes the place of something)." },
         "slot": { "type": "string", "pattern": "^when_[a-z0-9_]{1,40}$", "description": "entity: the name of the binding slot that holds the entity id, for example when_door. Bind it with set_pane_bindings: {widget id: {when_door: \"binary_sensor.xyz\"}}." },
-        "test": { "enum": ["is", "is_not", "above", "below", "unavailable"], "description": "entity: is / is_not compare the state (value is one text or a list of texts, any of them); above / below compare a number; unavailable holds when the state is unavailable or unknown. An unbound slot never holds." },
+        "test": { "enum": ["is", "is_not", "above", "below", "unavailable"], "description": "presence: is (someone is there) or is_not (nobody). entity: is / is_not compare the state (value is one text or a list of texts, any of them); above / below compare a number; unavailable holds when the state is unavailable or unknown. An unbound slot never holds." },
         "value": { "type": ["string", "number", "array"], "items": { "type": "string", "maxLength": 80 }, "maxItems": 10, "maxLength": 80, "description": "entity: text, a list of texts (is / is_not) or a number (above / below)." },
         "from": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "description": "time: start of the window, HH:MM, in the display's timezone." },
         "to": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "description": "time: end of the window (not included). Earlier than `from` means the window runs through midnight." },
@@ -164,7 +165,7 @@
           "enum": [
             "clock", "date", "text", "image", "slideshow", "video", "divider", "icon", "table", "message", "entity_value", "weather",
             "calendar_agenda", "todo_list", "now_playing", "people", "lights_summary", "status_summary",
-            "progress_ring", "sports", "news", "sparkles", "radar", "ascii_art", "petals", "art_pond", "moon", "flights", "rss"
+            "progress_ring", "sports", "news", "sparkles", "radar", "ascii_art", "petals", "art_pond", "moon", "flights", "rss", "countdown", "ha_dashboard", "camera"
           ]
         },
         "x": { "type": "integer", "minimum": 0, "maximum": 1080 },
@@ -234,9 +235,12 @@
         { "if": { "properties": { "type": { "const": "ascii_art" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_ascii_art" } } } },
         { "if": { "properties": { "type": { "const": "petals" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_petals" } } } },
         { "if": { "properties": { "type": { "const": "art_pond" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_art_pond" } } } },
+        { "if": { "properties": { "type": { "const": "countdown" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_countdown" } } } },
         { "if": { "properties": { "type": { "const": "moon" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_moon" } } } },
         { "if": { "properties": { "type": { "const": "flights" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_flights" } } } },
-        { "if": { "properties": { "type": { "const": "rss" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_rss" } } } }
+        { "if": { "properties": { "type": { "const": "rss" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_rss" } } } },
+        { "if": { "properties": { "type": { "const": "ha_dashboard" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_ha_dashboard" } } } },
+        { "if": { "properties": { "type": { "const": "camera" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_camera" } } } }
       ]
     },
 
@@ -247,9 +251,12 @@
         "format": { "enum": ["12h", "24h"], "default": "12h" },
         "hide_meridiem": { "type": "boolean", "default": true, "description": "Show 9:30 instead of 9:30 AM." },
         "show_seconds": { "type": "boolean", "default": false, "description": "Digital: show the seconds too. Traditional and alarm clock: draw a red second hand." },
-        "style": { "enum": ["digital", "analog", "alarm"], "default": "digital", "description": "digital: the time as numbers (the original look). analog: a traditional round clock face with hands. alarm: a bedside alarm clock with two bells, feet and a small alarm hand; its case takes the widget's text colour when that is a #rrggbb, else red." },
+        "style": { "enum": ["digital", "analog", "alarm", "bars", "flip", "words"], "default": "digital", "description": "digital: the time as numbers (the original look). words: the time in words to the nearest five minutes (It's twenty past ten, It's noon), as big as the box allows. flip: the hours and minutes (and seconds) on flip cards that fill the box and turn over when they change; card_colors picks their colours. analog: a traditional round clock face with hands. bars: no dial and no numbers, twelve bold bars and square block hands in the text colour, straight on the glass (made to match the poster calendar). alarm: a bedside alarm clock with two bells, feet and a small alarm hand; its case takes the widget's text colour when that is a #rrggbb, else red." },
         "orientation": { "enum": ["horizontal", "stacked", "sideways"], "default": "horizontal", "description": "Digital clock only: horizontal is one line (the original). stacked puts the hours over the minutes, with the seconds and AM/PM in a small row underneath. sideways turns the line a quarter to the right so it reads top to bottom along a narrow strip. In stacked and sideways the widget's box sizes the digits (the text size is not used); font, weight and colour still apply. The round looks ignore it." },
         "plain_line": { "type": "boolean", "default": false, "description": "Digital clock in one line: adds a small second line with the time in ordinary digits and the system font, for a clock set in an alien alphabet such as the galactic font." },
+        "second_timezone": { "type": "string", "maxLength": 64, "description": "A second time zone (such as Europe/London) shown as a small line under the clock, in any look: its name, its time, and the weekday when it is a different day there. Empty = none." },
+        "second_label": { "type": "string", "maxLength": 24, "description": "The name shown for the second time zone. Empty = the city from the zone name (London)." },
+        "card_colors": { "enum": ["mixed", "dark", "light"], "default": "mixed", "description": "Flip clock: mixed and light give light cards, dark gives dark cards." },
         "face": { "enum": ["light", "dark"], "default": "light", "description": "Traditional and alarm clock only: a light face with dark numerals, or a dark face with light ones (kinder on a mirror)." },
         "timezone": { "type": "string", "maxLength": 64, "description": "A time zone name such as America/Chicago or Asia/Tokyo, to show the time somewhere other than the display's own zone. Empty (or a name that is not a time zone) means the display's own." }
       }
@@ -258,10 +265,13 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "format": { "enum": ["weekday_month_day", "weekday_month_day_year", "month_day", "weekday"], "default": "weekday_month_day" },
+        "format": { "enum": ["weekday_month_day", "weekday_full_month_day", "weekday_month_day_year", "weekday_day_month", "weekday_day_month_year", "short_weekday_month_day", "short_weekday_day_month", "month_day", "day_month", "month_day_year", "day_month_year", "weekday", "mdy", "mdy_long", "dmy", "dmy_long", "dmy_dots", "dmy_dashes", "iso"], "default": "weekday_month_day", "description": "Month first (US): Tuesday, Nov 24 / Tuesday, November 24 / Tuesday, November 24, 2026 / Tue, Nov 24 / Nov 24 / November 24, 2026 / 11/24/26 / 11/24/2026. Day first (UK, Europe, most of the world): Tuesday 24 November / Tuesday 24 November 2026 / Tue 24 Nov / 24 Nov / 24 November 2026 / 24/11/26 / 24/11/2026 / 24.11.2026 / 24-11-2026. Also weekday (Tuesday) and iso (2026-11-24)." },
         "day_offset": { "type": "integer", "minimum": 0, "maximum": 7, "default": 0, "description": "0 = today, 1 = tomorrow." },
         "prefix": { "type": "string", "maxLength": 24 },
-        "timezone": { "type": "string", "maxLength": 64, "description": "A time zone name such as America/Chicago, to show the date somewhere other than the display's own zone. Empty means the display's own." }
+        "timezone": { "type": "string", "maxLength": 64, "description": "A time zone name such as America/Chicago, to show the date somewhere other than the display's own zone. Empty means the display's own." },
+        "show_week": { "enum": ["none", "iso", "us"], "default": "none", "description": "Add the week number after the date: iso (weeks start Monday, used in most of Europe) or us (weeks start Sunday, week 1 holds January 1). Text looks only." },
+        "cards": { "enum": ["none", "stack", "big", "row"], "default": "none", "description": "Flip cards that fill the box instead of a line of text: stack (weekday, a big date, month, top to bottom), big (one date card with the short weekday and month above), row (TUE | 24 | NOV). The cards turn over at midnight. format and prefix are not used." },
+        "card_colors": { "enum": ["mixed", "dark", "light"], "default": "mixed", "description": "Flip cards: mixed (the date light, the words dark), dark (every card dark) or light (every card light)." }
       }
     },
     "opt_text": {
@@ -323,7 +333,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "lines": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "string", "maxLength": 200 } },
+        "lines": { "type": "array", "minItems": 1, "maxItems": 50, "items": {"type": "string", "maxLength": 200} },
         "rotate_minutes": { "type": "integer", "minimum": 1, "maximum": 1440, "default": 30 },
         "prefix": { "type": "string", "maxLength": 60 },
         "suffix": { "type": "string", "maxLength": 60 },
@@ -409,8 +419,19 @@
         "days": { "type": "integer", "minimum": 1, "maximum": 7, "default": 1 },
         "show_all_day": { "type": "boolean", "default": true },
         "time_style": { "enum": ["short", "ampm", "24h"], "default": "short", "description": "short = 9, 12:30" },
-        "empty_text": { "type": "string", "maxLength": 80 },
-        "hide_when_empty": { "type": "boolean", "default": false }
+        "empty_text": { "type": "string", "maxLength": 80, "description": "What the list says when nothing is left in its days (default: Nothing on the calendar; empty = nothing)." },
+        "hide_when_empty": { "type": "boolean", "default": false },
+        "view": { "enum": ["list", "month", "two_weeks", "week"], "default": "list", "description": "list: the next events, one per line (the original look). month: this month as a grid. two_weeks: this week and next as a grid. week: this week, seven columns. The grid views ignore days, day_offset, skip and max_items, and always fill the widget's box exactly (no growing to fit): the text shrinks if the box is small, and each day shows what fits." },
+        "cell": { "enum": ["dots", "titles"], "default": "dots", "description": "Grid views: what a day shows for its events. dots: a row of dots, one per event, + when more. titles: event names (all-day events on a shaded chip), then +N; private events show as Busy." },
+        "cell_items": { "type": "integer", "minimum": 1, "maximum": 6, "default": 3, "description": "Grid views with titles: the most event names a day shows before +N (fewer when the day has no room). Names shrink to at most 60% of the text size to fit; below that the grid shows dots." },
+        "week_start": { "enum": ["sun", "mon"], "default": "sun", "description": "Grid views: the first column of the week." },
+        "color_mode": { "enum": ["single", "per_calendar"], "default": "single", "description": "single: every event in the text colour. per_calendar: each calendar gets its own colour (calendar_colors, in the order the calendars are listed)." },
+        "calendar_colors": { "type": "array", "maxItems": 12, "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }, "description": "Your colours (#rrggbb), one per calendar in order, used when color_mode is per_calendar. Missing ones use a built-in set." },
+        "agenda_side": { "enum": ["none", "left", "right"], "default": "none", "description": "Grid views: a column beside the grid listing today's events (with times, all-day first, finished ones dimmed), then tomorrow's when there is room." },
+        "agenda_width": { "type": "integer", "minimum": 25, "maximum": 60, "default": 38, "description": "How much of the widget's width the today column takes, in percent." },
+        "face": { "enum": ["plain", "poster"], "default": "plain", "description": "Grid views: plain (small numbers, today in a circle) or poster (bold numbers as big as the box allows, set tight with weekday letters the same size, the year and month small at the top right under a thin bar, a small mark on days with events, today as a solid block; Arimo unless the widget sets a font; the text size setting is ignored)." },
+        "week_numbers": { "type": "boolean", "default": false, "description": "Grid views: a narrow first column with each row's ISO week number." },
+        "grid_lines": { "type": "boolean", "default": false, "description": "Grid views: thin lines between the columns (and between the rows in the plain look)." }
       }
     },
     "opt_todo_list": {
@@ -419,7 +440,9 @@
       "properties": {
         "max_items": { "type": "integer", "minimum": 1, "maximum": 10, "default": 3 },
         "bullets": { "type": "boolean", "default": true },
-        "hide_when_empty": { "type": "boolean", "default": true }
+        "hide_when_empty": { "type": "boolean", "default": true },
+        "look": { "enum": ["list", "sticky"], "default": "list", "description": "list: one line per item. sticky: each item a paper sticky note, every note the same size (from the box and max_items), soonest due first, with a Late / Today / weekday chip; an empty list shows nothing." },
+        "note_color": { "enum": ["mixed", "yellow", "pink", "blue", "green", "orange"], "default": "mixed", "description": "Sticky notes: one colour for every note, or mixed (each note the next colour)." }
       }
     },
     "opt_now_playing": {
@@ -429,6 +452,7 @@
         "show_art": { "type": "boolean", "default": true },
         "cd_case": { "type": "boolean", "default": true, "description": "The cd look only: show the album cover as a CD case with the disc sliding out of its side, instead of the disc alone. Needs album art; without art, or with show_art off, only the disc is drawn." },
         "burn_in_saver": { "type": "boolean", "default": false, "description": "Drift the whole widget a few pixels, very slowly (one lap about every 40 minutes), so a screen that is left on for hours never holds the same pixels. Too slow to notice. Works with every look." },
+        "layout": { "type": "string", "enum": ["side", "stacked"], "default": "side", "description": "side: the art (or record, or CD) beside the words. stacked: the art on top, as wide as the box allows, with the title, artist, album and player centred under it. Give a stacked widget a tall box." },
         "style": { "type": "string", "enum": ["card", "vinyl", "cd"], "default": "card", "description": "card: album art and words (the original look). vinyl: a black record with the art as its centre label, spinning while playing, with a tonearm that swings on and off. cd: a shiny disc with the art in its centre ring, spinning while playing." },
         "idle_text": { "type": "string", "maxLength": 80, "default": "", "description": "A message to show when nothing is playing. Empty (the default) shows nothing, so with auto_height the widget takes no space." },
         "paused_timeout_minutes": { "type": "integer", "minimum": 1, "maximum": 240, "default": 10 }
@@ -474,14 +498,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "layout": { "enum": ["line", "rows", "box", "bug"], "default": "rows", "description": "line = one text line, rows = logo/score/logo rows, box = compact two-row box scores for narrow columns, bug = broadcast-style scorebugs (see bug)." },
-        "bug": { "type": "string", "maxLength": 40, "pattern": "^[a-z0-9-]+$", "default": "auto", "description": "layout bug: which scorebug (an id from the scorebug catalogue that get_schema lists), or auto for each league's default (bug_by_league first)." },
-        "bug_by_league": { "type": "object", "propertyNames": { "pattern": "^[A-Z0-9-]{2,12}$" }, "additionalProperties": { "type": "string", "pattern": "^[a-z0-9-]+$", "maxLength": 40 }, "description": "layout bug with bug auto: a scorebug per league, e.g. {\"NFL\": \"nfl-floating-25\", \"NHL\": \"nhl-sog-25\"}." },
-        "bug_marks": { "enum": ["both", "league", "ha", "none"], "default": "both", "description": "layout bug: the marks on the scorebug. The league's logo goes where the broadcast showed it; the Home Assistant logo goes where the network's own mark was. both, league only, Home Assistant only, or none." },
-        "bug_logos": { "enum": ["default", "dark"], "default": "default", "description": "layout bug: which version of each team's logo to show. dark = the version drawn for dark backgrounds, where the logo service has one." },
-        "bug_tv": { "enum": ["auto", "clean", "soft", "vhs"], "default": "auto", "description": "layout bug: the picture the scorebug is drawn with. auto = the bug's own (retro bugs come out soft, as on an old TV), clean = sharp, soft = standard-definition blur with scanlines, vhs = softer with the colour bleed of a taped game." },
-        "bug_height": { "type": "integer", "minimum": 30, "maximum": 400, "description": "layout bug: the most height one scorebug may take; it is otherwise as wide as the widget." },
-        "bug_gap": { "type": "integer", "minimum": 0, "maximum": 200, "default": 16, "description": "layout bug: space between scorebugs when several games show." },
+        "layout": { "enum": ["line", "rows", "box"], "default": "rows", "description": "line = one text line, rows = logo/score/logo rows, box = compact two-row box scores for narrow columns." },
         "max_games": { "type": "integer", "minimum": 1, "maximum": 6, "default": 3 },
         "show_next": { "type": "boolean", "default": true },
         "game_day_only": { "type": "boolean", "default": false, "description": "Show sports only on game day: live games, tonight's game, and a final only until midnight. Later games are never announced (this overrides show_next). Off keeps a final for about 18 hours, so last night's score is still there in the morning." },
@@ -537,12 +554,27 @@
         "updated_text": { "type": "string", "maxLength": 24, "description": "The word before the time (default Updated)." },
         "label": { "type": "string", "maxLength": 40, "description": "An optional title in the top corner, such as Radar." },
         "refresh_s": { "type": "integer", "minimum": 0, "maximum": 3600, "default": 0, "description": "How often to get the picture again, in seconds (at least 30). 0 = every 2 minutes for a camera, every 10 minutes for an image entity (which also updates the moment its picture changes), every 5 minutes for a web address." },
-        "source": { "enum": ["entity", "url", "us_composite"], "default": "entity", "description": "Where the picture comes from. entity: a bound radar camera or image entity. url: any https picture address (url). us_composite: the United States radar composite (all NEXRAD radars, in colour) from the Iowa Environmental Mesonet, for a region; the display loads it itself. A bound entity always wins." },
-        "region": { "type": "string", "maxLength": 8, "pattern": "^[A-Za-z]{3,5}$", "default": "conus", "description": "us_composite: conus (the whole country), lot (Chicago), hun, iem (Iowa), ict, sd, texas, or a 3-letter National Weather Service office such as MKX or DTX." },
-        "layers": { "type": "array", "uniqueItems": true, "items": { "enum": ["counties", "roads", "places", "temps", "warnings"] }, "default": ["counties"], "description": "us_composite: what to draw with the radar: county lines, interstates, towns, live air temperatures at weather stations, storm warnings." },
+        "source": { "enum": ["entity", "url", "live_map"], "default": "entity", "description": "Where the picture comes from. entity: a bound radar camera or image entity. url: any https picture address (url). live_map: NOAA's live radar (the radar.weather.gov mosaic) over a street map, centred on Home Assistant's home location (zone.home), with place names above the rain; US only, needs no key. A bound entity always wins." },
+        "zoom": { "type": "integer", "minimum": 3, "maximum": 10, "default": 7, "description": "live_map: how close the map is. 5 = a few states, 7 = the region round home (as the Weather Radar Card's default), 9 = the metro area. NOAA's radar is about 1 km per dot, so above 7 the rain gets blocky." },
+        "map": { "enum": ["dark", "light"], "default": "dark", "description": "live_map: the street map under the radar: dark (Esri Dark Gray Canvas) or light (Esri Light Gray Canvas)." },
+        "show_home": { "type": "boolean", "default": true, "description": "live_map: a small white dot where home is." },
+        "show_scale": { "type": "boolean", "default": true, "description": "live_map: the radar colour scale along the top (light rain on the left, hail on the right)." },
+        "animate": { "enum": ["presence", "on", "off"], "default": "presence", "description": "live_map: play the last hour of radar as a loop (a scan about every 10 minutes, the newest held a moment). presence: only while someone is at the mirror (its Someone there sensor), otherwise the newest scan stays still; on: whenever the pane is shown; off: never (only the newest scan is fetched). Old scans are kept, so a running loop fetches one new picture every few minutes." },
         "url": { "type": "string", "maxLength": 1000, "pattern": "^https://", "description": "Instead of an entity: the https address of a public radar picture (for example a radar map image from your weather service). The display loads it itself, every refresh_s. An entity, when bound, wins." },
         "grayscale": { "type": "boolean", "default": false, "description": "Black and white, a little crisper, so a bright radar map sits quietly on a mirror." },
         "anchor": { "enum": ["center", "top", "bottom"], "default": "center", "description": "Which part of the picture stays in view when fit is cover crops it." }
+      }
+    },
+    "opt_countdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "target": { "type": "string", "pattern": "^(\\d{4}-)?\\d{2}-\\d{2}$", "description": "The day to count down to: MM-DD repeats every year (12-25), YYYY-MM-DD happens once. Not used when a calendar is bound." },
+        "label": { "type": "string", "maxLength": 40, "description": "What it counts down to (Christmas). With a calendar bound, the event's own name is shown; label is used only together with match (it names the matching events)." },
+        "match": { "type": "string", "maxLength": 60, "description": "With a calendar bound: count down to the next event whose name contains this (birthday, vacation). Empty = the next event." },
+        "style": { "enum": ["big", "line"], "default": "big", "description": "big: the number of days fills the box with the words under it. line: one line (12 days until Christmas)." },
+        "hide_when_done": { "type": "boolean", "default": true, "description": "Take no space once a one-time date has passed or no matching event is coming up." },
+        "done_text": { "type": "string", "maxLength": 60, "description": "Shown instead when there is nothing to count down to." }
       }
     },
     "opt_ascii_art": {
@@ -623,6 +655,30 @@
         "size": { "type": "integer", "minimum": 60, "maximum": 600, "default": 240, "description": "How wide a nearby group is, in pixels (far ones are smaller)." },
         "depth": { "type": "boolean", "default": true, "description": "Far groups are smaller, higher and a little faded; off draws every group the same." },
         "change": { "enum": ["daily", "never"], "default": "daily", "description": "daily: a new arrangement each day (the same all day). never: always the same one." }
+      }
+    },
+    "opt_camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "look": { "enum": ["plain", "rounded"], "default": "plain", "description": "plain: the picture edge to edge, nothing on top. rounded: rounded corners, the camera's name and a red Live dot." },
+        "radius": { "type": "number", "minimum": 0, "maximum": 200, "description": "Corner rounding in px; leave out for the look's own (plain 0, rounded 18)." },
+        "label": { "type": ["string", "null"], "maxLength": 60, "description": "The name to show instead of the camera's own name (shown by the rounded look, or on any look when set)." },
+        "fit": { "enum": ["cover", "contain"], "default": "cover", "description": "cover: fill the box, cutting off what does not fit. contain: the whole picture, with empty bands." },
+        "live": { "enum": ["presence", "always"], "default": "presence", "description": "presence: live only while someone is at the mirror (a display with no presence sensor counts as someone there). always: live whenever the widget is on screen." },
+        "when_off": { "enum": ["card", "hide"], "default": "card", "description": "A camera that is switched off (privacy) or unreachable: card shows a small card saying so; hide shows nothing." }
+      }
+    },
+    "opt_ha_dashboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": ["string", "null"], "maxLength": 120, "pattern": "^/?[a-z0-9][a-z0-9_-]*(/[A-Za-z0-9_-]+)?/?$", "description": "The dashboard view to show, as in its address after the Home Assistant host: lovelace/0, lovelace/kitchen, dashboard-mirror/home. A dashboard alone (dashboard-mirror) shows its first view. null = nothing to show." },
+        "zoom": { "type": "number", "minimum": 0.5, "maximum": 2, "default": 1, "description": "Draw the dashboard bigger (above 1) or smaller (below 1) inside the widget's box. The cards lay themselves out for the box divided by this. With fit on, the biggest it may get (2 when not set)." },
+        "fit": { "type": "boolean", "default": false, "description": "Fit the whole view in the box: the biggest zoom (up to zoom, or 2) at which nothing is cut off at the bottom, never below 0.75. Cards are laid out again at each size and drawn sharp, never a picture scaled up. Checked again every 10 minutes, as cards that grow (a busy calendar) can change what fits." },
+        "hide_header": { "type": "boolean", "default": true, "description": "Hide Home Assistant's top bar and sidebar so only the cards show. Uses Home Assistant's own page internals, so after a Home Assistant update the bar may show again until Glass Panes catches up." },
+        "transparent": { "type": "boolean", "default": true, "description": "See-through page background, so the mirror shows through between cards. The cards keep their own background (set by your Home Assistant theme)." },
+        "dark": { "type": "boolean", "default": true, "description": "On a display: show the cards in Home Assistant's dark mode. Off follows the display's own setting." }
       }
     },
     "opt_rss": {

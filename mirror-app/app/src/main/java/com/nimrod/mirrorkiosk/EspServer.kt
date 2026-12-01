@@ -8,8 +8,10 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.ToneGenerator
 import android.media.audiofx.AcousticEchoCanceler
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -248,6 +250,7 @@ object EspServer {
                 val startConversation = r.bool(4)
                 thread(isDaemon = true) { Turn.announce(c, media, startConversation) }
             }
+            EspProto.VOICE_ASSISTANT_TIMER_EVENT -> Timers.event(f.payload)
             EspProto.VOICE_ASSISTANT_CONFIG_REQUEST -> {
                 val allowed = EspLogic.wakeAllowed(switches()) && EspLogic.voiceFlags(switches(), c.kind) != 0
                 val available = if (allowed) WakeLogic.MODELS.map { EspProto.WakeWordInfo(it.id, it.phrase, it.languages) } else emptyList()
@@ -346,8 +349,14 @@ object EspServer {
             }
         }
 
-        /** Passive scanning is all Android 6 offers to apps anyway (no scan requests are sent); LOW_LATENCY hears the most. */
-        private fun settings() = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        /**
+         * Passive scanning is all Android 6 offers to apps anyway (no scan requests are sent). BALANCED, not LOW_LATENCY: the
+         * mirror's WCN3660 has ONE 2.4 GHz radio and antenna shared by Wi-Fi and Bluetooth, so LOW_LATENCY (listening all the
+         * time) takes airtime from Wi-Fi, and Wi-Fi is what carries the page, voice and this proxy. Owners on this board have
+         * reported Wi-Fi starving under heavy Bluetooth use. BALANCED listens about a quarter of the time, close to an ESP32
+         * proxy's own duty cycle, and sensors repeat their advertisements, so Home Assistant still hears them.
+         */
+        private fun settings() = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build()
 
         /** Every 100 ms, send what was heard in batches of 16. Restart the scan every 25 minutes (Android weakens long scans after 30). */
         private fun flushLoop(scanner: android.bluetooth.le.BluetoothLeScanner, cb: ScanCallback) {
@@ -479,6 +488,7 @@ object EspServer {
                     if (woke) {
                         lastWakes = ww.wakes
                         Kiosk.log("voice", "wake word heard")
+                        if (Timers.dismiss("wake word")) { listeningBefore = false; continue }   // while a timer rings, the wake word only stops it
                         Turn.start("wake word", WakeLogic.model(model).phrase)?.let { lastTurn = "not started: $it" }
                         listeningBefore = false
                     }
@@ -527,6 +537,8 @@ object EspServer {
         @Volatile private var peakDb = -120.0
         @Volatile private var chunks = 0
         @Volatile private var ttsUntil = 0L                    // our answer is playing: no wake word meanwhile (it would hear itself)
+        @Volatile private var followUp: String? = null         // HA expects an answer: the conversation to carry on (issue #14)
+        @Volatile private var wakePhrase = ""                  // the phrase that started the conversation (HA picks the pipeline by it)
         private val pending = ByteArrayOutputStream()          // audio after the wake word, before HA said "go ahead"
         private val chunk = ByteArrayOutputStream()
 
@@ -541,7 +553,7 @@ object EspServer {
         }
 
         /** Start a turn. Returns null when it started, else why not. */
-        fun start(source: String, wakePhrase: String = ""): String? {
+        fun start(source: String, wakePhrase: String = "", conversationId: String = ""): String? {
             if (!voiceOn) return "voice is switched off"
             val c = client ?: return "Home Assistant is not connected"
             if (EspLogic.voiceFlags(switches(), c.kind) == 0) return "voice needs the encrypted connection (add the mirror in Home Assistant's ESPHome integration)"
@@ -550,13 +562,15 @@ object EspServer {
             if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return "no microphone permission"
             if (!active.compareAndSet(false, true)) return "a turn is already running"
             val mine = number.incrementAndGet()
-            owner = c; streaming = false; thinking = false; peakDb = -120.0; chunks = 0
+            Timers.dismiss("voice turn")
+            owner = c; streaming = false; thinking = false; peakDb = -120.0; chunks = 0; followUp = null
+            this.wakePhrase = wakePhrase
             synchronized(pending) { pending.reset(); chunk.reset() }
             turns.incrementAndGet()
             lastTurn = "started ($source)"
             Kiosk.log("voice", "turn started ($source)")              // never what was said
             Mic.update()
-            try { c.send(EspProto.VOICE_ASSISTANT_REQUEST, EspProto.voiceAssistantRequest(true, wakeWordPhrase = wakePhrase)) }
+            try { c.send(EspProto.VOICE_ASSISTANT_REQUEST, EspProto.voiceAssistantRequest(true, conversationId = conversationId, wakeWordPhrase = wakePhrase)) }
             catch (e: Exception) { stop("send failed"); return "send failed" }
             // safety net: if HA never answers, or never says speech ended, the mic closes anyway. It watches only THIS turn: before
             // Nov 21 a timer left over from the previous turn cut the next one off after a few seconds (and told HA to stop).
@@ -607,6 +621,7 @@ object EspServer {
             if (owner !== c && type != EspProto.EV_TTS_END) return
             when (type) {
                 EspProto.EV_STT_VAD_END, EspProto.EV_STT_END -> { streaming = false; thinking = true; Mic.showSign() }
+                EspProto.EV_INTENT_END -> followUp = FollowUp.fromIntentEnd(data)
                 EspProto.EV_TTS_END -> {
                     val url = data["url"] ?: ""
                     if (AudioLogic.checkUrl(url) == null) app?.let {
@@ -615,8 +630,27 @@ object EspServer {
                     }
                 }
                 EspProto.EV_ERROR -> stop("Home Assistant: " + (data["code"] ?: "error"))
-                EspProto.EV_RUN_END -> if (active.get()) stop("done")
+                EspProto.EV_RUN_END -> if (active.get()) {
+                    val again = followUp
+                    val phrase = wakePhrase
+                    stop("done")
+                    if (again != null) thread(isDaemon = true, name = "esphome-follow-up") { followUpTurn(c, again, phrase) }
+                }
             }
+        }
+
+        /**
+         * Continued conversation: once the answer has finished playing, listen again with no wake word, in the same conversation, the
+         * way an ESPHome voice satellite does. The usual turn timer still ends it if nobody speaks.
+         */
+        private fun followUpTurn(c: EspConnection, conversationId: String, phrase: String) {
+            val t0 = Kiosk.mono()
+            Thread.sleep(500)                                                     // the answer starts playing after TTS_END
+            while (Kiosk.mono() - t0 < 60_000 && (AudioPlayer.state == AudioLogic.State.BUFFERING || AudioPlayer.state == AudioLogic.State.PLAYING)) Thread.sleep(100)
+            Thread.sleep(300)                                                     // let the speaker fall quiet before the mic listens
+            if (client !== c || active.get()) return                             // reconnected, or a turn already started meanwhile
+            ttsUntil = 0L
+            start("follow-up", phrase, conversationId)?.let { lastTurn = "follow-up not started: $it" }
         }
 
         fun stop(why: String) {
@@ -648,6 +682,57 @@ object EspServer {
         }
     }
 
+    // ---------------- Home Assistant's voice timers (issue #13; the bookkeeping is TimerLogic) ----------------
+
+    private object Timers {
+        private val board = TimerLogic.Board()
+        @Volatile private var ringer: Thread? = null
+
+        fun event(payload: ByteArray) {
+            val now = Kiosk.mono()
+            val (type, t) = TimerLogic.parse(payload, now)
+            val ring = synchronized(board) { board.apply(type, t, now) }
+            when (ring) {
+                TimerLogic.Ring.START -> { Kiosk.log("voice", "timer finished"); ring() }          // never the timer's name
+                TimerLogic.Ring.STOP -> Kiosk.log("voice", "ringing timer cancelled")
+                TimerLogic.Ring.NONE -> { }
+            }
+        }
+
+        /** Stop the ring. True if it was ringing. */
+        fun dismiss(why: String): Boolean {
+            val was = synchronized(board) { board.dismiss() }
+            if (was) Kiosk.log("voice", "timer ring stopped ($why)")
+            return was
+        }
+
+        /** Two short beeps every two seconds through the media stream (the speaker volume HA sets), until stopped or RING_MAX_MS. */
+        @Synchronized
+        private fun ring() {
+            if (ringer?.isAlive == true) return
+            ringer = thread(isDaemon = true, name = "voice-timer-ring") {
+                var tone: ToneGenerator? = null
+                try {
+                    tone = ToneGenerator(AudioManager.STREAM_MUSIC, ToneGenerator.MAX_VOLUME)
+                    while (synchronized(board) { board.keepRinging(Kiosk.mono()) }) {
+                        if (!Turn.speaking()) tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 600)
+                        Thread.sleep(2000)
+                    }
+                } catch (e: Throwable) {
+                    lastError = "timer ring failed (" + e.javaClass.simpleName + ")"
+                    synchronized(board) { board.dismiss() }
+                } finally {
+                    try { tone?.release() } catch (e: Exception) { }
+                }
+            }
+        }
+
+        fun json(): String = synchronized(board) { board.json(Kiosk.mono()) }
+    }
+
+    /** GET /voice/timer/stop: stop a finished timer's ring. True if one was ringing. */
+    fun stopTimerRing(): Boolean = Timers.dismiss("control server")
+
     /** GET /voice/test: start one turn now, as a tap would. */
     fun testTurn(): String? = Turn.start("test")
 
@@ -670,7 +755,7 @@ object EspServer {
             ",\"voice_subscribed\":" + (c?.voiceSubscribed == true) + ",\"mic_open\":" + Mic.open + ",\"turn_active\":" + Turn.active.get() +
             ",\"turns\":" + turns.get() + ",\"last_turn\":\"" + AudioLogic.jsonEscape(lastTurn) + "\"" +
             ",\"mic_source\":\"" + (Kiosk.prefs(ctx).getString("voice_source", "vr") ?: "vr") + "\",\"aec\":" + Kiosk.prefs(ctx).getBoolean("voice_aec", false) +
-            ",\"wake\":" + Mic.json() +
+            ",\"wake\":" + Mic.json() + ",\"voice_timers\":" + Timers.json() +
             ",\"java_heap_kb\":" + ((rt.totalMemory() - rt.freeMemory()) / 1024) +
             ",\"native_heap_kb\":" + (android.os.Debug.getNativeHeapAllocatedSize() / 1024) +
             ",\"error\":\"" + AudioLogic.jsonEscape(lastError) + "\"}"

@@ -28,6 +28,17 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor
 #boot { display: none; position: fixed; inset: 0; background: #000; align-items: center; justify-content: center; z-index: 50; }
 #boot img { width: min(78vmin, 1000px); height: auto; }
 
+/* the microphone sign on a Linux kiosk (the Android app draws its own): a dot while listening for the wake word, a label in a turn */
+#mic-sign { position: fixed; z-index: 60; pointer-events: none; font: 600 34px/1 system-ui, sans-serif; color: #fff; }
+#mic-sign.off { display: none; }
+.gp-swipe { position: fixed; top: 50%; z-index: 61; transform: translateY(-50%); font: 140px/1 system-ui, sans-serif; color: rgba(255,255,255,.86);
+  pointer-events: none; animation: gp-swipe .9s ease-out forwards; }
+.gp-swipe.next { right: 40px; } .gp-swipe.prev { left: 40px; }
+@keyframes gp-swipe { 0% { opacity: 0; } 15% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; } }
+#mic-sign.mic_open { top: 28px; right: 28px; width: 18px; height: 18px; border-radius: 50%; background: rgba(255, 255, 255, 0.55); }
+#mic-sign.listening, #mic-sign.thinking { top: 40px; left: 50%; transform: translateX(-50%); padding: 16px 34px; border-radius: 40px;
+  background: rgba(255, 255, 255, 0.14); border: 2px solid rgba(255, 255, 255, 0.5); }
+
 /* The Glass Panes brand colours (from the wordmark): deep forest green, with lettering that shades from light mint to leaf green. */
 :root { --gp-brand-bg: #0e261d; --gp-brand-mint: #a3df90; --gp-brand-leaf: #6bc370; --gp-brand-text: #e8f3e2; --gp-brand-dim: #b2cfab; }
 
@@ -142,8 +153,9 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor
 
 /* pane.motion.widgets "fade": a widget switched on or off by its show-when rule fades over .6 s instead of popping.
    Fading out, visibility waits until the fade ends; fading in, it turns on at once. !important beats a widget's own opacity. */
-.gp-fade .gp-widget { transition: opacity .6s ease, visibility 0s linear 0s; }
-.gp-fade .gp-widget.gp-hidden { opacity: 0 !important; transition: opacity .6s ease, visibility 0s linear .6s; }
+.gp-fade .gp-widget { transition: opacity var(--gp-fade-s, .6s) ease, visibility 0s linear 0s; }
+.gp-fade .gp-widget.gp-hidden { opacity: 0 !important; transition: opacity var(--gp-fade-s, .6s) ease, visibility 0s linear var(--gp-fade-s, .6s); }
+.gp-settling .gp-widget, .gp-settling .gp-widget.gp-hidden { transition: none !important; }   /* a pane's first layout (engine.js show): hidden widgets start hidden, no fade-out */
 @media (prefers-reduced-motion: reduce) {
   .gp-np.playing .gp-spin { animation: none; }
   .gp-arm { transition: none; }
@@ -162,7 +174,7 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor
 
 /* progress ring */
 .gp-ring { position: relative; width: 100%; height: 100%; }
-.gp-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+.gp-ring svg { display: block; width: 100%; height: 100%; }
 .gp-ring circle:first-child { stroke: var(--gp-ring-track); }
 .gp-ring circle:nth-child(2) { filter: drop-shadow(0 0 3px currentColor); }
 .gp-ring-v { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -203,4 +215,20 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor
 [data-align="center"] .gp-np-info, [data-align="right"] .gp-np-info { flex: 0 1 auto; }
 [data-align="center"] .gp-np-src { justify-content: center; }
 [data-align="right"] .gp-np-src { justify-content: flex-end; }
+/* layout: stacked (#17): the art on top, the words centred under it, whatever the widget's alignment (after the align rules, so it wins) */
+.gp-np.gp-np-stack { flex-direction: column; justify-content: center; text-align: center; }
+.gp-np-stack .gp-np-info { flex: none; width: 100%; }
+.gp-np-stack .gp-np-src { justify-content: center; }
 [data-align="center"] .gp-ok, [data-align="center"] .gp-issue, [data-align="right"] .gp-ok, [data-align="right"] .gp-issue { text-align: inherit; }
+
+/* ha_dashboard (dashboard.js): a Home Assistant dashboard view in a frame; the note stands in when there is nothing to load */
+.gp-dash { overflow: hidden; }
+.gp-dash-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px;
+  box-sizing: border-box; border: 2px dashed var(--gp-faint); border-radius: 18px; color: var(--gp-dim); font-size: 26px; line-height: 1.3;
+  white-space: normal; overflow-wrap: anywhere; }
+
+/* "show when someone's there" widgets always fade, even on a pane without the fade setting */
+.gp-widget.gp-fade-one { transition: opacity var(--gp-fade-s, .6s) ease, visibility 0s linear 0s; }
+.gp-widget.gp-fade-one.gp-hidden { opacity: 0 !important; transition: opacity var(--gp-fade-s, .6s) ease, visibility 0s linear var(--gp-fade-s, .6s); }
+/* update style "still": like an e-ink screen, nothing moves (engine.js setUpdateStyle) */
+.gp-still *, .gp-still *::before, .gp-still *::after { animation-play-state: paused !important; }

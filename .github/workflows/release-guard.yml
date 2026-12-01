@@ -1,7 +1,7 @@
 name: Release guard
 
 # HACS installs the newest GitHub release that is NOT a pre-release. The mirror app's releases (app-v...) and the Android image
-# releases (mirror-android-...) are never integration updates, so if one of them is ever published as a normal release, HACS would
+# releases (mirror-android-...) the Linux kiosk releases (kiosk-linux-...) and the Mirror 1.1 images (mirror-linux-image-...), and the lemon glass images (lemonglass-panes-2ao-..., lemonglass-vpy-...) are never integration updates, so if one of them is ever published as a normal release, HACS would
 # offer it to everyone as the newest Glass Panes and installs would break.
 #
 # This turns such a release back into a pre-release, and takes it off "Latest", within seconds of it being published or edited.
@@ -16,7 +16,7 @@ permissions:
 jobs:
   keep-prerelease:
     name: Keep app and image releases as pre-releases
-    if: startsWith(github.event.release.tag_name, 'app-v') || startsWith(github.event.release.tag_name, 'mirror-android-')
+    if: startsWith(github.event.release.tag_name, 'app-v') || startsWith(github.event.release.tag_name, 'lemonglass-') || startsWith(github.event.release.tag_name, 'mirror-android-') || startsWith(github.event.release.tag_name, 'kiosk-linux-') || startsWith(github.event.release.tag_name, 'mirror-linux-image-')
     runs-on: ubuntu-latest
     steps:
       - name: Make it a pre-release and not "Latest"

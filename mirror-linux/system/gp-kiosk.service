@@ -1,0 +1,29 @@
+# Glass Panes kiosk: cage (a one-app screen) with Chromium inside, on its own console (tty7), turned to portrait.
+# The agent restarts this by stopping cage; Restart=always brings it straight back.
+[Unit]
+Description=Glass Panes kiosk (cage + Chromium)
+After=gp-agent.service systemd-user-sessions.service
+Wants=gp-agent.service
+Conflicts=getty@tty7.service
+
+[Service]
+Type=simple
+User=glasspanes
+PAMName=glass-panes-kiosk
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+# community fix on this board: tty7 with tty-fail, not tty2
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty7
+UtmpMode=user
+ExecStartPre=/usr/bin/chvt 7
+ExecStart=/usr/bin/cage -s -- /var/lib/glass-panes/app/current/system/kiosk-session.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

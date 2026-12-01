@@ -56,14 +56,20 @@ export const clockLine = (pc) => pc.h + ':' + pc.m + (pc.s ? ':' + pc.s : '') + 
 // fun.js widgets load only when a pane uses one
 let funModule = null;
 const fun = (name) => (ctx) => ctx.refresh(() => (funModule = funModule || import('./fun.js')).then((m) => { if (ctx.root.parentNode) m[name](ctx, { zoneTime, clockPieces, clockLine, clockAngles }); }), [], 0);
-const stackedClock = fun('stackedClock'), sidewaysClock = fun('sidewaysClock'), twoLineClock = fun('twoLineClock'), roundClock = fun('roundClock');
+const stackedClock = fun('stackedClock'), sidewaysClock = fun('sidewaysClock'), twoLineClock = fun('twoLineClock');
+const roundClock = (ctx) => ctx.refresh(() => import('./clockface.js').then((m) => { if (ctx.root.parentNode) m.roundClock(ctx, { zoneTime, clockAngles }); }), [], 0);   // analog, alarm, bars
 export const FUN = ['sparkles', 'radar', 'ascii_art', 'petals', 'art_pond'];   // widget types drawn by fun.js
-export const LAZY = { moon: './sky.js', flights: './flights.js' };   // widget types drawn by their own module, loaded when used
+export const LAZY = { moon: './sky.js', flights: './flights.js', countdown: './timebits.js', ha_dashboard: './dashboard.js', camera: './camera.js', todo_list: './notes.js' };   // widget types drawn by their own module, loaded when used
 const lazyMods = {};
 
+const timebits = () => import('./timebits.js');
 function clock(ctx) {
   const o = ctx.opts, time = zoneTime(ctx, o.timezone);
-  if (o.style === 'analog' || o.style === 'alarm') { roundClock(ctx); return; }   // drawn by fun.js, loaded when used
+  const tb = (f) => timebits().then((m) => { if (ctx.alive()) f(m); });
+  if (o.second_timezone && !ctx.inner) return tb((m) => m.secondZone(ctx, clock));
+  if (o.style === 'words') return tb((m) => m.wordClock(ctx, time));
+  if (['analog', 'alarm', 'bars'].includes(o.style)) { roundClock(ctx); return; }   // fun.js
+  if (o.style === 'flip') return tb(() => import('./flip.js').then((f) => f.flipClock(ctx, time)));
   if (o.orientation === 'stacked') { stackedClock(ctx); return; }
   if (o.orientation === 'sideways') { sidewaysClock(ctx); return; }
   if (o.plain_line) { twoLineClock(ctx); return; }
@@ -71,35 +77,40 @@ function clock(ctx) {
   ctx.every(o.show_seconds ? 1000 : 5000, () => setText(ctx.root, clockLine(clockPieces(time.parts(new Date()), o))));
 }
 
+
+// one line, shrunk until it fits (Text fit: shrink, every Date)
+const oneLine = (ctx) => () => {
+  const r = ctx.root, st = r.style;
+  let size = ctx.style.size || 32;
+  st.whiteSpace = 'nowrap'; st.fontSize = size + 'px';
+  while (r.scrollWidth > r.clientWidth + 1 && size > 8) st.fontSize = --size + 'px';
+};
+
 function date(ctx) {
   const o = ctx.opts, time = zoneTime(ctx, o.timezone);
+  if (o.cards && o.cards !== 'none') { import('./flip.js').then((m) => { if (ctx.alive()) m.flipDate(ctx, time); }); return; }
   const tick = () => {
     const p = time.parts(new Date(Date.now() + (o.day_offset || 0) * 86400000));
-    let t;
-    switch (o.format) {
-      case 'weekday_month_day_year': t = p.wd + ', ' + FULL_MONTHS[p.mo - 1] + ' ' + p.d + ', ' + p.y; break;
-      case 'month_day': t = MONTHS[p.mo - 1] + ' ' + p.d; break;
-      case 'weekday': t = p.wd; break;
-      default: t = p.wd + ', ' + MONTHS[p.mo - 1] + ' ' + p.d;
-    }
-    setText(ctx.root, (o.prefix || '') + t);
+    // the original format needs nothing more; any other format, or a week number, loads timebits.js first
+    const t = (o.prefix || '') + (tb ? tb.dateText(p, o.format) + (o.show_week && o.show_week !== 'none' ? '  ·  ' + tb.weekText(p, o.show_week) : '') : p.wd + ', ' + MONTHS[p.mo - 1] + ' ' + p.d);
+    if (t === shown) return;
+    shown = t;
+    setText(ctx.root, t);
+    fit();
   };
+  let shown = '', tb = null;
+  const fit = oneLine(ctx);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  if ((o.format && o.format !== 'weekday_month_day') || (o.show_week && o.show_week !== 'none')) return timebits().then((m) => { tb = m; if (ctx.alive()) ctx.every(30000, tick); });
   ctx.every(30000, tick);
 }
 
 function text(ctx) {
   setText(ctx.root, ctx.opts.text || '');
   if (ctx.opts.fit !== 'shrink') return;
-  // one line, shrunk until it fits the box (re-run once fonts have loaded, since they change the width)
-  const base = ctx.style.size || 32;
-  const fitText = () => {
-    ctx.root.style.whiteSpace = 'nowrap';
-    let size = base;
-    ctx.root.style.fontSize = size + 'px';
-    while (ctx.root.scrollWidth > ctx.root.clientWidth + 1 && size > 8) { size -= 1; ctx.root.style.fontSize = size + 'px'; }
-  };
-  fitText();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitText);
+  const fit = oneLine(ctx);
+  fit();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
 }
 
 // A picture comes from the media library (options.media, an id) or, in older panes, from a file name in the assets folder.
@@ -314,13 +325,14 @@ function video(ctx) {
 
 // The kiosk's /status `capabilities` (kiosk API), read once, only when needed. No list = the older Android app (native video).
 let kioskCaps = null;
-function kioskCan(ctx, what) {
+// strict: an app that sends no list (older than any camera support) counts as not having it
+export function kioskCan(ctx, what, strict) {
   if (!ctx.kiosk) return Promise.resolve(false);
   if (!kioskCaps) {
     kioskCaps = fetch(ctx.appUrl + '/status', { mode: 'cors' }).then((r) => r.json())
       .then((st) => (Array.isArray(st.capabilities) ? st.capabilities : null)).catch(() => null);
   }
-  return kioskCaps.then((caps) => !caps || caps.includes(what));
+  return kioskCaps.then((caps) => (caps ? caps.includes(what) : !strict));
 }
 
 // `fresh` (optional) fetches new addresses when the old ones stop working. Retries back off from 30 s to 10 min, so a dead link is
@@ -369,7 +381,7 @@ function playVideo(ctx, srcs, fresh, native) {
 function message(ctx) {
   const o = ctx.opts, entity = ctx.slots.entity;
   let out = ctx.root;
-  if (o.look === 'bubble' || o.look === 'thought') {     // manga speech/thought bubble; its CSS loads only here
+  if (o.look === 'bubble' || o.look === 'thought') {     // its CSS loads only here
     import('./bubble.js').then((m) => m.ensureCss(ctx.root)).catch(() => {});
     out = el('div', 'gp-bubble ' + (o.look === 'bubble' ? 'gp-say' : 'gp-think') + ' gp-tail-' + (o.tail || 'left'));
     if (o.bubble_color) out.style.setProperty('--gp-bubble', o.bubble_color);
@@ -533,6 +545,7 @@ function weather(ctx) {
 }
 
 function calendarAgenda(ctx) {
+  if (ctx.opts.view && ctx.opts.view !== 'list') { import('./calgrid.js').then((m) => m.calendarGrid(ctx, asList(ctx.slots.calendars))); return; }
   const o = ctx.opts, cals = asList(ctx.slots.calendars), S = ctx.style.size || 32;
   const right = ctx.style.align === 'right';
   let failed = false, gaveUp = false;
@@ -563,7 +576,8 @@ function calendarAgenda(ctx) {
     const shown = items.slice(o.skip || 0, (o.skip || 0) + (o.max_items || 6));
     if (!shown.length) {
       if (o.hide_when_empty) { ctx.root.style.display = 'none'; return; }
-      if (o.empty_text && !failed) ctx.root.appendChild(el('div', 'gp-row gp-dim', o.empty_text));
+      const none = o.empty_text != null ? o.empty_text : 'Nothing on the calendar';
+      if (none && !failed) ctx.root.appendChild(el('div', 'gp-row gp-dim', none));
       return;
     }
     shown.forEach((it) => {
@@ -590,26 +604,7 @@ function calendarAgenda(ctx) {
   ctx.onDestroy(() => { gone = true; clearTimeout(retry); });
 }
 
-function todoList(ctx) {
-  const o = ctx.opts, entity = ctx.slots.list;
-  const render = async () => {
-    if (!entity) { clear(ctx.root); return; }
-    const res = await ctx.data.service('todo', 'get_items', { entity_id: entity, status: 'needs_action' });
-    const items = (res && res.service_response && res.service_response[entity] && res.service_response[entity].items) || [];
-    clear(ctx.root);
-    ctx.root.style.display = items.length || !o.hide_when_empty ? '' : 'none';
-    items.slice(0, o.max_items || 3).forEach((it) => {
-      const row = el('div', 'gp-row');
-      row.textContent = (o.bullets === false ? '' : '•  ') + it.summary;
-      ctx.root.appendChild(row);
-    });
-  };
-  ctx.refresh(render, [entity], 300000);
-}
-
-// Which look Now playing uses. Anything unknown or missing means the original "card" look, so existing panes render exactly as before.
-// The picture an entity offers. A media player's `entity_picture_local` is served by Home Assistant itself (the remote one may be on the
-// internet, which the mirror should not need). A path starting with "/" is resolved against Home Assistant's address.
+// An entity's picture, preferring `entity_picture_local` (served by Home Assistant, not the internet); "/" paths resolve against it.
 function pictureOf(ctx, a) {
   const p = (a && (a.entity_picture_local || a.entity_picture)) || '';
   if (!p) return '';
@@ -617,6 +612,7 @@ function pictureOf(ctx, a) {
 }
 const cssUrl = (u) => 'url("' + String(u).replace(/["\\\n\r]/g, (c) => encodeURIComponent(c)) + '")';
 
+// an unknown or missing style is the card look
 export const NP_STYLES = ['card', 'vinyl', 'cd'];
 export function npStyle(opts) {
   const s = opts && opts.style;
@@ -630,12 +626,13 @@ export function pickPlayer(list, timeoutMinutes, now) {
 }
 
 function nowPlaying(ctx) {
-  const o = ctx.opts, players = asList(ctx.slots.players), S = ctx.style.size || 32, look = npStyle(o);
+  const o = ctx.opts, players = asList(ctx.slots.players), S = ctx.style.size || 32, look = npStyle(o), stack = o.layout === 'stacked';
+  // stacked (#17): art on top, leaving ~4.6 lines for the words
+  const fit = (wide) => Math.max(40, Math.round(Math.min((ctx.w || 1e4) / wide, ctx.h - S * 4.6))), gap = (stack ? 'margin-bottom:' : 'margin-right:') + Math.round(S * (stack ? .6 : 1.1)) + 'px';
   let view = null;          // vinyl / CD only: the drawn pieces, kept between updates so the tonearm can swing instead of being rebuilt
 
-  // The cover, shrunk by Home Assistant to the size it is drawn at. A full-size cover (often 1400 px) decodes to about 8 MB on the mirror, and
-  // the card look used to load it twice. `glow` is a tiny copy for the soft light behind the card. If Home Assistant cannot shrink it (an
-  // older integration, an art address it cannot read), the full-size address is used, as before. The blobs are let go when the cover changes.
+  // The cover at the size it is drawn (a full 1400 px one decodes to ~8 MB on the mirror); `glow` is a tiny copy for the light behind the
+  // card. If Home Assistant can't shrink it, the full-size address is used. Blobs are let go when the cover changes.
   let covers = { src: '', big: '', glow: '', wantsGlow: false };
   const letGo = (u) => { if (u && u.startsWith('blob:')) URL.revokeObjectURL(u); };
   const dropCovers = () => { letGo(covers.big); letGo(covers.glow); covers = { src: '', big: '', glow: '', wantsGlow: false }; };
@@ -652,14 +649,15 @@ function nowPlaying(ctx) {
     return covers;
   };
 
-  // The vinyl record or CD, drawn with CSS only (no picture files). Sized from one number, --d (the disc's width).
-  // Only two things ever move: the disc (spins) and the tonearm (swings). Both use CSS "transform" only, each on its own layer,
-  // and nothing is animated unless a song is playing (the "playing" class on the outer wrapper is the on/off switch).
+  // The record or CD in CSS only, sized from --d (the disc's width). Only the disc (spins) and tonearm (swings) move, by transform,
+  // and only while a song plays (the "playing" class on the wrapper).
   const buildDisc = (p, cover) => {
-    const a = p.attributes || {}, d = ctx.h;
-    const wrap = el('div', 'gp-np gp-np-' + look + (o.burn_in_saver === true ? ' gp-drift' : ''));
+    // side by side in a narrow box, the disc shrinks so the words keep 40% of the width
+    const wide = look === 'vinyl' ? 1.3 : look === 'cd' && cover && o.cd_case !== false ? 1.4 : 1;
+    const d = stack ? fit(wide) : Math.max(40, Math.min(ctx.h, Math.round(((ctx.w || 1e4) * 0.6 - S * 1.1) / wide)));
+    const wrap = el('div', 'gp-np gp-np-' + look + (stack ? ' gp-np-stack' : '') + (o.burn_in_saver === true ? ' gp-drift' : ''));
     const stage = el('div', 'gp-np-disc');
-    stage.style.cssText = '--d:' + d + 'px;margin-right:' + Math.round(S * 1.1) + 'px';
+    stage.style.cssText = '--d:' + d + 'px;' + gap;
     const spin = el('div', 'gp-spin gp-' + look);             // the part that rotates
     const label = el('div', 'gp-disc-label');                 // the album art (a plain coloured label when there is none)
     const art = cover;
@@ -696,13 +694,13 @@ function nowPlaying(ctx) {
       const a = p.attributes || {};
       const pic = o.show_art !== false ? pictureOf(ctx, a) : '';
       const cover = (await coverFor(p, a, false)).big;
-      // draw the record again only when there is none yet or the album art changed; otherwise just update the words and play/pause
+      // a new record only for new art; otherwise just the words and play/pause
       if (!view || !ctx.root.contains(view.wrap) || pic !== view.pic) {
         clear(ctx.root);
         view = buildDisc(p, cover);
         view.pic = pic;
         ctx.root.appendChild(view.wrap);
-        // set one frame later, so a freshly drawn tonearm visibly swings onto the record instead of appearing already down
+        // a frame later, so a new tonearm swings on
         view.fresh = true;
       }
       const old = view.wrap.querySelector('.gp-np-info');
@@ -723,12 +721,12 @@ function nowPlaying(ctx) {
       }
       return;
     }
-    const a = p.attributes || {}, art = ctx.h;
+    const a = p.attributes || {}, art = stack ? Math.round(fit(1) / 1.08) : ctx.h;   // stacked: room under it for the glow
     const cover = await coverFor(p, a, true);
-    const wrap = el('div', 'gp-np' + (o.burn_in_saver === true ? ' gp-drift' : ''));
+    const wrap = el('div', 'gp-np' + (stack ? ' gp-np-stack' : '') + (o.burn_in_saver === true ? ' gp-drift' : ''));
     if (cover.big) {
       const box = el('div', 'gp-np-art');
-      box.style.cssText = 'width:' + art + 'px;height:' + art + 'px;margin-right:' + Math.round(S * 1.1) + 'px';
+      box.style.cssText = 'width:' + art + 'px;height:' + art + 'px;' + (stack ? 'margin-bottom:' + Math.round(S * .6 + art * .08) + 'px' : gap);
       [['gp-np-glow', cover.glow], ['gp-np-img', cover.big]].forEach(([c, src]) => { const i = el('img', c); i.alt = ''; i.src = src; box.appendChild(i); });
       wrap.appendChild(box);
     }
@@ -736,14 +734,12 @@ function nowPlaying(ctx) {
     ctx.root.appendChild(wrap);
   };
 
-  // title, artist/album and source line: the same words for every look (the little equaliser bars are only on the card look,
-  // the record and CD already show movement)
+  // the words, for every look (equaliser bars on the card look only)
   function infoBlock(p, a, withEq) {
     const info = el('div', 'gp-np-info');
     info.appendChild(el('div', 'gp-ellip', a.media_title || a.app_name || 'Playing'));
-    const sub = el('div', 'gp-ellip gp-dim', [a.media_artist, a.media_album_name].filter(Boolean).join('  ·  '));
-    sub.style.fontSize = Math.round(S * 0.76) + 'px';
-    info.appendChild(sub);
+    const by = [a.media_artist, a.media_album_name].filter(Boolean);
+    (stack ? by : [by.join('  ·  ')]).forEach((t) => { const sub = el('div', 'gp-ellip gp-dim', t); sub.style.fontSize = Math.round(S * 0.76) + 'px'; info.appendChild(sub); });
     const src = el('div', 'gp-np-src');
     src.style.fontSize = Math.max(11, Math.round(S * 0.55)) + 'px';
     if (withEq) {
@@ -776,6 +772,7 @@ function people(ctx) {
         row.appendChild(av);
       }
       const txt = el('div');
+      txt.style.minWidth = '0';
       txt.appendChild(el('div', 'gp-ellip', first));
       const place = el('div', 'gp-ellip gp-dim', isBad(s.state) ? '-' : s.state === 'home' ? 'Home' : s.state === 'not_home' ? 'Away' : s.state.charAt(0).toUpperCase() + s.state.slice(1));
       place.style.fontSize = Math.round(S * 0.78) + 'px';
@@ -825,6 +822,7 @@ function statusSummary(ctx) {
   const o = ctx.opts, checks = asRules(ctx.slots.checks);
   const staleMs = (o.stale_days != null ? o.stale_days : 30) * 86400000 || Infinity;
   const render = async () => {
+    if (!checks.length) { clear(ctx.root); return; }   // no "All good" about nothing
     const list = await Promise.all(checks.map((k) => ctx.data.state(k.entity)));
     const minutes = clockOf(ctx.time).minutes;
     const issues = [];
@@ -875,15 +873,18 @@ function progressRing(ctx) {
     const c = 2 * Math.PI * 44;
     clear(ctx.root);
     const wrap = el('div', 'gp-ring');
+    // arc turned inside the svg, not the svg itself (a turned box sticks out)
     wrap.innerHTML = '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#262626" stroke-width="7"/>' +
-      '<circle cx="50" cy="50" r="44" fill="none" stroke="' + color + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' +
+      '<circle cx="50" cy="50" r="44" transform="rotate(-90 50 50)" fill="none" stroke="' + color + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' +
       (c * pct / 100).toFixed(1) + ' ' + c.toFixed(1) + '"/></svg>';
     const mid = el('div', 'gp-ring-v');
     // "%" only when the value really is a percentage; otherwise the entity's own unit (21 °C stays 21 °C)
     const pctLike = unit === '%' || (!unit && min === 0 && max === 100);
     mid.appendChild(el('b', '', isNaN(v) ? '-' : Math.round(v) + (pctLike ? '%' : unit ? ' ' + unit : '')));
-    if (o.label) { const l = el('span', '', o.label); l.style.fontSize = Math.max(9, Math.round(S * 0.5)) + 'px'; mid.appendChild(l); }
-    mid.firstChild.style.fontSize = S + 'px';
+    // words scale with the ring
+    const d = Math.min(ctx.w || 1e4, ctx.h || 1e4);
+    if (o.label) { const l = el('span', '', o.label); l.style.fontSize = Math.min(Math.max(9, Math.round(S * 0.5)), Math.max(9, Math.round(d * 0.12))) + 'px'; mid.appendChild(l); }
+    mid.firstChild.style.fontSize = Math.min(S, Math.round(d * 0.26)) + 'px';
     wrap.appendChild(mid);
     ctx.root.appendChild(wrap);
   };
@@ -922,7 +923,6 @@ const liveText = (g) => { const p = periodText(g); return p ? 'Live · ' + p : '
 
 function sports(ctx) {
   const o = ctx.opts, teams = asList(ctx.slots.teams), S = ctx.style.size || 32, T = ctx.time;
-  if (o.layout === 'bug') { import('./bugs/kit.js').then(async (m) => m.sportsBug(ctx, await m.bugDefaults())).catch(() => {}); return; }
   const vs = (g) => (g.home ? 'vs' : '@');
   const showLogos = o.show_logos !== false;
   // no logo, or one that fails: a badge with the team's letters in its colour
@@ -1114,7 +1114,7 @@ function rss(ctx) {
 
 export const widgets = {
   clock, date, text, image, slideshow, video, divider, icon: iconWidget, table, message,
-  entity_value: entityValue, weather, calendar_agenda: calendarAgenda, todo_list: todoList, now_playing: nowPlaying,
+  entity_value: entityValue, weather, calendar_agenda: calendarAgenda, now_playing: nowPlaying,
   people, lights_summary: lightsSummary, status_summary: statusSummary, progress_ring: progressRing, sports, news, rss,
 };
 FUN.forEach((t) => { widgets[t] = fun(t); });

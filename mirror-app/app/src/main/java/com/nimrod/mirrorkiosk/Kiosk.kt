@@ -54,12 +54,38 @@ object Kiosk {
         p.edit().putInt("boot_id", bootId).apply()
         eventLog = EventLog(File(app.filesDir, "events.log"))
         log("app_start", "version=" + versionName(app) + " device_up=" + (android.os.SystemClock.elapsedRealtime() / 1000) + "s")
+        Roots.install(app)
+        System.setProperty("http.agent", AppName.userAgent(versionName(app), android.os.Build.VERSION.RELEASE))
+        // A crash is written to the diary first (kind, message, where), then Android handles it as before (the app restarts).
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            try {
+                val at = e.stackTrace.take(4).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber }
+                log("crash", thread.name + ": " + e.javaClass.simpleName + ": " + (e.message ?: "") + " at " + at)
+            } catch (ignored: Throwable) { }
+            before?.uncaughtException(thread, e)
+        }
     }
 
     /** Adds one line to the diary (/log). Never put a token in it; the diary also blanks the obvious ones. */
     fun log(kind: String, detail: String = "") {
         eventLog?.add(bootId, (mono() - startedMs) / 1000, System.currentTimeMillis(), kind, detail)
     }
+
+    // ---- Screen follows presence (PresenceLight): the level asked for (brightnessPct) vs the level shown right now ----
+    fun screenFollowsPresence(ctx: Context): Boolean = prefs(ctx).getBoolean("presence_screen", false)
+    fun awayBrightness(ctx: Context): Int = prefs(ctx).getInt("away_brightness", 0)
+
+    fun dimmedForNobody(ctx: Context): Boolean =
+        PresenceLight.dimmed(screenFollowsPresence(ctx), prefs(ctx).getBoolean("presence", true), Presence.state, Presence.told)
+
+    /** The brightness to put on the window now: what was asked for, or the away level while nobody is there. -1 = Android's own. */
+    fun shownBrightness(ctx: Context): Int = PresenceLight.shown(brightnessPct, awayBrightness(ctx), dimmedForNobody(ctx))
+
+    fun riseMs(ctx: Context): Int = prefs(ctx).getInt("presence_fade_ms", 0)
+
+    /** Put the right level on the screen (from any thread). rise = someone just walked up: go up over riseMs instead of at once. */
+    fun applyLight(rise: Boolean = false) { main.post { activity?.applyBrightness(rise) } }
 
     // Recovery and reporting settings, all changed with /recovery/tune (ranges and rules are in Recovery.kt)
     fun loadTimeoutS(ctx: Context): Int = prefs(ctx).getInt("load_timeout_s", Recovery.DEFAULT_LOAD_TIMEOUT_S)
@@ -71,6 +97,73 @@ object Kiosk {
     fun recoveryJson(ctx: Context): String =
         "{\"load_timeout_s\":" + loadTimeoutS(ctx) + ",\"restart_after_min\":" + restartAfterMin(ctx) +
             ",\"reload_hours\":" + reloadHours(ctx) + ",\"alive_report_s\":" + aliveReportS(ctx) + ",\"reclaim_front_s\":" + reclaimFrontS(ctx) + "}"
+
+    /** The engine switches as saved (EngineConfig.Settings); the running engine uses what it was started with (MainActivity.engineRunning). */
+    fun engineSettings(ctx: Context): EngineConfig.Settings {
+        val p = prefs(ctx)
+        return EngineConfig.Settings(
+            gpuProcess = p.getBoolean("engine_gpu_process", true),
+            crashHelper = p.getBoolean("engine_crash_helper", true),
+            imageCache = p.getInt("engine_image_cache", 0),
+            imageExpireS = p.getInt("engine_image_expire_s", 0),
+            backCache = p.getBoolean("engine_back_cache", true),
+            frameRate = p.getInt("engine_frame_rate", 0),
+            keepProcess = p.getBoolean("engine_keep_process", false),   // off by default from 1.0.0 (EngineConfig)
+        )
+    }
+
+    fun saveEngineSettings(ctx: Context, s: EngineConfig.Settings) {
+        prefs(ctx).edit()
+            .putBoolean("engine_gpu_process", s.gpuProcess).putBoolean("engine_crash_helper", s.crashHelper)
+            .putInt("engine_image_cache", s.imageCache).putInt("engine_image_expire_s", s.imageExpireS)
+            .putBoolean("engine_back_cache", s.backCache).putInt("engine_frame_rate", s.frameRate)
+            .putBoolean("engine_keep_process", s.keepProcess)
+            .commit()
+    }
+
+    @Volatile var memoryFrees = 0          // times the engine was asked to free what it can (/engine/minimize, trim warnings)
+    @Volatile var lastMemoryFreeMs = 0L
+
+    /**
+     * Ask the browser engine to free what it can: caches, decoded pictures, unused JavaScript memory. This is what about:memory's
+     * "Minimize memory usage" does (the "memory-pressure" / "heap-minimize" notice, three times a second apart, so things freed by one
+     * round can be collected by the next). GeckoView has no public call for it (Mozilla bug 1454752); GeckoAppShell.notifyObservers is
+     * public in GeckoView 143, the last version this mirror can run, so it cannot change under us. Returns false when it was skipped
+     * because the last one was less than [minGapMs] ago.
+     */
+    @Volatile var lowMemorySignals = 0     // times the engine was told again that memory is still low (MemoryWatch)
+
+    /** The stronger signal GeckoView itself uses for critical memory: drop caches, decoded images and textures. */
+    fun signalLowMemory(why: String) {
+        lowMemorySignals++
+        log("engine_low_memory", why)
+        try { org.mozilla.gecko.GeckoAppShell.notifyObservers("memory-pressure", "low-memory") }
+        catch (e: Throwable) { log("engine_low_memory", "failed: " + e.javaClass.simpleName) }
+    }
+
+    fun freeEngineMemory(why: String, minGapMs: Long = 5_000): Boolean {
+        val now = mono()
+        if (lastMemoryFreeMs != 0L && now - lastMemoryFreeMs < minGapMs) return false
+        lastMemoryFreeMs = now
+        memoryFrees++
+        log("engine_free", why)
+        for (i in 0 until 3) main.postDelayed({
+            try { org.mozilla.gecko.GeckoAppShell.notifyObservers("memory-pressure", "heap-minimize") }
+            catch (e: Throwable) { if (i == 0) log("engine_free", "failed: " + e.javaClass.simpleName) }
+        }, i * 1000L)
+        return true
+    }
+
+    /**
+     * "native" (the pane drawn with Android views, pane/NativePaneHost.kt; the default from app 1.0.0, owner Nov 28) or "web" (the
+     * player in the browser engine). "web" when someone chose it (/renderer?mode=web), or while this very app version had to give
+     * native up (it stopped twice in native mode: "native_off_for" holds that versionCode), so the next app update tries native again.
+     */
+    fun renderer(ctx: Context): String {
+        val p = prefs(ctx)
+        if (p.getString("renderer", "native") == "web") return "web"
+        return if (p.getInt("native_off_for", -1) == AppUpdate.versionCode(ctx)) "web" else "native"
+    }
 
     fun prefs(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences("kiosk", Context.MODE_PRIVATE)

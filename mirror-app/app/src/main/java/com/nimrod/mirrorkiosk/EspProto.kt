@@ -37,6 +37,7 @@ object EspProto {
     const val VOICE_ASSISTANT_EVENT = 92
     const val BLE_RAW_ADVERTISEMENTS = 93
     const val VOICE_ASSISTANT_AUDIO = 106
+    const val VOICE_ASSISTANT_TIMER_EVENT = 115          // Home Assistant -> mirror: a voice timer started, changed, was cancelled or finished
     const val VOICE_ASSISTANT_ANNOUNCE_REQUEST = 119
     const val VOICE_ASSISTANT_ANNOUNCE_FINISHED = 120
     const val VOICE_ASSISTANT_CONFIG_REQUEST = 121
@@ -55,10 +56,11 @@ object EspProto {
     const val BT_FLAGS = BT_PASSIVE_SCAN or BT_RAW_ADVERTISEMENTS            // 33, as ESPHome's passive proxy sends
     const val VA_VOICE_ASSISTANT = 1
     const val VA_API_AUDIO = 4
+    const val VA_TIMERS = 8                          // Home Assistant's voice timers (TimerLogic)
     const val VA_ANNOUNCE = 16
     const val VA_START_CONVERSATION = 32
     /** 53: voice, audio over the API, announcements and start_conversation. No SPEAKER, so answers come as a URL the app plays. */
-    const val VA_FLAGS = VA_VOICE_ASSISTANT or VA_API_AUDIO or VA_ANNOUNCE or VA_START_CONVERSATION
+    const val VA_FLAGS = VA_VOICE_ASSISTANT or VA_API_AUDIO or VA_TIMERS or VA_ANNOUNCE or VA_START_CONVERSATION
 
     // ---- voice events (api.proto VoiceAssistantEvent) ----
     const val EV_ERROR = 0
@@ -66,6 +68,7 @@ object EspProto {
     const val EV_RUN_END = 2
     const val EV_STT_START = 3
     const val EV_STT_END = 4
+    const val EV_INTENT_END = 6                      // carries conversation_id and continue_conversation (FollowUp)
     const val EV_TTS_END = 8
     const val EV_STT_VAD_START = 11
     const val EV_STT_VAD_END = 12

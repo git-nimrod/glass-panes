@@ -39,6 +39,14 @@ create_pane:
       example: house
       selector:
         text:
+    dashboard:
+      example: ang-day/today
+      selector:
+        text:
+    dashboard_options:
+      example: '{"dark": true, "hide_header": true}'
+      selector:
+        object:
 
 save_pane:
   fields:
@@ -102,6 +110,11 @@ save_display:
       example: mirror.local:8099
       selector:
         text:
+    presence_sensor:
+      example: binary_sensor.bedroom_occupancy
+      selector:
+        entity:
+          domain: binary_sensor
 
 delete_display:
   fields:
@@ -130,6 +143,137 @@ set_mirror_presence:
       required: true
       selector:
         boolean:
+
+set_mirror_swipes:
+  fields:
+    display:
+      required: true
+      example: hallway_mirror
+      selector:
+        text:
+    enabled:
+      selector:
+        boolean:
+    panes:
+      example: '["morning", "calendar"]'
+      selector:
+        object:
+    arms:
+      selector:
+        boolean:
+    hands:
+      selector:
+        boolean:
+    sensitivity:
+      selector:
+        select:
+          options:
+            - low
+            - normal
+            - high
+    rotation:
+      selector:
+        select:
+          options:
+            - "0"
+            - "90"
+            - "180"
+            - "270"
+    mirrored:
+      selector:
+        boolean:
+
+set_up_mirror_gestures:
+  fields:
+    display:
+      required: true
+      example: hallway_mirror
+      selector:
+        text:
+    action:
+      default: start
+      selector:
+        select:
+          options:
+            - start
+            - stop
+            - forget
+
+tune_mirror_engine:
+  fields:
+    display:
+      required: true
+      example: hallway_mirror
+      selector:
+        text:
+    gpu_process:
+      selector:
+        boolean:
+    crash_helper:
+      selector:
+        boolean:
+    back_cache:
+      selector:
+        boolean:
+    keep_process:
+      selector:
+        boolean:
+    image_cache:
+      selector:
+        number:
+          min: 0
+          max: 32
+          mode: box
+    image_expire_s:
+      selector:
+        number:
+          min: 0
+          max: 60
+          mode: box
+          unit_of_measurement: s
+    frame_rate:
+      selector:
+        number:
+          min: 0
+          max: 60
+          mode: box
+    restart:
+      selector:
+        boolean:
+
+rollback_mirror_app:
+  fields:
+    display:
+      required: true
+      example: hallway_mirror
+      selector:
+        text:
+
+set_mirror_renderer:
+  fields:
+    display:
+      required: true
+      example: hallway_mirror
+      selector:
+        text:
+    mode:
+      required: true
+      selector:
+        select:
+          options:
+            - web
+            - native
+    restart:
+      selector:
+        boolean:
+
+free_mirror_memory:
+  fields:
+    display:
+      required: true
+      example: hallway_mirror
+      selector:
+        text:
 
 tune_mirror_presence:
   fields:
@@ -516,6 +660,12 @@ set_pane:
     fade:
       selector:
         boolean:
+    fade_s:
+      selector:
+        number:
+          min: 0.6
+          max: 2
+          mode: box
     burn_in_saver:
       selector:
         boolean:
@@ -594,5 +744,13 @@ preview_draft:
           min: 10
           max: 600
           mode: box
+
+stop_preview:
+  fields:
+    display:
+      required: true
+      example: "mirror"
+      selector:
+        text:
 
 # ---- end of generated agent tools ----

@@ -27,6 +27,25 @@ object Screen {
     /** Whether the screen can be switched off (the device-admin step above was done). */
     fun offReady(ctx: Context): Boolean = try { dpm(ctx).isAdminActive(admin(ctx)) } catch (e: Exception) { false }
 
+    /**
+     * Stop being a device administrator, so Android lets the app's updates be removed (going back to the built-in copy). Waits up to
+     * [waitMs] for Android to finish (it removes an admin a moment later). The app turns it on again at its next start
+     * (SystemSetup.ensureScreenAdmin). True when it is no longer active.
+     */
+    fun dropAdmin(ctx: Context, waitMs: Long = 3000): Boolean {
+        if (!offReady(ctx)) return true
+        return try {
+            dpm(ctx).removeActiveAdmin(admin(ctx))
+            val until = android.os.SystemClock.elapsedRealtime() + waitMs
+            while (offReady(ctx) && android.os.SystemClock.elapsedRealtime() < until) Thread.sleep(100)
+            Kiosk.log("screen_admin", if (offReady(ctx)) "asked to stop, Android has not yet" else "stopped, to go back to the built-in version")
+            !offReady(ctx)
+        } catch (e: Exception) {
+            Kiosk.log("screen_admin", "could not stop it (" + e.javaClass.simpleName + ")")
+            false
+        }
+    }
+
     /** True while the screen is on (Android's "interactive"). */
     fun isOn(ctx: Context): Boolean = power(ctx).isInteractive
 
@@ -54,5 +73,6 @@ object Screen {
     }
 
     fun json(ctx: Context): String =
-        "{\"on\":" + isOn(ctx) + ",\"off_ready\":" + offReady(ctx) + "}"
+        "{\"on\":" + isOn(ctx) + ",\"off_ready\":" + offReady(ctx) +
+            ",\"follows_presence\":" + Kiosk.screenFollowsPresence(ctx) + ",\"dimmed\":" + Kiosk.dimmedForNobody(ctx) + "}"
 }

@@ -26,7 +26,7 @@
 | `glass_panes.discard_draft` | administrators | Throw a draft away. |
 | `glass_panes.list_panes` | anyone | Returns every pane (id, name, description, source, widget count). |
 | `glass_panes.get_pane` | anyone | `pane`. Returns the pane, where it came from, and the entities bound to it. |
-| `glass_panes.create_pane` | administrators | `name`, optional `description`, optional `copy_from`. Returns the new pane (blank or a copy); its id comes from the name. |
+| `glass_panes.create_pane` | administrators | `name`, optional `description`, optional `copy_from`, or instead optional `dashboard` (a Home Assistant dashboard view's address, like `dashboard-mirror/today`) with optional `dashboard_options` (`dark`, `hide_header`, `transparent`, `zoom`). Returns the new pane (blank, a copy, or one dashboard widget filling the pane); its id comes from the name. The websocket command `glass_panes/panes/create` takes the same fields. |
 | `glass_panes.save_pane` | administrators | `pane` (a whole pane). Same checks as the builder. A pane that is not valid is refused with the reasons, and nothing is saved. |
 | `glass_panes.delete_pane` | administrators | `pane`. Only a saved pane; refused while a display shows it. |
 | `glass_panes.show_pane` | anyone | `display`, `pane`. Same as choosing the option on the select entity. |
@@ -34,17 +34,19 @@
 | `glass_panes.set_mirror_presence` | administrators | `display`, `enabled` (true/false). Turns camera presence on or off on that mirror. |
 | `glass_panes.tune_mirror_presence` | administrators | `display` and any of `scans` (looks per minute, 1-240), `vscans` (looks per minute while a video plays, 1-240), `hold` (seconds to stay present, 5-600), `thr` (sensitivity threshold, 2-60, lower is more sensitive), `fps` (0-30, 0 = slowest), `report` (seconds between reports, 10-3600). These are the same ranges the app enforces. A value out of range is refused before anything is sent. |
 | `glass_panes.set_mirror_brightness` | administrators | `display`, `brightness` (0-100). |
+| `glass_panes.rollback_mirror_app` | administrators | `display`. Puts the mirror back on the last version of its app that ran well: the copy it kept when that version had run for 3 minutes, or else the version built into its image. The mirror restarts on it. A mirror also does this automatically when a new version fails to start three times. Fails with the mirror's reason when there is nothing to go back to. Mirror app 1.0.0 and the Linux kiosk (capability `app_update`). |
 | `glass_panes.measure_presence_cost` | administrators | `display`, `confirm` (must be `true`). Reads the mirror's memory, turns presence OFF, waits about 20 seconds, reads again, then turns presence back ON (always, even if a step fails). Returns `before`, `after` (each with `measured_at`), `difference` (`app_total_mb`, `available_mb`, `text`) and `presence_restored`. If presence was already off nothing is touched. Presence is off for about half a minute, so only run it on purpose. |
-| `glass_panes.save_display` | administrators | `name` (needed to create one), `id`, `timezone`, `pane`, `endpoint` (the mirror app's address as `host` or `host:port`, port 8099 if left out; empty removes it). The mirror **key cannot be set here** (see below). Creates a display (the id is made from the name if you give none) or changes the one with that id. Only the fields you give are changed. Returns the display. |
+| `glass_panes.save_display` | administrators | `name` (needed to create one), `id`, `timezone`, `pane`, `endpoint` (the mirror app's address as `host` or `host:port`, port 8099 if left out; empty removes it), `presence_sensor` (optional: a `binary_sensor` that also counts as someone at the mirror, for a room too dark for the camera; empty: the camera alone, the default). The mirror **key cannot be set here** (see below). Creates a display (the id is made from the name if you give none) or changes the one with that id. Only the fields you give are changed. Returns the display. |
 | `glass_panes.delete_display` | administrators | `display`. Removes the display, its select entity and its device. |
 | `glass_panes.set_bindings` | administrators | `bindings`: pane id -> widget id -> slot -> entity id(s). Replaces all bindings. |
 | `glass_panes.get_bindings` | anyone | Returns the bindings document. |
 
 ## Web API (a login is required for all of it)
-Any logged-in user can read, so a display can run as a plain non-admin user.
+Any logged-in user can read, so a display runs as a read-only user.
 - `GET /api/glass_panes/bindings`, `PUT /api/glass_panes/bindings` (administrators)
 - `GET /api/glass_panes/panes/<pane id>`: one pane (a saved one wins over the shipped one)
 - `GET /api/glass_panes/displays`, `GET /api/glass_panes/displays/<id>`: includes the `entity_id` that switches it
+- `POST /api/glass_panes/displays/<id>/pane` with `{"pane": "<pane id>"}`: the display now shows that pane (its select follows). Allowed for that display's own login and for administrators; the mirror app and the Linux kiosk call it after a swipe. `403` for anyone else, `404` for an unknown display or pane
 - `GET /api/glass_panes/feed?pane=<id>&widget=<id>`: the stories of that saved pane's news feed (`rss`) widget: `title`, `items` (`title`, `link`, `time`, `summary`, newest first, plain text), `hash` (changes only when the stories do) and `problem`. Home Assistant fetches the feed when its copy is older than the widget's `refresh_minutes` and never on a timer; the address always comes from the saved pane, so a display's login cannot make Home Assistant fetch anything else. A failed fetch keeps the last stories and says why
 
 The player, the shipped panes and the schemas are also served **without** a login at `/glass_panes/player/`, `/glass_panes/panes/` and `/glass_panes/schema/`; those only ever hold layouts and code, never entities.
@@ -66,15 +68,18 @@ Any logged-in user can read. Every command that changes something needs an admin
 | `glass_panes/groups/delete` (admin) | `group_id` | `groups` |
 | `glass_panes/displays/save` (admin) | `display` | `display` (same fields as the service) |
 | `glass_panes/displays/delete` (admin) | `display_id` | `displays` |
-| `glass_panes/displays/login/create` (admin) | `display_id` | `token` (shown once, never stored), `user`, `display`. Makes a dedicated ordinary (non-admin, home-network-only) user for the display with one long-lived token; replaces an existing login. Websocket only: there is deliberately no service for this |
+| `glass_panes/displays/login/create` (admin) | `display_id` | `token` (shown once, never stored), `user`, `display`. Makes a dedicated read-only, home-network-only user for the display with one long-lived token; replaces an existing login. Websocket only: there is deliberately no service for this |
 | `glass_panes/displays/login/revoke` (admin) | `display_id` | `display`. Removes the display's user and so its token |
 | `glass_panes/mirror/connect` (admin) | `display_id`, `endpoint`, optional `key`, optional `clear_key` | `display`. Saves the mirror app's address (`host`, `host:port`, `http://host:port`; nothing else: a login, path or query in it is refused; an empty address disconnects). `key` is **write-only**: it is stored and never returned by anything, only `key_set` (true/false). Giving a different address drops the saved key, so a key made for one device is never sent to another. |
 | `glass_panes/mirror/status` (admin) | `display_id` | Same as the `get_mirror_status` service, plus `endpoint` and `key_set` (admin only). |
 | `glass_panes/mirror/presence` (admin) | `display_id`, `enabled` | `{ok, presence}` |
 | `glass_panes/mirror/tune` (admin) | `display_id`, any of `scans`, `vscans`, `hold`, `thr`, `fps`, `report` | `{ok, applied}` |
+| `glass_panes/mirror/swipe_panes` (admin) | `display_id`, `panes` (pane ids in swipe order, at most 30; `[]` = all panes) | `{ok, panes}` |
 | `glass_panes/mirror/brightness` (admin) | `display_id`, `level` (0-100) | `{ok, brightness}` |
 | `glass_panes/mirror/audio` (admin) | `display_id`, `action` (`status`, `pause`, `resume`, `stop` or `volume`), `level` (0-100, with `volume`) | `{ok, audio}` where `audio` is the speaker's state (`state`, `volume`, `title`, `artist`, `position_s`, `duration_s`, `error`) for `status`, and `null` for the others. Needs Mirror Kiosk app 0.11.0. |
 | `glass_panes/mirror/measure` (admin) | `display_id`, `confirm` (true) | Same as the `measure_presence_cost` service. Takes about half a minute. |
+| `glass_panes/mirror/log` (admin) | `display_id`, `boot` (`current`, the default, `previous`, or a run number) | `{ok, events}`: the last 200 lines of the mirror app's diary for that run (what it did and why: page loads, restarts, native mode). The app never writes a token there. |
+| `glass_panes/mirror/screen_capture` (admin) | `display_id`, `percent` (25-100, default 50: the picture's size) | `{ok, image, bytes}`: a picture of what the mirror's screen shows now, as a PNG `data:` address. Taken by the mirror app from its own window (never the camera), passed straight back and stored nowhere. Websocket only, because the picture can show calendars and names. Needs Mirror Kiosk app 0.13.8. |
 | `glass_panes/media/list` | | `media`: every uploaded picture and video (id, name, kind, size, created) with an expiring signed `url` a display can load without a login |
 | `glass_panes/slideshow/list` | `folder`, optional `w`, `h`, `name` | `items` (expiring signed addresses of copies shrunk to w by h), `names` (the file names, same order) and `count` for the photos in a media folder; with `name`, only that one photo (`problem: photo_not_found` when it is not there). Also `GET /api/glass_panes/slideshow?folder=&w=&h=&name=`. Used by the Photo slideshow widget and a pane's `photo_background` |
 | `glass_panes/feed/get` | `pane`, `widget`, optional `url` (administrators only: try an address not saved yet) | Same as `GET /api/glass_panes/feed` |
@@ -83,6 +88,11 @@ Any logged-in user can read. Every command that changes something needs an admin
 | `glass_panes/bindings/get` | | the bindings document |
 | `glass_panes/bindings/set` (admin) | `bindings` | the bindings document |
 | `glass_panes/widgets/list` | | `widgets`: every widget type and the entity slots it takes (what the builder's palette and entity picker are made from) |
+
+### The mirror's Screen (casting)
+A display whose mirror has the `cast` capability (Mirror app 1.0.0, the Linux kiosk) gets a second media player, **Screen** (`media_player.glass_panes_<display>_screen`), next to its Speaker. `media_player.play_media` with a video, a picture or a song shows it full screen over the pane; the pane comes back when it ends or is stopped. It takes an `http://` or `https://` address, or an item from Home Assistant's media browser (the browser lists only videos, pictures and music; Home Assistant signs the address when it points at itself). Pause, play, stop, seek and volume work as on any media player. `extra: {title: ...}` names it. Nothing else is sent: never a file on the mirror, never an address on the mirror itself.
+
+Casting straight from a phone (FCast) isn't part of 1.0; it's on the [roadmap](roadmap.md). The Screen's `source` attribute says what is playing (`home_assistant`).
 
 ## Display settings: how Home Assistant talks to a mirror
 A display can have the address (and optionally a key) of a Mirror Kiosk app's control server ([mirror app API](mirror-app/api.md)). Only Home Assistant calls it, never the browser. A page opened over https cannot call a plain http address, and the key must not reach the browser. The rules:
@@ -97,7 +107,7 @@ A display can have the address (and optionally a key) of a Mirror Kiosk app's co
 Uploads go to Home Assistant's own `/api/file_upload` first (any logged-in user can reach it; 100 MB limit), then an administrator's `glass_panes/media/add` moves the file into `config/glass_panes/media/` and records it. Files are never served as plain static files. `GET /api/glass_panes/media/<id>` needs a login or a signed link (`authSig`). The link is made with Home Assistant's `async_sign_path` for its read-only content user, is valid for 7 days, and is regenerated each time the list is read. `GET /api/glass_panes/media` lists them with those links. A widget uses a file with `options.media: "<id>"` (image and video widgets).
 
 ## The player
-`/glass_panes/player/index.html?display=<id>` follows a display: it looks the display up, uses its select entity, its timezone and its current pane, and switches panes live when the select changes. A pane saved from the builder is loaded from the API before the shipped file. See `docs/player.md` for every address option.
+`/glass_panes/player/index.html?display=<id>` follows a display: it looks the display up, uses its select entity, its timezone and its current pane, and switches panes live when the select changes. A pane saved from the builder is loaded from the API before the shipped file. The select's `pane_revision` attribute (a 12-character fingerprint of the pane on screen and its bindings) changes when that pane or its bindings are saved; the player and the mirror app's native renderer load the pane again when it does, without a switch. See `docs/player.md` for every address option.
 
 ## After an update
 - **Player files** (`player/`) are served straight from disk. A HACS update is enough; then refresh the page (Ctrl+F5 if it looks old).

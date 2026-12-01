@@ -1,0 +1,6 @@
+#!/bin/sh
+# The Glass Panes kiosk's own command, installed as /usr/local/bin/glass-panes. Runs the agent's command line as the kiosk's user with
+# the version that is in use, for example:   sudo glass-panes set presence_webhook <id>
+# (then `sudo systemctl restart gp-agent`). Without arguments it shows the help.
+[ $# -gt 0 ] || set -- --help
+exec sudo -u glasspanes env PYTHONPATH=/var/lib/glass-panes/app/current/agent python3 -m gpagent "$@"

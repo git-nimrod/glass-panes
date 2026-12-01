@@ -98,6 +98,8 @@ export class MockClient {
   _state(id) {
     if (id in this.over) return { entity_id: id, state: this.over[id], attributes: {}, last_changed: new Date().toISOString() };
     const domain = slugDomain(id), name = String(id).split('.')[1] || '', now = Date.now(), iso = (t) => new Date(t).toISOString();
+    // a made-up home for the live radar map (Kansas City, the middle of the US radar network)
+    if (domain === 'zone') return { entity_id: id, state: '0', attributes: { latitude: 39.1, longitude: -94.6, friendly_name: 'Home' }, last_changed: iso(now) };
     const make = (state, attributes = {}) => ({ entity_id: id, state, attributes, last_changed: iso(now - 3600000), last_updated: iso(now) });
     switch (domain) {
       case 'weather': return make('partlycloudy', { temperature: 61, friendly_name: 'Weather' });
@@ -153,8 +155,38 @@ export class MockClient {
     return { entity_id: id, state, attributes: { ...base, ...extra, date: new Date(t).toISOString() }, last_changed: new Date(now).toISOString() };
   }
 
-  async calendar(id, start) {
-    const t = this.time, h = 3600000, p = t.parts(new Date(start.getTime() + 6 * h)), pad = (v) => String(v).padStart(2, '0');
+  // Hard cases for the calendar grids (a widget whose id has "stress" in it): very long names, one long unbroken word, busy days,
+  // events with no name (private events), all-day events running over a week and over the month's end, a party that crosses midnight.
+  _calendarStress(id, start, end) {
+    const h = 3600000, out = [], pad = (v) => String(v).padStart(2, '0'), seed = hash(String(id)) % 5;
+    const date = (ms) => { const p = this.time.parts(new Date(ms + 6 * h)); return p.y + '-' + pad(p.mo) + '-' + pad(p.d); };
+    const long = ['Parent-teacher conference with Ms. Abernathy-Kowalczyk', 'Supercalifragilisticexpialidocious', 'Pick up dry cleaning and groceries on the way home', 'Q4 planning offsite (bring laptop)'];
+    for (let d = 0, m = start.getTime(); m < end.getTime(); d++, m += 24 * h) {
+      const busy = (d + seed) % 6 === 0 ? 9 : (d + seed) % 3;            // some days hold nine events
+      for (let k = 0; k < busy; k++) out.push({ summary: k % 4 === 3 ? '' : long[(d + k + seed) % long.length], start: { dateTime: new Date(m + (7 + k) * h + 15 * 60000).toISOString() }, end: { dateTime: new Date(m + (8 + k) * h).toISOString() } });
+      if ((d + seed) % 9 === 4) out.push({ summary: 'Late party', start: { dateTime: new Date(m + 22 * h).toISOString() }, end: { dateTime: new Date(m + 26 * h).toISOString() } });
+    }
+    const s = start.getTime(), e = end.getTime();
+    out.push({ summary: 'Family vacation to the lake house', start: { date: date(s + (5 + seed) * 24 * h) }, end: { date: date(s + (12 + seed) * 24 * h) } });
+    out.push({ summary: 'Conference', start: { date: date(e - 3 * 24 * h) }, end: { date: date(e + 4 * 24 * h) } });
+    return out;
+  }
+
+  async calendar(id, start, end) {
+    const h = 3600000;
+    // a grid asks for weeks at once: spread a few made-up events over those days (a one-day ask gets the usual four)
+    if (end && end.getTime() - start.getTime() > 36 * h && /stress/.test(String(id))) return this._calendarStress(id, start, end);
+    if (end && end.getTime() - start.getTime() > 36 * h) {
+      const out = [], names = ['Gym', 'Dentist', 'Book club', 'Soccer practice', 'Dinner with friends', 'Team standup', 'Piano lesson', 'Date night'];
+      const pad = (v) => String(v).padStart(2, '0'), seed = hash(String(id));
+      for (let d = 0, m = start.getTime(); m < end.getTime(); d++, m += 24 * h) {
+        const n = (seed + d * 7) % 5 === 0 ? 0 : (seed + d * 3) % 4;     // 0-3 events, some days empty
+        for (let k = 0; k < n; k++) out.push({ summary: names[(seed + d + k * 3) % names.length], start: { dateTime: new Date(m + (8 + k * 4 + (seed % 3)) * h).toISOString() } });
+        if ((seed + d) % 11 === 0) { const p = this.time.parts(new Date(m + 6 * h)); out.push({ summary: 'Sam’s birthday', start: { date: p.y + '-' + pad(p.mo) + '-' + pad(p.d) } }); }
+      }
+      return out;
+    }
+    const t = this.time, p = t.parts(new Date(start.getTime() + 6 * h)), pad = (v) => String(v).padStart(2, '0');
     const date = p.y + '-' + pad(p.mo) + '-' + pad(p.d);
     const all = [
       { summary: 'Team standup', start: { dateTime: new Date(start.getTime() + 9 * h).toISOString() } },
@@ -181,7 +213,10 @@ export class MockClient {
       return { service_response: { [ent]: { forecast: out } } };
     }
     if (domain === 'todo') {
-      return { service_response: { [ent]: { items: ['Take out the recycling', 'Call the plumber', 'Buy milk', 'Water the plants'].map((s) => ({ summary: s })) } } };
+      // made-up items; due dates near today (in the display's zone) so sticky notes show their Late / Today / weekday chips
+      const day = (n) => { const p = t.parts(new Date(t.dayStart(0).getTime() + (n * 24 + 12) * 3600000)); return p.y + '-' + String(p.mo).padStart(2, '0') + '-' + String(p.d).padStart(2, '0'); };
+      return { service_response: { [ent]: { items: [{ summary: 'Take out the recycling', due: day(0) }, { summary: 'Call the plumber', description: 'about the kitchen tap' },
+        { summary: 'Buy milk' }, { summary: 'Water the plants', due: day(-1) }, { summary: 'Book the train', due: day(3) }, { summary: 'Dentist 2:30', description: 'bring the card', due: day(1) }] } } };
     }
     return null;
   }
@@ -198,7 +233,9 @@ export function mockBindings(registry, pane) {
     for (const [name, spec] of Object.entries(slots)) {
       // an image shows its uploaded picture; it only shows an entity's picture when someone bound one, so demo data invents none
       if (w.type === 'image' && spec.required === false) continue;
-      if (w.type === 'radar' && w.options && (w.options.url || w.options.source === 'us_composite')) continue;   // a radar from the web needs no made-up entity
+      // a countdown counts to its own date unless someone bound a calendar; demo data must not invent one (the preview would lie)
+      if (w.type === 'countdown' && spec.required === false && !(w.options && w.options.match)) continue;
+      if (w.type === 'radar' && w.options && (w.options.url || w.options.source === 'live_map')) continue;   // a radar from the web needs no made-up entity
       const dom = (spec.domains && spec.domains[0]) || 'sensor';
       if (spec.kind === 'entity') out[name] = dom + '.demo_' + w.id;
       else if (spec.kind === 'entities') {

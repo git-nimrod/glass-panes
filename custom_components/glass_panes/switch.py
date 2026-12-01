@@ -37,6 +37,10 @@ from .mirror_entities import MirrorControl, async_setup_controls
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     await async_setup_controls(hass, entry, async_add_entities, "switch", DisplayPresence.suffix, DisplayPresence)
     await async_setup_controls(hass, entry, async_add_entities, "switch", DisplayScreen.suffix, DisplayScreen)
+    await async_setup_controls(hass, entry, async_add_entities, "switch", ScreenFollowsPresence.suffix, ScreenFollowsPresence)
+    await async_setup_controls(hass, entry, async_add_entities, "switch", SwipeBetweenPanes.suffix, SwipeBetweenPanes)
+    # "Casting from phones" (CastingFromPhones, below) is held back from 1.0 (owner, Nov 30, 2026): only Android and desktop apps
+    # speak FCast, no iPhone app does. It is on the roadmap; the mirror's receiver stays in the app, off, until then.
     for cls in (DisplayBluetoothProxy, DisplayVoice, DisplayWakeWord):
         await async_setup_controls(hass, entry, async_add_entities, "switch", cls.suffix, cls)
 
@@ -106,6 +110,98 @@ class DisplayScreen(MirrorControl, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._switch(False)
+
+
+class ScreenFollowsPresence(MirrorControl, SwitchEntity):
+    """The mirror lights its own screen the moment its camera sees someone and dims it to Away brightness after "Presence stays on
+    for", with no trip through Home Assistant (so no polling delay). Only a kiosk with the presence_screen capability (app 1.0.0
+    and the Linux kiosk); the Brightness number stays the level asked for, and the Brightness now sensor shows what the screen really shows."""
+
+    suffix = "screen_follows_presence"
+    _attr_name = "Screen follows presence"
+    _attr_icon = "mdi:account-eye"
+
+    def _settings(self) -> dict[str, Any]:
+        return ((self._status or {}).get("presence") or {}).get("settings") or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or (mirror_lib.can(self._status, "presence_screen")
+                                                               and isinstance(self._settings().get("screen_follows"), bool)))
+
+    @property
+    def is_on(self) -> bool | None:
+        on = self._settings().get("screen_follows")
+        return on if isinstance(on, bool) else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_tune(self._display_id, {"screen": 1}))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_tune(self._display_id, {"screen": 0}))
+
+
+class SwipeBetweenPanes(MirrorControl, SwitchEntity):
+    """A quick sideways sweep of a hand in front of the mirror shows the next pane (towards the person's left) or the one before,
+    stepping through the panes chosen on the mirror's Settings page (all of them when none are chosen). The mirror sees it as
+    motion only and changes its own pane selector. Only a kiosk with the swipes capability."""
+
+    suffix = "swipe_between_panes"
+    _attr_name = "Swipe between panes"
+    _attr_icon = "mdi:gesture-swipe-horizontal"
+
+    def _settings(self) -> dict[str, Any]:
+        return ((self._status or {}).get("presence") or {}).get("settings") or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or (mirror_lib.can(self._status, "swipes")
+                                                               and isinstance(self._settings().get("swipes"), bool)))
+
+    @property
+    def is_on(self) -> bool | None:
+        on = self._settings().get("swipes")
+        return on if isinstance(on, bool) else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        panes = self._settings().get("swipe_panes")
+        return {"panes": panes} if isinstance(panes, list) else {}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_tune(self._display_id, {"swipes": 1}))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_tune(self._display_id, {"swipes": 0}))
+
+
+class CastingFromPhones(MirrorControl, SwitchEntity):
+    """Phone apps that speak FCast (Grayjay, FUTO's FCast sender) can find the mirror on the home network and send it a video, song or
+    picture to show full screen. Off by default: while it is on, anyone on the Wi-Fi can put something on the mirror. Only a kiosk
+    with the cast capability (Mirror app 1.0.0, the Linux kiosk)."""
+
+    suffix = "casting_from_phones"
+    _attr_name = "Casting from phones"
+    _attr_icon = "mdi:cast"
+
+    def _cast(self) -> dict[str, Any]:
+        return (self._status or {}).get("cast") or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or (mirror_lib.can(self._status, "cast")
+                                                               and isinstance(self._cast().get("fcast"), bool)))
+
+    @property
+    def is_on(self) -> bool | None:
+        on = self._cast().get("fcast")
+        return on if isinstance(on, bool) else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_cast(self._display_id, "fcast", {"on": 1}))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_cast(self._display_id, "fcast", {"on": 0}))
 
 
 class EsphomeFeature(MirrorControl, SwitchEntity):

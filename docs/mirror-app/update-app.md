@@ -1,16 +1,16 @@
 # Update the Mirror Kiosk app
 
-## From Home Assistant (mirror-android-3 and later)
+## From Home Assistant (lemon glass panes 2AO and mirror-android-3)
 
-On a mirror running mirror-android-3 or later, the app is built into Android and installs its own updates. Nothing to do on a computer:
+On a mirror running the lemon glass panes 2AO image (or mirror-android-3), the app is built into Android and installs its own updates. You do not need a computer:
 
 1. In Home Assistant, open **Settings > Updates** (or your mirror's device page under **Settings > Devices & services > Glass Panes**).
 2. A new app release shows up as **Mirror app** on the mirror's device. Press **Install**.
-3. Home Assistant downloads the app from the project's GitHub release, checks its SHA-256 and that it is signed with the project's release key, and sends it to the mirror over your home network. The mirror checks it again, installs it, and comes back on its own after about a minute.
+3. Home Assistant downloads the app from the project's GitHub release, checks its SHA-256 and that it is signed with the project's release key, and sends it to the mirror over your home network. The mirror checks it again, installs it, and restarts the app after about a minute.
 
-Nothing installs by itself: an update waits until you press **Install** (or run the `update.install` action). The mirror never reaches out to the internet for this; Home Assistant does the download.
+Updates do not install automatically: an update waits until you press **Install** (or run the `update.install` action). The mirror never reaches out to the internet for this; Home Assistant does the download.
 
-If **Mirror app** says the mirror cannot install updates by itself, it runs an older image (mirror-android-1 or 2). Use the steps below, or move to mirror-android-3.
+If **Mirror app** says the mirror cannot install updates by itself, it runs an older image (mirror-android-1 or 2). Use the steps below, or move to the lemon glass panes 2AO image.
 
 ## With a computer (mirror-android-1 and 2)
 
@@ -28,9 +28,9 @@ This page covers the app on the mirror. The Home Assistant side is updated separ
 
 Open the project's [Releases page](https://github.com/git-nimrod/glass-panes/releases) and look for the newest release whose tag starts with `app-v`. Download `mirror-kiosk-v<version>.apk` from it.
 
-App releases are marked as pre-releases on purpose. HACS would otherwise offer them as integration updates.
+App releases are marked as pre-releases so that HACS does not offer them as integration updates.
 
-To check the file is genuine, follow [step 3 of the install guide](install-app-lululemon-studio.md#3-check-the-app-file-is-genuine). It takes one command.
+To check the file is genuine, follow [step 3 of the install guide](install-app-lululemon-studio.md#3-check-the-app-file-is-genuine). 
 
 ## 2. Install it over the old one
 
@@ -40,7 +40,7 @@ Put the `.apk` in the same folder as `adb`, open a terminal there, and check the
 adb devices
 ```
 
-You should see one device listed as `device`. If it says `unauthorized`, accept **Allow USB debugging?** on the mirror's screen. If nothing is listed, try another cable or USB port.
+You should see one device listed as `device`. If it says `unauthorized`, accept **Allow USB debugging?** on the mirror's screen. With no touch screen, answer it from your keyboard with `scrcpy --otg` ([how](adb-commands.md#approving-allow-usb-debugging-with-no-touch-screen)). If nothing is listed, try another cable or USB port.
 
 Then install:
 
@@ -68,7 +68,7 @@ The Bluetooth test needs the location permission because Android 6 requires it f
 
 ## 4. Check that it worked
 
-Give the app a minute to come back after the install, then open `http://<mirror address>:8099/status` and check three things:
+Wait a minute after the install, then open `http://<mirror address>:8099/status` and check three things:
 
 - `"version"` shows the new number.
 - `"page_ok"` is `true`.

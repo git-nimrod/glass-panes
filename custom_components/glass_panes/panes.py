@@ -8,6 +8,7 @@ widgets must stay on the canvas, and flow references must point at real widgets 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,42 @@ from .schema_check import SchemaChecker
 CANVAS_WIDTH = 1080
 CANVAS_HEIGHT = 1920
 MAX_USER_PANES = 100
+
+
+# The sports widget's old "bug" layout and its bug_* options were taken out in 1.0.0. A pane or group saved with them would fail the
+# schema and be set aside, so it is read back as the plain score rows instead.
+REMOVED_SPORTS_OPTIONS = ("bug", "bug_by_league", "bug_marks", "bug_mark", "bug_mark_style", "bug_logos", "bug_tv", "bug_dress",
+                          "bug_height", "bug_gap")
+
+
+def upgrade_widgets(widgets: Any) -> bool:
+    """Bring widgets saved by an older version up to this one, in place. True when something changed."""
+    changed = False
+    for w in widgets if isinstance(widgets, list) else ():
+        if isinstance(w, dict) and w.get("type") == "radar" and isinstance(w.get("options"), dict):
+            o = w["options"]
+            if o.get("source") == "us_composite":           # the Iowa State composite was taken out in 1.0: the live map (NOAA) replaces it
+                o["source"] = "live_map"
+                changed = True
+            for key in ("region", "layers"):
+                changed = o.pop(key, None) is not None or changed
+            continue
+        if not isinstance(w, dict) or w.get("type") != "sports" or not isinstance(w.get("options"), dict):
+            continue
+        o = w["options"]
+        if o.get("layout") == "bug":
+            o["layout"] = "rows"
+            changed = True
+        for key in REMOVED_SPORTS_OPTIONS:
+            if key in o:
+                del o[key]
+                changed = True
+    return changed
+
+
+def upgrade_pane(pane: Any) -> bool:
+    """upgrade_widgets for a whole pane (anything that is not a pane is left for the check to refuse)."""
+    return upgrade_widgets(pane.get("widgets")) if isinstance(pane, dict) else False
 
 
 def load_json(path: Path) -> Any:
@@ -81,6 +118,7 @@ _CONDITION_FIELDS = {
     "entity": {"kind", "slot", "test", "value"},
     "time": {"kind", "from", "to"},
     "days": {"kind", "days"},
+    "presence": {"kind", "test"},
 }
 
 
@@ -191,6 +229,9 @@ class PaneChecker:
         self._schema = SchemaChecker(pane_schema)
 
     def check(self, pane: Any) -> list[str]:
+        # every way in (save, create, drafts, groups, agents, an old builder tab) passes here, so a pane still using the removed
+        # sports options is brought up to date in place first (upgrade_pane) instead of refused
+        upgrade_pane(pane)
         errors = self._schema.check(pane)
         if not errors:
             errors = semantic_errors(pane)
@@ -230,3 +271,28 @@ def summarize(pane: dict[str, Any], source: str, customized: bool) -> dict[str, 
         "customized": customized,
         "widgets": len(pane.get("widgets", [])),
     }
+
+
+# A dashboard address as the dashboard widget takes it (opt_ha_dashboard.path): lovelace/0, ang-day/today, dashboard-mirror.
+DASHBOARD_PATH = re.compile(r"^[a-z0-9][a-z0-9_-]*(/[A-Za-z0-9_-]+)?$")
+DASHBOARD_LOOK = {"hide_header", "transparent", "dark", "zoom", "fit"}
+
+
+def dashboard_pane(path: Any, options: Any = None) -> tuple[list[str], dict[str, Any] | None]:
+    """A new pane showing a Home Assistant dashboard view: one dashboard widget filling the whole canvas (New pane, From a dashboard).
+    The pane's schema check runs on it afterwards like any other, so the look options are checked there too."""
+    clean = path.strip().strip("/") if isinstance(path, str) else None
+    if not clean or not DASHBOARD_PATH.match(clean):
+        return ["dashboard must be a dashboard address like lovelace/0 or ang-day/today"], None
+    if options is not None and not isinstance(options, dict):
+        return ["dashboard_options must be an object"], None
+    extra = sorted(set(options or {}) - DASHBOARD_LOOK)
+    if extra:
+        return [f"dashboard_options: unknown setting '{extra[0]}'"], None
+    # fit: the biggest size (up to 2x) at which the whole view fits the tall 1080 x 1920 pane, cards laid out again for that size and
+    # drawn sharp, so a dashboard made for a desktop or a phone fills the mirror in big readable cards and nothing is cut off
+    look = {"hide_header": True, "transparent": True, "dark": True, "fit": True, **(options or {})}
+    widget = {"id": "dashboard", "type": "ha_dashboard", "x": 0, "y": 0, "w": CANVAS_WIDTH, "h": CANVAS_HEIGHT,
+              "options": {"path": clean, **look}}
+    return [], {"schema_version": 1, "id": "", "name": "", "canvas": {"width": CANVAS_WIDTH, "height": CANVAS_HEIGHT},
+                "background": "#000000", "widgets": [widget]}

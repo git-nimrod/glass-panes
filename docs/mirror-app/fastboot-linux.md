@@ -4,7 +4,7 @@
 
 The flashing commands are the same as on Windows. Only the setup around them differs.
 
-> **Honest status:** the project's tested flash was done from Windows. These Linux steps use the same fastboot commands and standard Ubuntu tools, but have not yet been run end to end on a mirror by the project. If you do it, please [tell us how it went](https://github.com/git-nimrod/glass-panes/issues/new/choose).
+> **Status:** the project's tested flash was done from Windows. These Linux steps use the same fastboot commands and standard Ubuntu tools, but the project has not run them end to end on a mirror. If you do, [report how it went](https://github.com/git-nimrod/glass-panes/issues/new/choose).
 
 > **Check your board first.** Everything in [part 1, step 0](install-android-lululemon-studio.md#step-0-make-sure-your-mirror-has-the-right-board) still applies, and so does the warning: flashing **permanently erases the lululemon software**.
 
@@ -16,7 +16,7 @@ The flashing commands are the same as on Windows. Only the setup around them dif
 | Ubuntu | The **Ubuntu Desktop** download from [ubuntu.com/download/desktop](https://ubuntu.com/download/desktop) (an `.iso` file) |
 | A way to write it | Ubuntu's own guide: [Create a bootable USB stick on Windows](https://ubuntu.com/tutorials/create-a-usb-stick-on-windows) (it uses Rufus) |
 | A data micro-USB cable | Many cables only charge. This is the most common reason nothing shows up |
-| The images | `system.img`, `userdata.sparse` and `SHA256SUMS` from the [`mirror-android-3` release](https://github.com/git-nimrod/glass-panes/releases/tag/mirror-android-3) |
+| The images | `system.img`, `userdata.sparse` and `SHA256SUMS` from the [lemon glass panes 2AO release](https://github.com/git-nimrod/glass-panes/releases/tag/lemonglass-panes-2ao-v1.0.1226) |
 | The project ADB key | `adbkey` and `adbkey.pub` from [`mirror-app/android/project-key/`](../../mirror-app/android/project-key/) |
 
 ## 1. Start Ubuntu from the USB stick
@@ -42,7 +42,7 @@ sudo apt install -y adb fastboot scrcpy
 
 ## 3. Download and check the images
 
-Download the three files from the [`mirror-android-3` release](https://github.com/git-nimrod/glass-panes/releases/tag/mirror-android-3) with the web browser (they land in `Downloads`). Then:
+Download the three files from the [lemon glass panes 2AO release](https://github.com/git-nimrod/glass-panes/releases/tag/lemonglass-panes-2ao-v1.0.1226) with the web browser (they land in `Downloads`). Then:
 
 ```bash
 cd ~/Downloads
@@ -111,7 +111,7 @@ About 3 to 5 minutes after the reboot:
 adb devices -l
 ```
 
-**Expected:** the mirror listed as `device`. `unauthorized` means adb is not using the project key: repeat the lines above. Then join Wi-Fi and pair the mirror exactly as in [Install by hand](install-android-lululemon-studio.md#install-by-hand), steps 4 and 5. With `mirror-android-3` the app is built in and the picture is already upright, so there's nothing to click through.
+**Expected:** the mirror listed as `device`. `unauthorized` means adb is not using the project key: repeat the lines above. Then join Wi-Fi and pair the mirror exactly as in [Install by hand](install-android-lululemon-studio.md#install-by-hand), steps 4 and 5. With the lemon glass panes 2AO image (and `mirror-android-3`) the app is built in and the picture is already upright, so there's nothing to click through.
 
 ## If something goes wrong
 

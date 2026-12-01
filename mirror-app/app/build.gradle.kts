@@ -4,8 +4,19 @@ plugins {
 }
 
 android {
+    // Vitro, the Glassworks project's native Lovelace renderer, compiled as part of this app from its own folder
+    // (../vitro: MPL-2.0 and MIT files with their notices, see ../vitro/README.md). Off unless switched on.
+    sourceSets["main"].java.srcDir("../vitro/src/main/java")
+    sourceSets["main"].res.srcDir("../vitro/src/main/res")
+    sourceSets["main"].assets.srcDir("../vitro/src/main/assets")
+    sourceSets["main"].resources.srcDir("../vitro/src/main/resources")   // Vitro's locale strings, theme variables and island scripts
+
     namespace = "com.nimrod.mirrorkiosk"
     compileSdk = 35
+
+    buildFeatures {
+        buildConfig = true          // BuildConfig.VERSION_CODE: the version of the code actually running (AppUpdate)
+    }
 
     defaultConfig {
         applicationId = "com.nimrod.mirrorkiosk"
@@ -13,8 +24,12 @@ android {
         targetSdk = 23       // keeps old-Android behavior: permissions granted at install, plain HTTP allowed
         // The app's version is its OWN, separate from the Home Assistant integration's (see CONTRIBUTING.md). Raise it only when the
         // app's code changes. versionCode must ALWAYS go up (Android refuses to install a lower one over a higher one).
-        versionCode = 1301
-        versionName = "0.13.1"
+        // From 0.13.8 on: versionCode = major x 1000000 + minor x 10000 + patch x 100 + test build (0.13.8 = 130800, test build
+        // 0.13.8.1 = 130801, 1.0.0 = 1000000, 1.0.1 = 1000100). Test builds carry a fourth number; a release has three (its tag
+        // app-vX.Y.Z must equal versionName). Nov 24-27, 2026 the test builds were all named 0.13.8.12 (versionCode 130812-130834);
+        // they were going to be 0.14.0 (140000), and became release 1.0.0 instead (owner, Nov 28).
+        versionCode = 1000000
+        versionName = "1.0.0"
         ndk { abiFilters += listOf("arm64-v8a") }   // the mirror's CPU; we only ship the 64-bit engine
     }
 
@@ -69,6 +84,13 @@ kotlin {
 dependencies {
     // Firefox 143's engine, 64-bit ARM only (same engine as the Firefox 143 that already runs on the mirror)
     implementation("org.mozilla.geckoview:geckoview-arm64-v8a:143.0.20251003115653")
+    // live cameras (camera/): Android's ExoPlayer (Media3, Apache 2.0) plays Home Assistant's HLS camera streams. Not a WebRTC library:
+    // GeckoView already carries Google's org.webrtc classes, and a second copy cannot be packed into the same app.
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    // casting (CastPlayer): DASH (.mpd, what Grayjay sends for most YouTube videos) and RTSP (most local cameras' own stream)
+    implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-rtsp:1.4.1")
     // Noise encryption for the ESPHome-style server (EspNoise.kt): Curve25519, ChaCha20-Poly1305. Signal's MIT build, pure Java.
     implementation("org.signal.forks:noise-java:0.1.1")
     // Runs the bundled wake-word models (WakeWord.kt). Apache-2.0; adds about 3.4 MB for the mirror's 64-bit CPU.

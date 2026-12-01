@@ -1,27 +1,27 @@
 # Contributing
 
-Thanks for helping out. Glass Panes is a public beta for the **Lululemon Studio mirror**, and the best help right now is real-world reports.
+Glass Panes is built for the **Lululemon Studio mirror**. Reports from real mirrors are the most useful contribution.
 
-## The most useful things you can do
+## Reports
 
-- **Report your mirror.** Use the **Report your mirror** form on [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose) to tell us your board revision, your stock software version and how far you got. It builds the list in [Which mirrors work](../docs/compatibility.md#which-mirrors-work).
-- **Report bugs and ideas** with the bug and feature forms. They ask for the version numbers we need.
-- **Try the agent tools** ([Agents and automations](../docs/agents.md)) and tell us what a good agent could do better.
+- **Report your mirror.** Use the **Report your mirror** form on [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose) with your board revision, your stock software version and how far you got. It builds the list in [Which mirrors work](../docs/compatibility.md#which-mirrors-work).
+- **Report bugs and ideas** with the bug and feature forms. They ask for the version numbers.
+- **Try the agent tools** ([Agents and automations](../docs/agents.md)) and report what an agent could not do.
 
 ## Ground rules
 
 - **Never paste secrets** into an issue or a pull request: no access tokens, webhook addresses, passwords, mirror serial numbers or Wi-Fi details. Blur entity names you'd rather not share.
 - **No personal data in changes.** No IP addresses, entity ids from a real house, names or photos. Shipped panes carry no entity ids.
-- **Code an agent can call never handles a token.** The builder's "Set up login" button is the only place a token is made.
+- **Code an agent can call never handles a token.** Pairing and the builder's **Set up a sign-in link…** button are the only places a token is made.
 - **Check Home Assistant's own source before relying on an API**, and say so in your change if you're unsure.
 
 ## Pull requests
 
-Small, focused pull requests are welcome. Please open an issue first for anything bigger, so we can agree on the approach. Maintainers run the full automated test suite before every release (see [How Glass Panes is tested](../docs/testing.md)), and may ask for changes based on it.
+Small, focused pull requests are welcome. Open an issue first for anything bigger, so the approach can be agreed. Maintainers run the full automated test suite before every release (see [How Glass Panes is tested](../docs/testing.md)), and may ask for changes based on it.
 
 ## Versions
 
-The Home Assistant integration (`0.10.x`) and the Android mirror app have separate version numbers, because the app changes rarely. [`docs/compatibility.md`](../docs/compatibility.md) says which app version each feature needs.
+The Home Assistant integration, the Android mirror app and the Linux kiosk have separate version numbers, because the apps change less often. [`docs/compatibility.md`](../docs/compatibility.md) says which app version each feature needs.
 
 ## Where things are
 
@@ -31,4 +31,5 @@ The Home Assistant integration (`0.10.x`) and the Android mirror app have separa
 | `custom_components/glass_panes/panel/` | The sidebar builder |
 | `custom_components/glass_panes/player/` | The page that draws a pane on a display |
 | `mirror-app/` | The Android kiosk app for the mirror |
+| `mirror-linux/` | The Linux kiosk for the Mirror 1.1 |
 | `docs/` | Documentation |

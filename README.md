@@ -5,176 +5,197 @@
 # Glass Panes
 
 [![CI](https://github.com/git-nimrod/glass-panes/actions/workflows/ci.yml/badge.svg)](https://github.com/git-nimrod/glass-panes/actions/workflows/ci.yml)
-![Status: public beta](https://img.shields.io/badge/status-public%20beta-6bc370)
-![Version](https://img.shields.io/badge/version-0.13.x-a3df90)
+![Version](https://img.shields.io/badge/version-1.0.0-a3df90)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/ueUDvpYGU)
 
-Design screens for your **Lululemon Studio smart mirror** inside Home Assistant, then switch between them with your own automations. Each screen is a **pane**.
-
-> **Public beta (v0.13.x).** It works and it runs daily on a real mirror, but there are rough edges. If you hit one, please tell us on [Discord](https://discord.gg/ueUDvpYGU) or GitHub (see [Beta testing](#beta-testing)).
-
-> **What's next:** more custom widgets, a shared inventory of widgets people make, and support for the newer (VPY / NXP) mirror. See the [roadmap](docs/roadmap.md).
-
-> **Built for the Lululemon Studio mirror.** It was developed on one unit (board `MIR63A0-00-P1`, revision RevP21), and other owners have since reported RevP18, RevP19, RevP20 and RevP21 units working. The list is in [Which mirrors work](docs/compatibility.md#which-mirrors-work).
->
-> **Check before you buy or flash:** the sticker near the power input has an FCC ID. `2AOSD-RLSYM1R0` is the board these images are made for. `VPYLBEE5HY1MW` is a newer, NXP-based board that these images **don't** support yet; there's a community Linux port for it ([lemonademirror](https://github.com/ikiiftekhar2/lemonademirror)), and we're looking for volunteers to try a kiosk browser on top of it. See [Which board do I have?](docs/mirror-app/hardware.md#which-board-do-i-have), and please [tell us how yours goes](https://github.com/git-nimrod/glass-panes/issues/new/choose).
+Glass Panes is a Home Assistant integration for taking over a Lululemon Studio mirror and turning it into something you actually want on your wall. I wanted the mirror to be fun, not just smart, so you design every screen yourself. Each screen is a **pane**, you build it in a drag-and-drop builder right in the Home Assistant sidebar, and your automations decide which pane the mirror shows and when.
 
 <p align="center">
-  <img src="docs/images/builder-edit.png" alt="The Glass Panes builder in edit mode: a portrait canvas full of widgets (clocks, a radar map, the moon, tiles, rings, a scorebug) with the moon selected and its five looks on the right" width="900">
+  <img src="docs/images/builder-cover.png" alt="The Glass Panes builder: the pane list on the left and a quiet garden pane in the middle, with the time in words, the date, the weather, a quote, the moon and Monet's water lilies along the bottom" width="900">
 </p>
 
-<sub>The builder, editing a pane on a real Home Assistant.</sub>
+<sub>The builder, showing a pane.</sub>
+
+## What you need
+
+Glass Panes runs in Home Assistant, and each mirror gets an image with the Glass Panes software already on it. There are two mirror boards out there, and they take different paths, so check yours first:
+
+| You have | FCC ID (sticker near the power input) | What you install |
+|---|---|---|
+| Home Assistant | Not needed | The Glass Panes integration from HACS: the builder and your panes. Install it first. ([`custom_components/glass_panes/`](custom_components/glass_panes)) |
+| Lululemon Studio mirror, board `MIR63A0-00-P1` (2AO) | `2AOSD-RLSYM1R0` | The lemon glass panes 2AO image: Android with the Glass Panes mirror app built in ([`mirror-app/`](mirror-app)). Tested on RevP21, and people have reported RevP18, RevP19 and RevP20 working too. |
+| Mirror 1.1, NXP board (VPY) | `VPYLBEE5HY1MW` | The lemon glass VPY image: the community's [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror) Linux with the Glass Panes kiosk built in ([`mirror-linux/`](mirror-linux)). See [Installing Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). |
+
+Right now the Android image (lemon glass panes 2AO) doesn't work on the `VPYLBEE5HY1MW` mirror. That's being looked into, and the goal is to have an Android image for it in the future. Before you buy or flash a mirror, check its FCC ID with [Which board do I have?](docs/mirror-app/hardware.md#which-board-do-i-have). Everything people have reported so far is in [Which mirrors work](docs/compatibility.md#which-mirrors-work).
+
+Any web browser can show a pane too, so you can play with the builder before you touch a mirror.
+
+## Install the integration (HACS)
+
+1. In HACS, open the three-dot menu (top right) and choose **Custom repositories**.
+2. Paste `https://github.com/git-nimrod/glass-panes`, set the type to **Integration**, and click **Add**.
+3. Find **Glass Panes** in HACS, click **Download**, then restart Home Assistant.
+4. Go to **Settings > Devices & services > Add integration**, search for "Glass Panes", and click **Submit**.
+5. Open **Glass Panes** in the sidebar. Only administrators see it.
+
+If you'd rather install by hand, copy `custom_components/glass_panes/` into your `config/custom_components/` folder, restart Home Assistant, and do step 4.
+
+## Set up a mirror
+
+1. Install the mirror software:
+   - Lululemon Studio mirror (2AO): follow [part 1 of the mirror guide](docs/mirror-app/install-android-lululemon-studio.md). The installer flashes the **lemon glass panes 2AO** image, which already has the mirror app on it. (Earlier versions of this image were called `mirror-android-1` to `mirror-android-3`.)
+   - Mirror 1.1 (VPY): follow [Installing Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). Its flasher writes the **lemon glass VPY** image, which already has the Glass Panes kiosk on it. If your mirror already runs LemonadeMirror, one command over SSH adds Glass Panes instead.
+
+   When it's done, the mirror shows a six-digit code and its address.
+2. In Home Assistant, open **Glass Panes > Mirrors > Add mirror**. Type the code and the address, give it a name (like "Hall mirror"), and press **Add and pair**. Home Assistant makes the mirror's login and sends it over, so you never copy a token around.
+3. Pick a pane for the mirror in the builder, or set the mirror's `select` entity from an automation.
+
+To use a browser as a display, add a display and open the sign-in link under **No code on the mirror?** The builder only shows that link once.
+
+Each mirror signs in as its own read-only Home Assistant user, and that login only works from your home network. It can read what your panes show, but it can't control anything in the house. The one thing it's allowed to change is which pane its own mirror shows, so that swiping works. A login made before 1.0 is a normal user until you press **Replace** or pair again, and **Revoke** on the mirror's card deletes the login.
+
+The full walkthrough is in [Getting started](docs/getting-started.md).
+
+## What the integration does
+
+**Builder and panes**
+- A drag-and-drop builder on a 1080 x 1920 portrait canvas: pick entities, place and resize widgets on a 40 px grid, line them up, undo, and save.
+- Named looks for each widget, 6 colour themes (one made for two-way mirror glass) and 57 fonts under open licences. You can edit text right on the canvas.
+- Pictures and looping videos uploaded from your computer or phone, and photo slideshows from a Home Assistant media folder.
+- Home Assistant dashboard views and live cameras inside a pane.
+- Rules that change a widget's colour, size or icon when a value goes above, below or between numbers.
+- Rules that show or hide a widget, so a warning only shows while a door is open, or you get a different layout at night.
+- Saved widget groups you can drop into any pane.
+- Pane export to a file. The file only has the layout, never your entities or uploads.
+- Heads-ups while you build: the builder tells you when a pane has a lot of moving parts that might lag on the mirror, and when a dashboard is too tall for its box.
+
+**Home Assistant entities and services**
+- One `select` entity per display, plus one button per pane, so your automations decide what each screen shows.
+- For each mirror: a **Brightness** number, a **Presence detection** switch, a **Screen** switch with quiet hours (the panel goes fully dark), a **Someone there** sensor, and blueprints that brighten the screen when someone walks up or follow a light sensor.
+- A **Mirror app** update entity. On the lemon glass panes 2AO image (and `mirror-android-3`) it installs new app versions with no cable, and a Mirror 1.1 updates its kiosk the same way.
+- Services for AI agents and automations. An agent connected through Home Assistant's MCP Server can build a pane in a private draft with the same checks as the builder ([docs/agents.md](docs/agents.md)).
+
+**On the mirror** (each of these stays off until you switch it on)
+- A Home Assistant voice assistant with a wake word ("Okay Nabu", "Hey Jarvis" or "Hey Mycroft").
+- A Bluetooth proxy for nearby sensors and trackers.
+- Camera presence, which only ever sends numbers, never pictures. See [The mirror's camera](docs/camera.md).
+- Swipe between panes with a sideways wave of your hand (Mirror app 1.0.0).
+- The mirror's speaker as a media player that Music Assistant can play to.
+
+## Widgets
+
+None of the widgets need setup before you place them. The ones that show your data start empty until you pick an entity, and panes never ship with entities from anyone's house.
+
+**Everyday**
+
+| Widget | What it shows |
+|---|---|
+| **Clock** | Digital, thin, stacked, sideways, clock face, alarm clock, bars (no numbers), flip cards, words ("It's twenty past ten") or Galactic (an alphabet made for this project). Any clock can add a second time zone underneath. |
+| **Date** | Today or another day in 19 formats (US, day-first, numeric, ISO), with an optional week number, or on flip cards that turn over at midnight |
+| **Countdown** | Days until a date (yearly or once), or until the next matching event on a calendar |
+| **Weather** | Current conditions and the forecast: one line, stacked, chibi, chibi line |
+| **Calendar agenda** | Upcoming events from one or more calendars, as a list or a month, two-week or week grid |
+| **To-do list** | The open items of a list, as a list or as sticky notes |
+| **Now playing** | Cover, title and artist as a card, a vinyl record or a CD |
+| **People** | Who's home, with their pictures |
+| **Lights summary** | How many lights are on |
+| **Status summary** | A warning line when a check fails, like an open door |
+| **Progress ring** | A number as a ring, like a battery level or humidity |
+| **Entity value** | Any entity as text, a tile or a chip, with colours that follow the value |
+| **Table** | Rows of entities with their states and attributes, with times, durations and numbers formatted |
+| **Message** | A rotating line of text: plain, speech bubble, thought bubble, Galactic bubble |
+| **News** and **web feeds** | Headlines from news integrations or any RSS / Atom address |
+| **Home Assistant dashboard** | A whole dashboard view with its cards |
+| **Camera** | A camera's live stream while it's on screen. It never shows still snapshots. |
+| **Weather radar** | A live radar map (US) or a radar picture: rounded, round window, edge to edge |
+| **Sports** | Today's games for your teams (needs Team Tracker from HACS): scores, big score, compact, one line |
+
+**Decorative**
+
+| Widget | Looks |
+|---|---|
+| **Lily pond** | Cut-outs from Claude Monet's *Water Lilies* (public domain), arranged into a new pond each day. Monet lilies, Monet flat, or your own cut-outs |
+| **Falling petals** | Sakura, white blossom, autumn leaves, still petals |
+| **Sparkles** | Pastel twinkles, starry, gold, frost, kira glints, or across the whole screen. A new scatter each day |
+| **ASCII art** | Text art from a built-in library, your own text, or an ASCII clock. Green terminal, amber terminal, plain |
+| **Moon phase** | Tonight's moon with its shadow and the next full moon. Moon photo, realistic, moon and words, line drawing, glowing moon |
+| **Planes overhead** | The nearest plane, a radar, or an airport departures board (needs FlightRadar24 or another flights integration) |
+
+**Pictures and layout:** image (an upload or a camera entity), photo slideshow, looping video, icon (7,400+ Material Design Icons), text and divider lines.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/images/pane-showcase.png" alt="Showcase pane: a clock face, an alarm clock and a sci-fi clock, a US radar map, a photo of the moon, temperature and humidity tiles, progress rings, a football score, ASCII weather and a line in an alien alphabet" width="200"><br><sub>A bit of everything</sub></td>
-    <td align="center"><img src="docs/images/pane-fun.png" alt="Fun mirror pane: a big clock, a sleepy chibi moon for the weather, the moon phase, a football scorebug with team logos, an ASCII cat and clock, sparkles and Monet's water lilies along the bottom" width="200"><br><sub>Just for fun</sub></td>
-    <td align="center"><img src="docs/images/pane-house.png" alt="House pane: the time, a warning that a camera is offline, what's playing, a football score, who's home, how many lights are on, internet speed, the car's fuel and range, and the litter box levels" width="200"><br><sub>The whole house</sub></td>
-    <td align="center"><img src="docs/images/pane-paper.png" alt="A morning newspaper pane with a blackletter masthead, the time and weather in boxes either side, and a narrow column of alerts, chores, headlines and box scores" width="200"><br><sub>A morning paper</sub></td>
+    <td align="center"><img src="docs/images/pane-showcase.png" alt="Showcase pane: a clock face, an alarm clock and a sci-fi clock, a US radar map, a photo of the moon, temperature and humidity tiles, progress rings, a football score, ASCII weather and a line in an alien alphabet" width="200"><br><sub>Lots of widget types</sub></td>
+    <td align="center"><img src="docs/images/pane-fun.png" alt="Decorative pane: a big clock, a sleepy chibi moon for the weather, the moon phase, an ASCII cat and clock, sparkles and Monet's water lilies along the bottom" width="200"><br><sub>Decorative widgets</sub></td>
+    <td align="center"><img src="docs/images/pane-house.png" alt="House pane: the time, a warning that a camera is offline, what's playing, a football score, who's home, how many lights are on, internet speed, the car's fuel and range, and the litter box levels" width="200"><br><sub>House status</sub></td>
+    <td align="center"><img src="docs/images/pane-paper.png" alt="A morning newspaper pane with a blackletter masthead, the time and weather in boxes either side, and a narrow column of alerts, chores, headlines and box scores" width="200"><br><sub>Newspaper layout</sub></td>
   </tr>
 </table>
 
-<sub>Real panes on a real house. Names, headlines and a few other personal bits were changed or blurred for these pictures.</sub>
+<sub>Panes from a real Home Assistant. Names, headlines and other personal details were changed or blurred.</sub>
 
 <p align="center">
   <img src="docs/images/builder-looks.gif" alt="Picking a different look for a clock: stacked, clock face, alarm clock, sci-fi, sideways and thin, one click each" width="440">
   <img src="docs/images/builder-drag.gif" alt="Dragging the moon widget across the canvas and back while its toolbar follows it" width="440">
 </p>
 
-<sub>One click changes a widget's look, and everything drags and snaps to a grid.</sub>
+<sub>Left: changing a clock's look. Right: dragging a widget, which snaps to the grid.</sub>
 
-## What you get
+## Updates
 
-- **A drag-and-drop builder** in your Home Assistant sidebar (admins only). Pick your own entities, drop them on a 1080 x 1920 portrait canvas, resize, align, undo, save.
-- **Pictures and looping videos** you upload from your computer or phone.
-- **Looks you can change in a click:** named looks for each widget, colour themes (including one made for two-way mirror glass), lots of bundled fonts, a vinyl or CD look for Now playing, and clocks with their own time zone. Text can be edited right on the canvas.
-- **Fun widgets:** Monet's water lilies, falling petals, sparkles, ASCII art, the moon, planes overhead, live radar and sports scorebugs. The full list is in [What's built in](#whats-built-in).
-- **Photos and music:** a slideshow from a Home Assistant media folder, pictures from image and camera entities, and the mirror's own speaker as a media player that Music Assistant can play to.
-- **Icons, tiles, chips and tables:** 7,400+ Material Design Icons, entity values drawn as tiles or chips, and a Table widget that formats times, durations and numbers for you.
-- **Colours that follow your data.** Change a widget's colour, size or icon when a value goes above, below or between numbers, and edit the warnings a Status summary shows.
-- **Widgets that switch on and off.** Show a photo when no team plays today, a warning only when a door is open, a different layout at night.
-- **Reusable groups:** save a set of widgets with their look and entities, and drop it into any pane with one click.
-- **One `select` entity per display** (plus a button per pane), so normal Home Assistant automations decide what each screen shows. A mirror also gets a **Brightness** number, a **Presence detection** switch, a **Screen** switch with quiet hours (the panel goes fully dark), and blueprints that brighten it when someone walks up or follow a light sensor.
-- **Voice and Bluetooth on the mirror** (all off until you switch them on): a Home Assistant voice assistant with its own wake word ("Okay Nabu", "Hey Jarvis" or "Hey Mycroft") running on the mirror, and a Bluetooth proxy for nearby sensors and trackers.
-- **App updates from Home Assistant.** On the `mirror-android-3` image the mirror app is built in, and its update entity installs new versions with no cable.
-- **Pair a mirror with a six-digit code** shown on its screen. Home Assistant sets it up, with no token to copy.
-- **A player page** that draws a pane full screen. The Mirror Kiosk app runs it on your mirror, and any browser can open it too.
-- **A limited login per display**, made with one button, so you never paste a token into a device by hand.
-- **Shareable panes.** Export a pane as a file and send it to a friend. Only the layout travels, never your entities or uploads.
-- **AI agents can build panes for you.** Connect Home Assistant's MCP Server and an agent designs a whole pane in a private draft, widget by widget, with the same safety checks as the builder. When it's done, the pane is waiting for you to edit by hand ([docs/agents.md](docs/agents.md)). The same steps are available as services for automations.
+Update the integration through HACS. Updating keeps your panes, uploads and logins. The mirror app (`app-v...`) and the Linux kiosk (`kiosk-linux-v...`) have their own releases because they change less often, and Home Assistant shows an update for each mirror when a new one comes out. [Compatibility](docs/compatibility.md) lists which app version each feature needs, and what's coming next is in the [roadmap](docs/roadmap.md).
 
-## What's built in
+## Help and feedback
 
-Every widget needs no setup to drop in. The ones that show your data start empty until you pick an entity, and nothing from anyone's house is built in.
-
-**Just for fun**
-
-| Widget | Looks |
-|---|---|
-| **Lily pond** | Pieces cut from Claude Monet's *Water Lilies* (public domain), arranged into a new pond every day. Monet lilies, Monet flat, or your own cut-outs |
-| **Falling petals** | Sakura, white blossom, autumn leaves, still petals |
-| **Sparkles** | Pastel twinkles, starry, gold, frost, kira glints, or across the whole screen. A new scatter every day |
-| **ASCII art** | Text art from a small built-in library, your own, or an ASCII clock. Green terminal, amber terminal, plain |
-| **Moon phase** | Tonight's moon with its real shadow and the next full moon. Real moon photo, realistic, moon and words, line drawing, glowing moon |
-| **Planes overhead** | The nearest plane, a radar, or an airport departures board (needs FlightRadar24 or a flights integration) |
-| **Weather radar** | A live radar map. Rounded, round window, edge to edge |
-| **Sports** | Today's games for your teams, with **19 scorebug styles** from broadcast-style boxes to smoked glass. Scorebug, big score, compact, one line |
-
-**Everyday**
-
-| Widget | What it shows |
-|---|---|
-| **Clock** | Digital, thin, stacked, sideways, a clock face, an alarm clock, or Galactic (our own sci-fi alphabet) |
-| **Date** | Today, or another day, in the format you choose |
-| **Weather** | Now and the forecast. One line, stacked, chibi, chibi line |
-| **Calendar agenda** | Your next events from one or more calendars |
-| **To-do list** | The open items of a list |
-| **Now playing** | Cover, title and artist as a card, a vinyl record or a CD |
-| **People** | Who's home, with their pictures |
-| **Lights summary** | How many lights are on |
-| **Status summary** | A warning line when something needs attention, like an open door |
-| **Progress ring** | A number as a ring, like a battery or humidity |
-| **Entity value** | Any entity as text, a tile or a chip, with colours that follow the value |
-| **Table** | Rows of entities with their states and attributes, nicely formatted |
-| **Message** | A rotating friendly line. Plain, speech bubble, thought bubble, Galactic bubble |
-| **News** and **web feeds** | Headlines from your news feeds or any RSS / Atom address |
-
-**Pictures and layout:** image (uploads or a camera), photo slideshow, looping video, icon (7,400+ Material Design Icons), text and divider lines.
-
-**Looks for the whole pane:** 6 colour themes (moss, cream, cream night, midnight, paper, slate) and 57 fonts, all under open licences.
-
-**On the mirror itself** (all off until you switch them on): a Home Assistant voice assistant with a wake word ("Okay Nabu", "Hey Jarvis" or "Hey Mycroft"), a Bluetooth proxy, camera presence (numbers only, never pictures), the speaker as a media player, and the screen fully off on a schedule.
-
-## Two parts, installed separately
-
-| Part | Where | What it is |
-|---|---|---|
-| **Home Assistant integration** (HACS) | [`custom_components/glass_panes/`](custom_components/glass_panes) | The builder, the player, pane storage and the entities. **Start here.** |
-| **Mirror app** (Android kiosk) | [`mirror-app/`](mirror-app) | A small Android app that runs the player full screen on a Lululemon Studio mirror, with presence detection, voice and a Bluetooth proxy. It comes built into the ready-made `mirror-android-3` image. This is the main target. |
-
-The integration also works on its own in any browser, which is handy for trying the builder before you touch your mirror. To put it on a mirror, follow [part 1 of the Lululemon Studio guide](docs/mirror-app/install-android-lululemon-studio.md): put the mirror in fastboot, run the installer, then pair it.
-
-## Install it (HACS)
-
-1. In HACS, open the three-dot menu (top right) and choose **Custom repositories**.
-2. Paste `https://github.com/git-nimrod/glass-panes`, set the type to **Integration**, and click **Add**.
-3. Find **Glass Panes** in HACS, click **Download**, then restart Home Assistant.
-4. Go to **Settings > Devices & services > Add integration**, search for "Glass Panes", and click **Submit**.
-5. Open **Glass Panes** in the sidebar. You need to be an administrator to see it.
-
-Prefer to install by hand? Copy `custom_components/glass_panes/` into your `config/custom_components/` folder, restart, and do step 4.
-
-## Set up your first mirror
-
-1. Install the ready-made image with the installer ([part 1 of the mirror guide](docs/mirror-app/install-android-lululemon-studio.md)). When it's done, the mirror shows a six-digit code and its address.
-2. In Home Assistant, open **Glass Panes > Mirrors > Add mirror**, type the code and the address, give it a name (like "Hall mirror"), and press **Add and pair**. Home Assistant sets up the mirror's login and sends it over by itself, so you never see a token.
-3. Choose what it shows in the builder, or set the mirror's `select` entity from an automation.
-
-Not a mirror? Any browser can be a display too: add one and use its sign-in link under **No code on the mirror?** The link is shown once.
-
-Each mirror's login is its own ordinary Home Assistant user, just for that mirror. It is not an admin and it only works from your home network. Home Assistant can't limit a user to certain entities, so that login can read whatever any ordinary user can. You can delete it any time with **Revoke**.
-
-The full walkthrough is in [Getting started](docs/getting-started.md).
-
-## Beta testing
-
-Thank you for trying this. It helps a lot when you:
-
-- **Report bugs and ideas** on [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose). The form asks for the version numbers we need.
-- **Keep secrets out of issues.** Never paste tokens, webhook addresses or anything private.
-- **Come hang out on [Discord](https://discord.gg/ueUDvpYGU).** It's the quickest way to ask a question, share your panes or follow what's coming.
-
-How releases work: the integration is tagged `v0.13.N` and called "public beta". The mirror app has its own releases (`app-v...`) because it changes much less often. Updating through HACS is safe: your panes, uploads and logins are kept. Which app version a feature needs: [docs/compatibility.md](docs/compatibility.md).
+- Found a problem? Press **Report an issue** in the builder's top bar. It opens [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose), and the form asks for your version numbers.
+- Please don't paste tokens, webhook addresses or other private details into an issue.
+- Questions, ideas, or just want to show off a pane? Come hang out on [Discord](https://discord.gg/ueUDvpYGU).
 
 ## Documentation
 
-**Getting going**
-- [Getting started](docs/getting-started.md)
-- [Troubleshooting and FAQ](docs/troubleshooting.md)
+| I want to... | Read |
+|---|---|
+| Install Glass Panes and make my first pane | [Getting started](docs/getting-started.md) |
+| Fix something that isn't working | [Troubleshooting and FAQ](docs/troubleshooting.md) |
+| Check whether my mirror works | [Which mirrors work](docs/compatibility.md#which-mirrors-work), [Mirror hardware and what works](docs/mirror-app/hardware.md) |
+| Put Glass Panes on a Lululemon Studio mirror (2AO) | [Part 1: install Android and the Glass Panes app](docs/mirror-app/install-android-lululemon-studio.md) ([Part 2](docs/mirror-app/install-app-lululemon-studio.md) is only for mirrors on images 1 or 2) |
+| Put Glass Panes on a Mirror 1.1 (VPY) | [Installing Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md) |
+| Update the app on a mirror | [Update the mirror app](docs/mirror-app/update-app.md) |
+| Know what the camera does | [The mirror's camera](docs/camera.md) |
+| Run commands on an Android mirror | [adb command glossary](docs/mirror-app/adb-commands.md) |
+| Automate it or talk to it from code | [Services, web and websocket API](docs/api.md), [Mirror app API and presence webhook](docs/mirror-app/api.md) |
+| Have an AI agent build panes | [Agents and automations](docs/agents.md) |
+| Understand how it all fits together | [How Glass Panes works](docs/how-it-works.md), [Player and sign-in](docs/player.md), [Pane format](docs/pane-schema.md) |
+| See how it's tested, or help out | [How Glass Panes is tested](docs/testing.md), [CONTRIBUTING](.github/CONTRIBUTING.md) |
 
-**Putting it on a smart mirror**
-- [Mirror hardware and what works](docs/mirror-app/hardware.md)
-- [Part 1: install Android and the Glass Panes app on your Lululemon Studio mirror](docs/mirror-app/install-android-lululemon-studio.md)
-- [Part 2: install the app by hand](docs/mirror-app/install-app-lululemon-studio.md) (only for mirrors still on images 1 or 2)
-- [Which mirrors work](docs/compatibility.md#which-mirrors-work)
-- [Update the mirror app](docs/mirror-app/update-app.md)
-- [adb command glossary](docs/mirror-app/adb-commands.md)
-- [Mirror app API and presence webhook](docs/mirror-app/api.md)
+## Privacy
 
-**Under the hood**
-- [Player and sign-in](docs/player.md)
-- [Pane format](docs/pane-schema.md)
-- [Services, web and websocket API](docs/api.md)
-- [Agents and automations](docs/agents.md)
-- [How Glass Panes works](docs/how-it-works.md)
-- [How Glass Panes is tested](docs/testing.md)
+Your setup stays in Home Assistant. Panes, which entities feed which widgets, your mirrors and your uploads are stored in Home Assistant and in its backups. Nothing gets sent to me. There's no account and no analytics.
 
-**Helping out:** [Contributing](.github/CONTRIBUTING.md). What is planned next is in the [roadmap](docs/roadmap.md).
+The camera gives numbers, never pictures. Details are in [How the camera is used](docs/camera.md).
 
-## How it works and how it's checked
+The mirror only fetches things from outside when a pane uses them: radar and map pictures (NOAA radar and Esri map tiles), moon pictures (NASA), and team logos (from the address your sports integration gives). Home Assistant itself fetches any news feed you add and checks GitHub for app updates. Those services see your home's internet address, like any website you open. The radar map also asks for the map area around Home Assistant's home location, so those two can see roughly where you live. No entity states, names or logins are sent to any of them.
 
-A short tour of the pieces is in [How Glass Panes works](docs/how-it-works.md), and what we check before every release is in [How Glass Panes is tested](docs/testing.md).
+To remove your data, delete the integration (its mirror logins go with it), then delete the `glass_panes` folder and the `glass_panes.*` files in `.storage` in your Home Assistant configuration folder.
+
+## Credits and resources
+
+Glass Panes is here because of the help and research of others. All the documentation for the MIRRORs will be on lemon.glass, for deep dives and links to other projects! Thank you to:
+
+- The Lululemon-mirror community, who worked out how to run Android on the Studio mirror: Onemoremichael, lrinQVQ, TimStewartJ, repairman29, porcuswine, vgab7 and everyone else in the mirror-repurposing community.
+- gouda-percha, for [Making Lululemonade](https://failedattempts.neocities.org/), the write-up of taking the Mirror 1.1 apart and getting into it.
+- ikiiftekhar2, for [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror), the Debian Linux for the Mirror 1.1. Without it, Glass Panes would be limited to the 2AO mirror.
+- jmurzy, for [jmurzy/mirror1.1](https://github.com/jmurzy/mirror1.1), the notes on booting, backing up, the camera and running a kiosk on the Mirror 1.1.
+- @aguilaair, for Vitro, the renderer behind native panes on the Android mirror, from the [Glassworks](https://github.com/GlassworksHQ/glassworks) project.
+- @finnaGIT, for issues #13 to #16, which brought voice timers and follow-up questions to the mirror.
+- Everyone on the [Discord](https://discord.gg/ueUDvpYGU) who tested on their own mirrors, including the first Mirror 1.1 tester, and the community contributor who sent the gapless video change (#8, #9).
+
+Built in:
+
+- Cut-outs from Claude Monet's *Water Lilies* (public domain) for the lily pond.
+- [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers (Apache 2.0).
+- 57 fonts under open licences. Each font's licence ships next to it in `custom_components/glass_panes/player/fonts/`.
 
 ## License
 
-[MIT](LICENSE).
+Glass Panes is [MIT](LICENSE). The mirror images include other projects that keep their own licences: Android and its kernel on the 2AO image, and LemonadeMirror (GPL-2.0 kernel patches, MIT scripts) on the VPY image. The vendor files on the 2AO image belong to their owners.

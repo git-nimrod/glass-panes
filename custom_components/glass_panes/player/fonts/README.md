@@ -93,14 +93,10 @@ Free fonts that give the feel of famous paid or company-only fonts and screen lo
 
 Because the font carries a Reserved Font Name, it is shipped exactly as its author publishes it (no subsetting or conversion).
 
-## Scorebug fonts (`sports/`)
+## `native/`: the same fonts for the mirror app
 
-The broadcast-style scorebugs of the sports widget use a few more open-licence fonts, kept in `sports/` and loaded only when a pane shows a scorebug that needs them.
-
-| Family | Licence | Upstream project |
-|---|---|---|
-| Archivo (expanded, extra bold; Latin subset, as served by Google Fonts) | SIL Open Font License 1.1 (`sports/LICENSE-archivo.txt`) | https://github.com/Omnibus-Type/Archivo |
-| Barlow Condensed (bold; Latin subset, as served by Google Fonts) | SIL Open Font License 1.1 (`sports/LICENSE-barlow.txt`) | https://github.com/jpt/barlow |
-| DSEG7 Classic (bold; a seven-segment LCD face for the retro clocks, version 0.46, unmodified) | SIL Open Font License 1.1, Reserved Font Name "DSEG" (`sports/LICENSE-dseg.txt`) | https://github.com/keshikan/DSEG |
-
-Scorebugs also reuse the Montserrat file above.
+The mirror app's native mode (Android 6) cannot read `.woff2` or variable fonts, so `native/` holds the fonts above as plain `.ttf`
+files, one per weight (200, 300, 400, 500 and 700, the builder's weights), made by a script from `fonts.css`, with a list,
+`native/native.json`. Converting a font's format makes it a Modified Version under the SIL Open Font License 1.1, which may not use a
+Reserved Font Name, so each converted file has a neutral name (`gpn-<code>-<weight>.ttf`, and the same inside the file). A font that
+already is a `.ttf` is copied unchanged. Each font's licence above applies to its files in `native/` too.

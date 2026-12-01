@@ -28,8 +28,71 @@ TUNE_RANGES: dict[str, tuple[int, int]] = {
     "thr": (2, 60),        # how big a change counts as movement (lower is more sensitive)
     "fps": (0, 30),        # camera frame rate, 0 = slowest the camera offers
     "report": (10, 3600),  # seconds between "still here" reports
+    "screen": (0, 1),      # 1 = the screen follows presence on the mirror itself (needs the kiosk's presence_screen capability)
+    "away": (0, 100),      # the light level while nobody is there, when the screen follows presence
+    "fade": (0, 3000),     # ms the light takes to rise when someone walks up (the display's Fade in, sent by Home Assistant)
+    "swipes": (0, 1),      # 1 = swipe between panes (needs the kiosk's swipes capability)
 }
+SWIPE_PANES_MAX = 30
+_PANE_ID = re.compile(r"^[a-z0-9_]{1,64}\Z")
+
+
+def swipe_panes(value: Any) -> list[str] | None:
+    """The panes a swipe steps through, as a list of pane ids (at most 30, no repeats), or None when it is not one. Empty = all panes."""
+    if not isinstance(value, list) or len(value) > SWIPE_PANES_MAX:
+        return None
+    out: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not _PANE_ID.match(item):
+            return None
+        if item not in out:
+            out.append(item)
+    return out
 BRIGHTNESS_RANGE = (0, 100)
+
+# The Settings page and the device page offer named choices instead of the raw numbers above (which stay under Advanced and in the
+# tune_mirror_presence service). Each choice is a set of raw values; the current choice is the one closest to what the mirror has.
+PRESENCE_SENSITIVITY: dict[str, dict[str, int]] = {      # a slider, from "only someone right in front" to "anything it sees"
+    "up_close": {"thr": 30, "scans": 60},   # only a big change in light: someone standing right at the glass
+    "near": {"thr": 18, "scans": 90},
+    "normal": {"thr": 10, "scans": 120},    # the app's own defaults
+    "wide": {"thr": 6, "scans": 120},
+    "anything": {"thr": 3, "scans": 120},   # small changes too: someone across the room (and more false alarms)
+}
+PRESENCE_HOLD: dict[str, int] = {"s30": 30, "s60": 60, "s120": 120, "s300": 300}     # how long "someone there" lasts after the last movement
+UPDATE_STYLES = ("live", "calm", "still")   # how often a display redraws what changed (the player, engine.js setUpdateStyle)
+# how long the pane takes to fade in when the screen light comes on (player/fadein.js has the same choices in milliseconds)
+FADE_INS = ("off", "half", "s1", "s2", "s3")
+FADE_MS = {"off": 0, "half": 500, "s1": 1000, "s2": 2000, "s3": 3000}
+
+
+def fade_to_send(status: dict[str, Any] | None, fade_in: str | None) -> int | None:
+    """The fade length (ms) to send a mirror whose screen follows presence by itself, or None when nothing needs sending.
+
+    While the mirror dims itself, Home Assistant's Brightness never reaches 0, so the player's fade-in cannot see the light come on;
+    the kiosk raises its own light over this time instead. Sent only to a kiosk that reports `fade_ms` (it knows the setting) and
+    only when it differs, so a mirror that was reinstalled or missed a change catches up at the next status read."""
+    if not can(status, "presence_screen"):
+        return None
+    have = ((status or {}).get("presence") or {}).get("settings", {}).get("fade_ms")
+    want = FADE_MS.get(fade_in or "off", 0)
+    if not isinstance(have, int) or isinstance(have, bool) or have == want:
+        return None
+    return want
+
+
+def nearest_sensitivity(settings: dict[str, Any]) -> str | None:
+    thr = settings.get("threshold")
+    if not isinstance(thr, (int, float)) or isinstance(thr, bool):
+        return None
+    return min(PRESENCE_SENSITIVITY, key=lambda name: abs(PRESENCE_SENSITIVITY[name]["thr"] - thr))
+
+
+def nearest_hold(settings: dict[str, Any]) -> str | None:
+    hold = settings.get("hold_s")
+    if not isinstance(hold, (int, float)) or isinstance(hold, bool):
+        return None
+    return min(PRESENCE_HOLD, key=lambda name: abs(PRESENCE_HOLD[name] - hold))
 
 _HOSTNAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 KEY_MIN = 8
@@ -147,6 +210,52 @@ def validate_tune(values: Any) -> tuple[dict[str, int], list[str]]:
     return clean, problems
 
 
+# The browser engine's memory settings (app EngineConfig.kt): switches, and numbers where 0 puts Firefox's own value back.
+ENGINE_SWITCHES = ("gpu_process", "crash_helper", "back_cache", "keep_process")
+ENGINE_NUMBERS = {"image_cache": (4, 32), "image_expire_s": (5, 60), "frame_rate": (15, 60)}
+
+
+def validate_engine_tune(values: Any) -> tuple[dict[str, int], list[str]]:
+    """Check engine settings against the app's own ranges. Returns (clean values as 0/1 or numbers, problems).
+    `restart` (true/false) is passed through: the settings apply only when the app starts again."""
+    if not isinstance(values, dict):
+        return {}, ["settings must be an object"]
+    clean: dict[str, int] = {}
+    problems: list[str] = []
+    for name, value in values.items():
+        if name in ENGINE_SWITCHES or name == "restart":
+            if isinstance(value, bool):
+                clean[name] = 1 if value else 0
+            elif value in (0, 1, "0", "1"):
+                clean[name] = int(value)
+            else:
+                problems.append(f"{name} must be true or false")
+        elif name in ENGINE_NUMBERS:
+            low, high = ENGINE_NUMBERS[name]
+            number = _whole_number(value)
+            if number is None or not (number == 0 or low <= number <= high):
+                problems.append(f"{name} must be 0 (Firefox's own value) or a whole number from {low} to {high}")
+            else:
+                clean[name] = number
+        else:
+            problems.append(f"unknown setting '{name}'")
+    if not [k for k in clean if k != "restart"] and not problems:
+        problems.append("give at least one setting to change")
+    return clean, problems
+
+
+def update_done(after: dict[str, Any], version: str) -> bool:
+    """True once the mirror runs `version`: its reported version matches and, when it says which code is running (app 1.0.0 and later),
+    that code is the installed one. Older apps report only the installed version, which was all they could say."""
+    if after.get("version") != version:
+        return False
+    update = after.get("update") or {}
+    running, installed = update.get("running_version_code"), update.get("version_code")
+    if isinstance(running, (int, float)) and running > 0 and isinstance(installed, (int, float)) and installed > 0:
+        return running >= installed
+    return True
+
+
 def validate_brightness(value: Any) -> tuple[int | None, str | None]:
     number = _whole_number(value)
     low, high = BRIGHTNESS_RANGE
@@ -175,7 +284,8 @@ def _bool(value: Any) -> bool | None:
 
 
 _MEMORY_NUMBERS = ("total_mb", "available_mb", "threshold_mb", "free_mb", "cached_mb", "app_pss_mb", "engine_pss_mb", "app_total_pss_mb")
-_SETTINGS_NUMBERS = ("scans_per_min", "video_scans_per_min", "hold_s", "threshold", "preview_w", "preview_fps", "report_interval_s")
+_SETTINGS_NUMBERS = ("scans_per_min", "video_scans_per_min", "hold_s", "threshold", "preview_w", "preview_fps", "report_interval_s",
+                     "away_brightness", "fade_ms")      # kiosks with presence_screen
 
 
 # ------------------------------------------------------------------ the kiosk API contract (schema/kiosk_api.json, docs/mirror-app/api.md)
@@ -185,8 +295,8 @@ _SETTINGS_NUMBERS = ("scans_per_min", "video_scans_per_min", "hold_s", "threshol
 KIOSK_API = 1
 REQUIRED_CAPABILITIES = frozenset({"status", "reload", "log", "pair", "brightness"})
 KNOWN_CAPABILITIES = REQUIRED_CAPABILITIES | frozenset({
-    "screen", "presence", "video", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test", "engine", "app_update",
-    "esphome", "bluetooth_proxy", "voice", "wake_word", "front"})
+    "screen", "presence", "presence_screen", "presence_external", "swipes", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test",
+    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup"})
 PLATFORMS = ("android", "linux")
 _BOARD = re.compile(r"^[a-z0-9_.-]{1,40}\Z")
 
@@ -272,7 +382,10 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
     memory = {k: _num(memory_raw.get(k)) for k in _MEMORY_NUMBERS}
     memory.update({"low_memory": _bool(memory_raw.get("low_memory")), "presence_enabled": _bool(memory_raw.get("presence_enabled")), "processes": processes})
     settings = {k: _num(settings_raw.get(k)) for k in _SETTINGS_NUMBERS}
-    settings.update({"enabled": _bool(settings_raw.get("enabled")), "webhook_set": _bool(settings_raw.get("webhook_set"))})
+    settings.update({"enabled": _bool(settings_raw.get("enabled")), "webhook_set": _bool(settings_raw.get("webhook_set")),
+                     "screen_follows": _bool(settings_raw.get("screen_follows")),      # presence_screen kiosks; others send none
+                     "swipes": _bool(settings_raw.get("swipes")),                        # swipes kiosks
+                     "swipe_panes": swipe_panes(settings_raw.get("swipe_panes"))})
     screen_raw = raw.get("screen") if isinstance(raw.get("screen"), dict) else {}          # app 0.13.0 and later; older apps send none
     update_raw = raw.get("update") if isinstance(raw.get("update"), dict) else {}          # app 0.13.0 and later (the self-updater)
     return {
@@ -285,11 +398,19 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
             "received_bytes": _num(update_raw.get("received_bytes")),
             "total_bytes": _num(update_raw.get("total_bytes")),
             "version_code": _num(update_raw.get("version_code")),
+            # app 1.0.0 and later: the code actually running. After an update it stays older than version_code until the mirror restarts.
+            "running_version_code": _num(update_raw.get("running_version_code")),
+            # app 1.0.0: going back. The last version that ran well, starts of this one without settling, the version last given up.
+            "good_version_code": _num(update_raw.get("good_version_code")),
+            "probation_starts": _num(update_raw.get("probation_starts")),
+            "rolled_back_from": _num(update_raw.get("rolled_back_from")),
+            "can_roll_back": _bool(update_raw.get("can_roll_back")),
         },
         "version": clean_text(raw.get("version"), 40),
         "page_ok": _bool(raw.get("page_ok")),
         "seconds_since_page_load": _num(raw.get("seconds_since_page_load")),
-        "brightness": _num(raw.get("brightness")),
+        "brightness": _num(raw.get("brightness")),                 # the level asked for
+        "brightness_now": _num(raw.get("brightness_now")),         # presence_screen kiosks: what the screen shows right now
         "uptime_s": _num(raw.get("uptime_s")),
         "presence": {
             "present": _bool(presence_raw.get("present")),
@@ -299,6 +420,8 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
         },
         "memory": memory,
         "esphome": shape_esphome(raw.get("esphome")),
+        "cast": shape_cast(raw.get("cast")),
+        "gesture": shape_gesture(raw.get("gesture")),
     }
 
 
@@ -334,6 +457,174 @@ def shape_esphome(raw: Any) -> dict[str, Any] | None:
 
 
 AUDIO_STATES = ("idle", "buffering", "playing", "paused", "error")
+SWIPE_SENSITIVITIES = ("low", "normal", "high")
+SWIPE_ROTATIONS = (0, 90, 180, 270)
+SWIPE_MISS_REASONS = ("short", "slow", "few_looks", "arm_back", "same_sweep", "body", "moving")
+
+
+def shape_gesture(raw: Any) -> dict[str, Any] | None:
+    """The mirror's swipe counts and tuning (GET /gesture, and the `gesture` block of /status): known fields only, numbers only."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("swipes_on"), bool):
+        return None
+
+    def count(value: Any) -> int | None:
+        n = _whole_number(value)
+        return n if n is not None and n >= 0 else None
+
+    def misses(m: Any) -> dict[str, int]:
+        m = m if isinstance(m, dict) else {}
+        return {k: c for k in SWIPE_MISS_REASONS if (c := count(m.get(k))) is not None}
+
+    near = raw.get("near_misses") if isinstance(raw.get("near_misses"), dict) else {}
+    tuning_raw = raw.get("tuning") if isinstance(raw.get("tuning"), dict) else None
+    tuning = None
+    if tuning_raw is not None:
+        rot = _whole_number(tuning_raw.get("rotation"))
+        tuning = {
+            "arms": _bool(tuning_raw.get("arms")),
+            "hands": _bool(tuning_raw.get("hands")),
+            "sensitivity": tuning_raw.get("sensitivity") if tuning_raw.get("sensitivity") in SWIPE_SENSITIVITIES else None,
+            "rotation": rot if rot in SWIPE_ROTATIONS else None,
+            "mirrored": _bool(tuning_raw.get("mirrored")),
+            # fitted by gesture setup on this mirror (None = the built-in numbers)
+            **{k: _fitted(tuning_raw.get(k), lo, hi) for k, (lo, hi) in GESTURE_FIT_RANGES.items()},
+        }
+    since = _whole_number(raw.get("seconds_since_swipe"))
+    return {
+        "swipes_on": raw["swipes_on"],
+        "swipes": count(raw.get("swipes")),
+        "hand_swipes": count(raw.get("hand_swipes")),
+        "last": raw.get("last") if raw.get("last") in ("next", "previous") else None,
+        "seconds_since_swipe": since if since is not None and since >= 0 else None,
+        "near_misses": {**misses(near), "too_early": count(near.get("too_early")), "hand": misses(near.get("hand"))},
+        "tuning": tuning,
+        "setup": shape_gesture_setup(raw.get("setup")),
+    }
+
+
+# ------------------------------------------------------------------ gesture setup (the kiosk's gesture_setup capability)
+# The mirror's own screen leads it; Home Assistant only starts, stops or forgets it, and reads the `setup` block of /gesture.
+
+GESTURE_SETUP_ACTIONS = ("start", "stop", "forget")
+GESTURE_SETUP_STATES = ("idle", "running", "done", "failed", "stopped")
+GESTURE_SETUP_STEPS = ("ready", "still", "arm_left", "arm_right", "hand_left", "hand_right")
+# the clamps GestureSetup.fit keeps fitted numbers in (of 1000 for travel, ms for time); anything outside is not a fitted number
+GESTURE_FIT_RANGES = {"arm_travel": (200, 500), "arm_ms": (600, 2500), "hand_travel": (120, 350), "hand_ms": (400, 1500)}
+
+
+def _fitted(value: Any, lo: int, hi: int) -> int | None:
+    n = _whole_number(value)
+    return n if n is not None and lo <= n <= hi else None
+
+
+def shape_gesture_setup(raw: Any) -> dict[str, Any] | None:
+    """The `setup` block of the mirror's /gesture answer: what runs now and how the last setup went. Known fields only, numbers only."""
+    if not isinstance(raw, dict) or raw.get("state") not in GESTURE_SETUP_STATES:
+        return None
+
+    def count(value: Any) -> int | None:
+        n = _whole_number(value)
+        return n if n is not None and 0 <= n <= 100000 else None
+
+    out: dict[str, Any] = {
+        "state": raw["state"],
+        "sessions": count(raw.get("sessions")) or 0,
+        "samples": count(raw.get("samples")) or 0,
+        "fitted": raw.get("fitted") is True,
+    }
+    if raw["state"] == "running":
+        out.update({
+            "step": raw.get("step") if raw.get("step") in GESTURE_SETUP_STEPS else None,
+            "step_index": count(raw.get("step_index")),
+            "steps": count(raw.get("steps")),
+            "count": count(raw.get("count")),
+            "target": count(raw.get("target")),
+            "seconds_left": count(raw.get("seconds_left")),
+        })
+    last = raw.get("last") if isinstance(raw.get("last"), dict) else None
+    if last is not None and isinstance(last.get("ok"), bool):
+        rot = _whole_number(last.get("rotation"))
+        out["last"] = {
+            "ok": last["ok"],
+            "problem": None if last["ok"] else clean_text(last.get("problem"), 200),
+            **{k: count(last.get(k)) for k in ("caught_arm", "arms", "caught_hand", "hands", "still_max", "samples", "sessions")},
+            "at": at if (at := _whole_number(last.get("at"))) is not None and at > 0 else None,      # when it finished (Unix seconds)
+            "rotation": rot if rot in SWIPE_ROTATIONS else None,
+            "mirrored": _bool(last.get("mirrored")),
+            **{k: _fitted(last.get(k), lo, hi) for k, (lo, hi) in GESTURE_FIT_RANGES.items()},
+            "skipped": [st for st in (last.get("skipped") if isinstance(last.get("skipped"), list) else []) if st in GESTURE_SETUP_STEPS],
+        }
+    else:
+        out["last"] = None
+    return out
+
+
+def validate_gesture_setup(action: Any) -> tuple[dict[str, Any], list[str]]:
+    """A gesture setup action as /gesture/setup takes it: (query, problems)."""
+    if action not in GESTURE_SETUP_ACTIONS:
+        return {}, ["action must be start, stop or forget"]
+    return {action: 1}, []
+
+
+def validate_gesture_tune(values: Any) -> tuple[dict[str, Any], list[str]]:
+    """Swipe tuning as /gesture/tune takes it, from {arms, hands, sensitivity, rotation, mirrored}: (query, problems)."""
+    if not isinstance(values, dict):
+        return {}, ["give arms, hands, sensitivity, rotation or mirrored"]
+    out: dict[str, Any] = {}
+    problems: list[str] = []
+    for key, arg in (("arms", "arms"), ("hands", "hands"), ("mirrored", "mirror")):
+        if key in values:
+            if isinstance(values[key], bool):
+                out[arg] = 1 if values[key] else 0
+            else:
+                problems.append(f"{key} must be true or false")
+    if "sensitivity" in values:
+        if values["sensitivity"] in SWIPE_SENSITIVITIES:
+            out["sensitivity"] = values["sensitivity"]
+        else:
+            problems.append("sensitivity must be low, normal or high")
+    if "rotation" in values:
+        rot = values["rotation"]
+        if isinstance(rot, str) and rot.strip().isdigit():
+            rot = int(rot.strip())                  # the service's picker sends "90"
+        if not isinstance(rot, bool) and rot in SWIPE_ROTATIONS:
+            out["rot"] = int(rot)
+        else:
+            problems.append("rotation must be 0, 90, 180 or 270")
+    if out.get("arms") == 0 and out.get("hands") == 0:
+        problems.append("keep arm or hand swipes on (switch swipes off instead)")
+    if not out and not problems:
+        problems.append("give arms, hands, sensitivity, rotation or mirrored")
+    return out, problems
+
+
+CAST_KINDS = ("video", "audio", "image")
+CAST_SOURCES = ("fcast", "home_assistant")
+
+
+def shape_cast(raw: Any) -> dict[str, Any] | None:
+    """What is cast to the mirror's screen (GET /cast, and the `cast` block of /status): known fields only. None when it is not that.
+    Never the address being played."""
+    if not isinstance(raw, dict) or raw.get("state") not in AUDIO_STATES:
+        return None
+    volume = _whole_number(raw.get("volume"))
+
+    def seconds(value: Any) -> int | None:
+        n = _whole_number(value)
+        return n if n is not None and n >= 0 else None
+
+    return {
+        "state": raw["state"],
+        "kind": raw.get("kind") if raw.get("kind") in CAST_KINDS else None,
+        "title": clean_text(raw.get("title"), 120) or None,
+        "source": raw.get("source") if raw.get("source") in CAST_SOURCES else None,
+        "position_s": seconds(raw.get("position_s")),
+        "duration_s": seconds(raw.get("duration_s")),
+        "volume": min(max(volume, 0), 100) if volume is not None else None,
+        "error": clean_text(raw.get("error"), 160) or None,
+        "fcast": _bool(raw.get("fcast")),
+        "senders": seconds(raw.get("senders")),
+    }
 
 
 def shape_audio(raw: Any) -> dict[str, Any] | None:

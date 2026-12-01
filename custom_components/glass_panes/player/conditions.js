@@ -80,6 +80,7 @@ export function matchesState(cond, st) {
  *   entityState(slot) -> state object | null | undefined   the state of the entity bound to that slot of THIS widget
  *   hasContent(widgetId) -> boolean                          is that widget showing something right now
  *   clock -> { minutes, day }                                see clockOf()
+ *   presence() -> true | false | undefined                    someone at the display's mirror; undefined counts as nobody
  * }
  */
 export function evaluateCondition(cond, env) {
@@ -89,6 +90,10 @@ export function evaluateCondition(cond, env) {
     case 'entity': return matchesState(cond, env.entityState(cond.slot));
     case 'time': return !!env.clock && inTimeWindow(cond.from, cond.to, env.clock.minutes);
     case 'days': return !!env.clock && (cond.days || []).includes(env.clock.day);
+    case 'presence': {
+      const here = !!(env.presence && env.presence());
+      return cond.test === 'is_not' ? !here : here;
+    }
     default: return false;                    // a kind this version does not know never switches a widget on
   }
 }
@@ -131,6 +136,11 @@ export function usesRules(w) {
 /** Does the rule depend on the clock (so the engine needs its once-a-minute check)? */
 export function usesClock(w) {
   return conditionsOf(w).some((c) => c.kind === 'time' || c.kind === 'days');
+}
+
+/** Does the rule look at whether someone is in front of the display? Such widgets always fade in and out (engine.js). */
+export function usesPresence(w) {
+  return conditionsOf(w).some((c) => c.kind === 'presence');
 }
 
 /** The distinct slot names of the entity conditions of this widget. */
@@ -196,6 +206,7 @@ export function newCondition(kind, widget, otherIds) {
     case 'has_content': case 'empty': return { kind, widget: otherIds[0] };
     case 'entity': return { kind, slot: freeSlot(widget), test: 'is', value: 'on' };
     case 'time': return { kind, from: '07:00', to: '22:00' };
+    case 'presence': return { kind, test: 'is' };
     default: return { kind: 'days', days: ['sat', 'sun'] };
   }
 }
@@ -216,6 +227,7 @@ export function describeCondition(c, nameOf = (id) => id, entityOf = () => null)
     }
     case 'time': return 'the time is between ' + c.from + ' and ' + c.to + (toMinutes(c.from) > toMinutes(c.to) ? ' (through midnight)' : '');
     case 'days': return 'it is ' + (c.days || []).map((d) => d.charAt(0).toUpperCase() + d.slice(1)).join(', ');
+    case 'presence': return c.test === 'is_not' ? 'nobody is at the mirror' : 'someone is at the mirror';
     default: return 'an unknown rule';
   }
 }

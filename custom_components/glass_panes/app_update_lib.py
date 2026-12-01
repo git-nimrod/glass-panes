@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import tarfile
 import zipfile
 from typing import Any
 
@@ -28,17 +29,36 @@ MAX_APK_BYTES = 200 * 1024 * 1024
 MIN_APK_BYTES = 1024
 
 _TAG = re.compile(r"^app-v(\d{1,4})\.(\d{1,4})\.(\d{1,4})\Z")
+
+# The Linux kiosk (mirror-linux/, for the NXP board) is released separately: tag kiosk-linux-vX.Y.Z (a pre-release, like app-v*), one
+# asset glass-panes-kiosk-linux-vX.Y.Z.tar, a bundle of payload.tar.gz + payload.sig (Ed25519). The mirror checks the signature
+# against the release key it has pinned; Home Assistant checks it too when the public key below is set.
+LINUX_TAG = re.compile(r"^kiosk-linux-v(\d{1,4})\.(\d{1,4})\.(\d{1,4})\Z")
+LINUX_MAX_BYTES = 50 * 1024 * 1024
+LINUX_MIN_BYTES = 256
+# The PEM public key of the project's Linux release key (mirror-linux/release-key.pub, made Nov 26, 2026). Home Assistant checks every
+# kiosk bundle against it before sending it to a mirror; the mirror checks it again with its own pinned copy.
+LINUX_RELEASE_PUBLIC_KEY: bytes | None = (
+    b"-----BEGIN PUBLIC KEY-----\n"
+    b"MCowBQYDK2VwAyEAKiWPIxmBD592nBd8W2tIXW9x6aHmu5Y//FfDjEyoe6c=\n"
+    b"-----END PUBLIC KEY-----\n"
+)
+PLATFORMS = {
+    "android": {"tag": _TAG, "asset": "mirror-kiosk-v{v}.apk", "min": MIN_APK_BYTES, "max": MAX_APK_BYTES},
+    "linux": {"tag": LINUX_TAG, "asset": "glass-panes-kiosk-linux-v{v}.tar", "min": LINUX_MIN_BYTES, "max": LINUX_MAX_BYTES},
+}
 _DIGEST = re.compile(r"^sha256:([0-9a-f]{64})\Z")
 _HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 _SIG_BLOCK = re.compile(r"^META-INF/[^/]+\.(RSA|DSA|EC)\Z", re.IGNORECASE)
 
 
-def version_tuple(value: Any) -> tuple[int, int, int] | None:
-    """(0, 13, 0) from "0.13.0" (or "app-v0.13.0"); None for anything else."""
+def version_tuple(value: Any) -> tuple[int, ...] | None:
+    """(0, 13, 0) from "0.13.0" (or "app-v0.13.0"), and (0, 13, 8, 1) from a test build's "0.13.8.1" (it sorts after 0.13.8 and
+    before 0.13.9); None for anything else."""
     if not isinstance(value, str):
         return None
-    match = re.match(r"^(?:app-v)?(\d{1,4})\.(\d{1,4})\.(\d{1,4})\Z", value.strip())
-    return tuple(int(x) for x in match.groups()) if match else None  # type: ignore[return-value]
+    match = re.match(r"^(?:app-v)?(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:\.(\d{1,4}))?\Z", value.strip())
+    return tuple(int(x) for x in match.groups() if x is not None) if match else None
 
 
 def is_newer(latest: Any, installed: Any) -> bool:
@@ -47,21 +67,25 @@ def is_newer(latest: Any, installed: Any) -> bool:
     return a is not None and b is not None and a > b
 
 
-def pick_release(releases: Any) -> dict[str, Any] | None:
-    """The newest usable app release from GitHub's release list, or None.
+def pick_release(releases: Any, platform: str = "android") -> dict[str, Any] | None:
+    """The newest usable kiosk release for a platform from GitHub's release list, or None.
 
-    Usable: tag app-vX.Y.Z, not a draft, with exactly the asset mirror-kiosk-vX.Y.Z.apk, downloaded from this repository's release
-    address, of a sane size, with a SHA-256 published by GitHub. Pre-releases count (app releases always are)."""
+    Usable (Android): tag app-vX.Y.Z, not a draft, with exactly the asset mirror-kiosk-vX.Y.Z.apk, downloaded from this repository's
+    release address, of a sane size, with a SHA-256 published by GitHub. Linux: the same with kiosk-linux-vX.Y.Z and
+    glass-panes-kiosk-linux-vX.Y.Z.tar. Pre-releases count (kiosk releases always are)."""
+    spec = PLATFORMS.get(platform)
+    if spec is None:
+        return None
     best: dict[str, Any] | None = None
     for rel in releases if isinstance(releases, list) else []:
         if not isinstance(rel, dict) or rel.get("draft"):
             continue
         tag = rel.get("tag_name")
-        match = _TAG.match(tag) if isinstance(tag, str) else None
+        match = spec["tag"].match(tag) if isinstance(tag, str) else None
         if not match:
             continue
         version = ".".join(match.groups())
-        name = f"mirror-kiosk-v{version}.apk"
+        name = spec["asset"].format(v=version)
         asset = next((a for a in rel.get("assets") or [] if isinstance(a, dict) and a.get("name") == name), None)
         if asset is None:
             continue                                      # CI attaches the APK a few minutes after the release is made
@@ -70,12 +94,15 @@ def pick_release(releases: Any) -> dict[str, Any] | None:
         digest = _DIGEST.match(asset.get("digest") or "") if isinstance(asset.get("digest"), str) else None
         if not isinstance(url, str) or url != f"{DOWNLOAD_PREFIX}{tag}/{name}":
             continue
-        if not isinstance(size, int) or isinstance(size, bool) or not MIN_APK_BYTES <= size <= MAX_APK_BYTES or digest is None:
+        if not isinstance(size, int) or isinstance(size, bool) or not spec["min"] <= size <= spec["max"] or digest is None:
             continue
         if best is None or version_tuple(version) > version_tuple(best["version"]):  # type: ignore[operator]
             html = rel.get("html_url")
             best = {
                 "version": version,
+                "platform": platform,
+                "asset": name,
+                "max_bytes": spec["max"],
                 "tag": tag,
                 "url": url,
                 "size": size,
@@ -140,11 +167,61 @@ def apk_problem(path: str, expected_sha256: str, expected_size: int | None = Non
     return None
 
 
-def release_summary(can_install: bool, installed: Any, latest: dict[str, Any] | None) -> str | None:
+def bundle_problem(path: str, expected_sha256: str, expected_size: int | None = None, public_key: bytes | None = None) -> str | None:
+    """Checks a downloaded Linux kiosk bundle before it is sent to a mirror. None when good, otherwise a plain reason. Blocking.
+    `public_key` defaults to LINUX_RELEASE_PUBLIC_KEY (read at call time); with none set, the mirror's own check is the only one."""
+    import os
+
+    public_key = public_key if public_key is not None else LINUX_RELEASE_PUBLIC_KEY
+    if not _HEX64.match(expected_sha256 or ""):
+        return "the release does not publish a usable SHA-256 for its kiosk file"
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return "the downloaded kiosk file is missing"
+    if expected_size is not None and size != expected_size:
+        return "the downloaded kiosk file has the wrong size (the download was cut off)"
+    if sha256_file(path) != expected_sha256:
+        return "the downloaded kiosk file does not match the SHA-256 GitHub publishes for it"
+    try:
+        with tarfile.open(path, mode="r:") as tar:
+            members = tar.getmembers()
+            if sorted(m.name for m in members) != ["payload.sig", "payload.tar.gz"] or not all(m.isfile() for m in members):
+                return "the kiosk file is not a Glass Panes kiosk bundle"
+            payload = tar.extractfile("payload.tar.gz").read()          # type: ignore[union-attr]
+            sig = tar.extractfile("payload.sig").read()                 # type: ignore[union-attr]
+    except (tarfile.TarError, OSError, KeyError):
+        return "the kiosk file is not a Glass Panes kiosk bundle"
+    if public_key:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+        try:
+            key = load_pem_public_key(public_key)
+            if not isinstance(key, Ed25519PublicKey):
+                return "the pinned Linux release key is not an Ed25519 key"
+            key.verify(sig, payload)
+        except (InvalidSignature, ValueError):
+            return "the kiosk file is not signed with the Glass Panes release key"
+    return None
+
+
+def file_problem(path: str, release: dict[str, Any]) -> str | None:
+    """The right check for the release's platform."""
+    if release.get("platform") == "linux":
+        return bundle_problem(path, release["sha256"], release["size"])
+    return apk_problem(path, release["sha256"], release["size"])
+
+
+def release_summary(can_install: bool, installed: Any, latest: dict[str, Any] | None, platform: str = "android") -> str | None:
     """The short text under the update in Home Assistant (at most 255 characters)."""
     if latest is None:
         return None
+    if not can_install and platform == "linux":
+        return ("This mirror cannot install updates by itself yet: its kiosk has no release key pinned. Run the installer from a "
+                "release that includes one, over SSH.")[:255]
     if not can_install:
         return ("This mirror cannot install updates by itself yet: that needs the app built into the mirror's Android image "
-                "(mirror-android-3 or later). Until then install this version with adb.")[:255]
+                "(the 2AO image from mirror-android-3 on). Until then install this version with adb.")[:255]
     return f"Home Assistant downloads {latest['tag']}, checks it and sends it to the mirror, which installs it and restarts (about a minute)."[:255]

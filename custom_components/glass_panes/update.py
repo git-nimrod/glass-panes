@@ -5,7 +5,7 @@ Home Assistant download the release's APK from GitHub, check its SHA-256 and rel
 installs it itself and restarts (Manager.mirror_install_app). Nothing is installed unless someone presses Install or calls
 `update.install`: there is no automatic updating.
 
-A mirror can only install by itself when the app is built into its Android image (mirror-android-3 and later; the mirror lists
+A mirror can only install by itself when the app is built into its Android image (the 2AO image from mirror-android-3 on; the mirror lists
 `app_update` in its capabilities). On older images the entity still says a newer version exists, offers no Install button, and its
 summary says to install with adb.
 """
@@ -36,9 +36,12 @@ class DisplayAppUpdate(MirrorControl, UpdateEntity):
 
     _release: dict[str, Any] | None = None
 
+    def _platform(self) -> str:
+        return ((self._status or {}).get("kiosk") or {}).get("platform") or "android"
+
     async def async_update(self) -> None:
         await super().async_update()
-        self._release = await self._manager.app_updater.latest()
+        self._release = await self._manager.app_updater.latest(platform=self._platform())
 
     def _can_install(self) -> bool:
         return mirror_lib.can(self._status, "app_update")
@@ -70,7 +73,7 @@ class DisplayAppUpdate(MirrorControl, UpdateEntity):
     def release_summary(self) -> str | None:
         if not app_update_lib.is_newer(self.latest_version, self.installed_version):
             return None
-        return app_update_lib.release_summary(self._can_install(), self.installed_version, self._release)
+        return app_update_lib.release_summary(self._can_install(), self.installed_version, self._release, self._platform())
 
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         if version is not None and self._release is not None and version != self._release["version"]:

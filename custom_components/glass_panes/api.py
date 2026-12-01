@@ -9,6 +9,7 @@ displays are changed through the websocket API and the services, not here.
     GET  /api/glass_panes/panes/<pane id>     one pane (a saved one wins over the shipped one of the same id)
     GET  /api/glass_panes/displays            the displays
     GET  /api/glass_panes/displays/<id>       one display, with the entity that switches its pane
+    POST /api/glass_panes/displays/<id>/pane  {"pane": id}: the mirror switched panes itself (a swipe); its own login or an admin
     GET  /api/glass_panes/slideshow           the photos in a media folder (signed, shrunk addresses); /photo serves one
     GET  /api/glass_panes/feed                the stories of a saved pane's news feed widget (Home Assistant fetches the feed, with a cache)
     GET  /api/glass_panes/picture_url         a signed address for an image or camera entity's picture; /picture serves it, shrunk
@@ -99,6 +100,35 @@ class DisplayView(HomeAssistantView):
         if display is None:
             return self.json_message("There is no such display", HTTPStatus.NOT_FOUND, "not_found")
         return self.json(display, headers=NO_STORE)
+
+
+class DisplayPaneView(HomeAssistantView):
+    """POST {"pane": id}: the pane a display shows now. The mirror calls it after switching panes itself (a swipe), so its pane selector
+    follows; it is the one change a display's own login may make, and only to its own display. Administrators may use it for any display."""
+
+    url = f"/api/{DOMAIN}/displays/{{display_id}}/pane"
+    name = f"api:{DOMAIN}:display_pane"
+    requires_auth = True
+
+    def __init__(self, manager: Manager) -> None:
+        self._manager = manager
+
+    async def post(self, request, display_id: str):
+        user = request.get(KEY_HASS_USER)
+        own = user is not None and user.id == self._manager.display_login_user(display_id)
+        if user is None or not (user.is_admin or own):
+            return self.json_message("Only this display's own login or an administrator can change its pane", HTTPStatus.FORBIDDEN, "forbidden")
+        try:
+            body = await request.json()
+        except ValueError:
+            return self.json_message("The body must be JSON", HTTPStatus.BAD_REQUEST, "bad_json")
+        pane = body.get("pane") if isinstance(body, dict) else None
+        if not isinstance(pane, str):
+            return self.json_message("Send {\"pane\": \"<pane id>\"}", HTTPStatus.BAD_REQUEST, "bad_pane")
+        problem = await self._manager.set_display_pane(display_id, pane)
+        if problem:
+            return self.json_message(problem, HTTPStatus.NOT_FOUND, "not_found")
+        return self.json({"display": display_id, "pane": pane}, headers=NO_STORE)
 
 
 class MediaListView(HomeAssistantView):
@@ -220,5 +250,5 @@ class FeedView(HomeAssistantView):
 
 
 def views(manager: Manager) -> list[HomeAssistantView]:
-    return [BindingsView(manager), PaneView(manager), DisplaysView(manager), DisplayView(manager), MediaListView(manager), MediaFileView(manager),
+    return [BindingsView(manager), PaneView(manager), DisplaysView(manager), DisplayView(manager), DisplayPaneView(manager), MediaListView(manager), MediaFileView(manager),
             SlideshowListView(manager), PhotoView(manager), PictureUrlView(manager), PictureView(manager), FeedView(manager)]

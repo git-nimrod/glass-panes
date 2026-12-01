@@ -1,6 +1,6 @@
 # Board page: `MIR63A0-00-P1` RevP21 (Qualcomm MSM8916)
 
-One page per board revision: how to recognise it, what works on it with Glass Panes, and the exact commands. This is the board the project's ready-made Android images and the Mirror Kiosk app are tested on (one unit, stock software 1.25.0). Other revisions and what people reported for them are in [Which mirrors work](../compatibility.md#which-mirrors-work).
+One page per board revision: how to recognise it, what works on it with Glass Panes, and the exact commands. This is the board the lemon glass panes 2AO image and the Mirror Kiosk app are tested on (one unit, stock software 1.25.0). Other revisions and what people reported for them are in [Which mirrors work](../compatibility.md#which-mirrors-work).
 
 ## Recognise it
 
@@ -69,7 +69,7 @@ fastboot getvar partition-size:system
 fastboot getvar partition-size:userdata
 ```
 
-**2. Check the image files** (`system.img`, `userdata.sparse` and `SHA256SUMS` from the [`mirror-android-3` release](https://github.com/git-nimrod/glass-panes/releases/tag/mirror-android-3)). Both must match `SHA256SUMS`. The [installer](install-android-lululemon-studio.md#4-run-the-installer) checks this for you, puts in your own adb key and does steps 3 to 5 below by itself.
+**2. Check the image files** (`system.img`, `userdata.sparse` and `SHA256SUMS` from the [lemon glass panes 2AO release](https://github.com/git-nimrod/glass-panes/releases/tag/lemonglass-panes-2ao-v1.0.1226)). Both must match `SHA256SUMS`. The [installer](install-android-lululemon-studio.md#4-run-the-installer) checks this for you, puts in your own adb key and does steps 3 to 5 below by itself.
 
 **3. By hand only: use the project ADB key** ([Install by hand](install-android-lululemon-studio.md#install-by-hand)).
 
@@ -83,7 +83,7 @@ fastboot reboot
 
 `system.img` goes in 4 chunks, about 82 seconds, without `-S`. `userdata` must be sent whole (`-S 0`).
 
-**5. First boot.** With `mirror-android-3` the screen already stays on, the picture is upright and the app is built in: join Wi-Fi and pair the mirror as in [Install by hand](install-android-lululemon-studio.md#install-by-hand), steps 4 and 5. **Images 1 and 2 only** needed these settings (about 3 to 5 minutes after the reboot, when `adb devices -l` lists the mirror as `device`):
+**5. First boot.** With the lemon glass panes 2AO image (and `mirror-android-3`) the screen already stays on, the picture is upright and the app is built in: join Wi-Fi and pair the mirror as in [Install by hand](install-android-lululemon-studio.md#install-by-hand), steps 4 and 5. **Images 1 and 2 only** needed these settings (about 3 to 5 minutes after the reboot, when `adb devices -l` lists the mirror as `device`):
 
 ```bash
 adb shell settings put global stay_on_while_plugged_in 7
@@ -95,7 +95,7 @@ adb shell settings put system user_rotation 3
 
 Use `user_rotation 1` instead of `3` if the picture comes out upside down. Join Wi-Fi in Settings with `scrcpy`, then go on to [part 2: install the Glass Panes app](install-app-lululemon-studio.md).
 
-**Updating `system` only** (from image 1 to image 2; it keeps the app, its settings, Wi-Fi and the key). Going to image 3 is a fresh install with the installer, because its userdata changed:
+**Updating `system` only** (from image 1 to image 2; it keeps the app, its settings, Wi-Fi and the key). Going to image 3 or the lemon glass panes 2AO image is a fresh install with the installer, because its userdata changed:
 
 ```bash
 adb reboot bootloader

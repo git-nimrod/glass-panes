@@ -27,6 +27,17 @@ import kotlin.math.abs
  * The webhook id is never built in: it is set on the mirror (adb ... --es webhook "<id>"), and with none
  * set nothing is sent. GET /presence on port 8099 shows the same numbers and the current settings. The old face/distance fields are still in the JSON (always 0 / -1)
  * so anything reading them keeps working.
+ *
+ * In a dark room (PresenceDark): the change a square must make follows how bright the picture is, with two changed looks in a
+ * row needed when that bar is lowered; after 10 s of a dark picture the camera is asked for its longest exposures (the frame-rate
+ * range that can slow down, and full exposure compensation), and for its normal settings again once the room is lit.
+ * "picture_brightness" (0-255) and "dark_room" in the JSON show it. Every frame also goes to Gestures (swipes, when switched on).
+ *
+ * Another presence sensor (optional, chosen in Home Assistant; capability presence_external): Home Assistant can say someone is
+ * there with /presence/external?on=1, for a room too dark for the camera (a radar sensor, for example). That counts exactly as the
+ * camera seeing someone (the screen lights, swipes unlock, "someone there" holds for presence_hold_s after it says nobody). It
+ * lasts EXTERNAL_MS unless Home Assistant says it again, so it can never stick on if Home Assistant goes away. Without it, the
+ * camera alone decides, as before.
  */
 @Suppress("DEPRECATION")      // the old Camera API is the one that works best on Android 6 with this camera chip
 object Presence {
@@ -40,6 +51,34 @@ object Presence {
     @Volatile var lastSent = ""
     @Volatile var lastFrameMs = 0L         // when the camera last handed over a picture (watchdog)
     @Volatile var cameraRestarts = 0       // times the camera was reopened after dying or going quiet
+    // "someone there" as last told to the screen (PresenceLight; null = not decided yet). Arrival is told on the look that saw the
+    // movement, not on the next once-a-second tick, so the screen lights with no Home Assistant round trip and no polling delay.
+    @Volatile var told: Boolean? = null
+    @Volatile var brightness = -1          // the picture's average brightness in the last look, 0-255 (-1 = no look yet)
+    @Volatile var dark = false             // the camera is on its dark-room settings
+    @Volatile var thresholdNow = 10        // the change a square had to make in the last look
+    private val darkMode = PresenceDark.Mode()
+    private var streak = 0                 // changed looks in a row
+    private var presentSinceMs = 0L        // when "someone there" last turned on (0 = nobody)
+    @Volatile private var externalUntil = 0L  // Home Assistant's own presence sensor says someone is there until then (0 = it does not)
+    private const val EXTERNAL_MS = 15 * 60_000L
+
+    /** Is Home Assistant's presence sensor saying someone is there right now? */
+    fun externalOn(): Boolean = Kiosk.mono() < externalUntil
+
+    /** Home Assistant's presence sensor changed (or says the same again). On counts as the camera seeing someone; off starts the
+     *  usual hold, as if they had just left. */
+    fun setExternal(on: Boolean) {
+        val now = Kiosk.mono()
+        val was = externalOn()
+        if (on) {
+            externalUntil = now + EXTERNAL_MS
+            if (!was) { lastMotionMs = maxOf(lastMotionMs, now); Kiosk.log("presence", "someone there (Home Assistant's sensor)") }
+            handler?.post { if (!present) { present = true; presentSinceMs = now; tell(true) } }
+        } else {
+            if (was) { externalUntil = 0L; lastMotionMs = maxOf(lastMotionMs, now); Kiosk.log("presence", "Home Assistant's sensor: nobody") }
+        }
+    }
 
     private var cam: Camera? = null
     private var thread: HandlerThread? = null
@@ -53,7 +92,16 @@ object Presence {
     private var lastLookMs = 0L
     private var lastReportMs = 0L
     private var sentPresent = false
-    @Volatile private var slow = false
+    @Volatile var slow = false; private set      // read by GestureProbe (test builds)
+    /** Gesture research (test builds): a picture width asked for while the hand cursor runs (0 = the saved preview_w). */
+    @Volatile var gestureW = 0; private set
+
+    /** Gesture research: run the camera at [w] wide for now (0 = back to the saved size), restarting it if that changes anything. */
+    fun useWidth(context: Context, w: Int) {
+        if (gestureW == w) return
+        gestureW = w
+        restart(context)
+    }
     private var failures = 0               // reopen attempts in a row without a picture arriving (for backoff)
     private var reopenPending = false
 
@@ -86,7 +134,8 @@ object Presence {
             try { cam?.setPreviewCallbackWithBuffer(null); cam?.stopPreview(); cam?.release() } catch (e: Throwable) {}
             cam = null
             texture?.release(); texture = null
-            state = "off"; present = false; slow = false; prevGrid = null; failures = 0; reopenPending = false
+            state = "off"; present = false; slow = false; prevGrid = null; failures = 0; reopenPending = false; told = null
+            Kiosk.applyLight()                   // presence off: back to the level asked for
             t.quitSafely()
         }
     }
@@ -113,6 +162,7 @@ object Presence {
         texture?.release(); texture = null
         prevGrid = null
         state = why
+        Kiosk.applyLight()                       // a camera that is not working never keeps the screen dark
         cameraRestarts++
         val wait = minOf(300000L, 5000L * Math.pow(3.0, minOf(failures, 5).toDouble()).toLong())
         failures++
@@ -135,7 +185,7 @@ object Presence {
             val p = c.parameters
             // Motion needs only a rough picture, so a small one is used (default width 320, change it with
             // /presence/size?w=640). 4:3 shapes are preferred.
-            val wantW = ctx?.let { Kiosk.prefs(it).getInt("preview_w", 320) } ?: 320
+            val wantW = if (gestureW > 0) gestureW else ctx?.let { Kiosk.prefs(it).getInt("preview_w", 320) } ?: 320
             val all = p.supportedPreviewSizes
             val four3 = all.filter { it.width * 3 == it.height * 4 }
             val size = (if (four3.isNotEmpty()) four3 else all).minByOrNull { abs(it.width - wantW) }!!
@@ -146,15 +196,9 @@ object Presence {
             // the slowest frame rate it offers (numbers are frames per second x 1000), which saves CPU and
             // memory. "preview_fps" (set with /presence/tune?fps=) picks the range whose top speed is
             // nearest to that many frames a second instead; 0 means the slowest.
-            val wantFps = (ctx?.let { Kiosk.prefs(it).getInt("preview_fps", 0) } ?: 0) * 1000
-            val ranges = p.supportedPreviewFpsRange
-            val chosen = if (wantFps > 0) ranges?.minWithOrNull(compareBy({ abs(it[1] - wantFps) }, { it[0] }))
-                         else ranges?.minWithOrNull(compareBy({ it[1] }, { it[0] }))
-            if (chosen != null) {
-                p.setPreviewFpsRange(chosen[0], chosen[1])
-                fps = "${chosen[0] / 1000}-${chosen[1] / 1000}"
-            }
+            pickFps(p, dark)
             try { c.parameters = p } catch (e: Exception) { fps = "default"; /* keep the camera's own defaults */ }
+            try { Camera.getCameraInfo(id, info); GestureProbe.noteCamera(id, cameras, info, c.parameters, previewSize, fps) } catch (e: Throwable) { }
             texture = SurfaceTexture(10)                  // the picture goes nowhere on screen
             c.setPreviewTexture(texture)
             bufSize = w * h * 3 / 2
@@ -166,20 +210,58 @@ object Presence {
             cam = c
             lastFrameMs = Kiosk.mono()      // the frame watchdog counts from here
             state = "running"
+            Kiosk.applyLight()
         } catch (e: Exception) {
             // let go of a half-opened camera, or every retry fails with "Fail to connect to camera service"
             try { c?.release() } catch (x: Throwable) {}
             if (cam === c) cam = null
             texture?.release(); texture = null
             state = "error: " + (e.message ?: e.javaClass.simpleName).replace("\"", "'")
+            Kiosk.applyLight()
             handler?.postDelayed({ if (state.startsWith("error")) { state = "starting"; open() } }, 30000)
         }
+    }
+
+    /** The frame-rate range: in a dark room the one that can slow down furthest (longer exposures); otherwise "preview_fps" picks
+     *  the range whose top speed is nearest to it, and 0 (the default) the slowest. */
+    private fun pickFps(p: Camera.Parameters, darkRoom: Boolean) {
+        val wantFps = (ctx?.let { Kiosk.prefs(it).getInt("preview_fps", 0) } ?: 0) * 1000
+        val ranges = p.supportedPreviewFpsRange
+        val chosen = if (darkRoom) ranges?.minWithOrNull(compareBy({ it[0] }, { -it[1] }))
+                     else if (wantFps > 0) ranges?.minWithOrNull(compareBy({ abs(it[1] - wantFps) }, { it[0] }))
+                     else ranges?.minWithOrNull(compareBy({ it[1] }, { it[0] }))
+        if (chosen != null) {
+            p.setPreviewFpsRange(chosen[0], chosen[1])
+            fps = "${chosen[0] / 1000}-${chosen[1] / 1000}"
+        }
+    }
+
+    /** Switch the camera to its dark-room settings (longest exposures, full exposure compensation) or back. Live if the camera takes
+     *  it, else with the preview stopped for a moment. */
+    private fun applyDark(darkRoom: Boolean) {
+        val c = cam ?: return
+        try {
+            val p = c.parameters
+            pickFps(p, darkRoom)
+            if (p.maxExposureCompensation > 0) p.exposureCompensation = if (darkRoom) p.maxExposureCompensation else 0
+            try { c.parameters = p }
+            catch (e: RuntimeException) { c.stopPreview(); c.parameters = p; c.startPreview(); repeat(2) { c.addCallbackBuffer(ByteArray(bufSize)) } }
+            dark = darkRoom
+            Kiosk.log("presence", (if (darkRoom) "dark room: longer exposures, " else "room lit: normal camera, ") + "fps $fps, brightness $brightness")
+        } catch (e: Exception) { Kiosk.log("presence", "dark-room settings refused: " + e.javaClass.simpleName) }
     }
 
     // ---- motion: compare a tiny brightness grid with the one from the last look ("scans_per_min", default 120) ----
     private fun look(data: ByteArray) {
         val now = Kiosk.mono()
         lastFrameMs = now; failures = 0
+        GestureProbe.onFrame(data, w, h, now)          // gesture research recording (test builds); does nothing unless asked
+        HandPose.onFrame(data, w, h)                   // gesture research hand cursor (test builds); copies a frame only when asked
+        ctx?.let { c ->                                // swipes look at every frame, not only presence's looks
+            val savedThr = Kiosk.prefs(c).getInt("motion_thr", 10)
+            Gestures.onFrame(c, data, w, h, now, PresenceDark.threshold(brightness, savedThr, dark),
+                if (present && presentSinceMs > 0) now - presentSinceMs else 0L, slow)
+        }
         val prefs = ctx?.let { Kiosk.prefs(it) }
         var perMin = (prefs?.getInt("scans_per_min", 120) ?: 120).coerceIn(1, 240)
         if (slow) perMin = minOf(perMin, (prefs?.getInt("video_scans_per_min", 12) ?: 12).coerceIn(1, 240))
@@ -198,19 +280,38 @@ object Presence {
             }
             grid[gy * gw + gx] = if (n > 0) sum / n else 0
         }
+        brightness = PresenceDark.mean(grid)
+        if (darkMode.update(brightness, now)) applyDark(darkMode.dark)
         prevGrid?.let { prev ->
             // The whole room getting brighter or darker (a lamp, a cloud) shifts every square the same
             // amount; take that shift out so only parts of the picture changing differently count.
             var shift = 0
             for (i in grid.indices) shift += grid[i] - prev[i]
             shift /= grid.size
-            val thr = ctx?.let { Kiosk.prefs(it).getInt("motion_thr", 10) } ?: 10
+            val saved = ctx?.let { Kiosk.prefs(it).getInt("motion_thr", 10) } ?: 10
+            val thr = PresenceDark.threshold(brightness, saved, dark)
+            thresholdNow = thr
             var changed = 0
             for (i in grid.indices) if (abs(grid[i] - prev[i] - shift) > thr) changed++
             motion = changed.toDouble() / grid.size
-            if (motion > 0.03) lastMotionMs = now
+            DarkProbe.onLook(now, prev, grid, brightness, present, dark)          // test builds: the dark-room recording, numbers only
+            streak = if (motion > PresenceDark.shareNeeded(saved, dark)) streak + 1 else 0
+            if (streak >= PresenceDark.looksNeeded(thr, saved)) {
+                lastMotionMs = now
+                if (!present) { present = true; presentSinceMs = now; tell(true) }       // light the screen now, not on the next tick
+            }
         }
         prevGrid = grid
+    }
+
+    /** "someone there" flipped: with "Screen follows presence" on, the screen lights up or dims (PresenceLight). */
+    private fun tell(someone: Boolean) {
+        if (someone == told) return
+        told = someone
+        val c = ctx ?: return
+        if (!Kiosk.screenFollowsPresence(c)) return
+        Kiosk.applyLight(rise = someone)
+        Kiosk.log("presence_screen", if (someone) "someone there: light up" else "nobody: dim")
     }
 
     // ---- once a second: decide "someone there", report to Home Assistant when it matters ----
@@ -219,7 +320,9 @@ object Presence {
         // no picture for 30 s while "running" (the slowest look is every 5 s): the camera went quiet
         if (state == "running" && now - lastFrameMs > 30000) reopen("stalled")
         val holdMs = (ctx?.let { Kiosk.prefs(it).getInt("presence_hold_s", 30) } ?: 30) * 1000L
-        present = now - lastMotionMs < holdMs
+        present = now - lastMotionMs < holdMs || externalOn()
+        if (!present) presentSinceMs = 0L else if (presentSinceMs == 0L) presentSinceMs = now
+        if (state == "running") tell(present)
         val changed = present != sentPresent
         val beatMs = (ctx?.let { Kiosk.prefs(it).getInt("report_interval_s", 60) } ?: 60).coerceIn(10, 3600) * 1000L
         if ((changed && now - lastReportMs >= 2000) || now - lastReportMs >= beatMs) {
@@ -262,7 +365,11 @@ object Presence {
             "\"preview_w\":${p.getInt("preview_w", 320)}," +
             "\"preview_fps\":${p.getInt("preview_fps", 0)}," +
             "\"report_interval_s\":${p.getInt("report_interval_s", 60)}," +
-            "\"webhook_set\":${(p.getString("presence_webhook", "") ?: "").isNotEmpty()}}"
+            "\"webhook_set\":${(p.getString("presence_webhook", "") ?: "").isNotEmpty()}," +
+            "\"screen_follows\":${p.getBoolean("presence_screen", false)}," +
+            "\"away_brightness\":${p.getInt("away_brightness", 0)}," +
+            "\"swipes\":${p.getBoolean("swipes", false)},\"swipe_panes\":[${Gestures.panes(ctx!!).joinToString(",") { "\"$it\"" }}]," +
+            "\"fade_ms\":${p.getInt("presence_fade_ms", 0)}}"
     }
 
     fun json(): String {
@@ -274,6 +381,7 @@ object Presence {
             "\"seconds_since_motion\":${ago(lastMotionMs)},\"state\":\"$state\",\"cameras\":$cameras," +
             "\"hardware_faces\":0,\"preview\":\"$previewSize\",\"fps\":\"$fps\",\"rotation\":0," +
             "\"seconds_since_frame\":${ago(lastFrameMs)},\"camera_restarts\":$cameraRestarts," +
-            "\"last_report\":\"$lastSent\",\"settings\":${settingsJson()}}"
+            "\"last_report\":\"$lastSent\",\"external\":${externalOn()},\"picture_brightness\":$brightness,\"dark_room\":$dark,\"threshold_now\":$thresholdNow," +
+            "\"gestures\":${Gestures.json(ctx)},\"settings\":${settingsJson()}}"
     }
 }

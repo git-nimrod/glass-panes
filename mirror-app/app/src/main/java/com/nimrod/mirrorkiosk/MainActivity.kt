@@ -44,6 +44,8 @@ class MainActivity : Activity() {
 
     private lateinit var view: GeckoView
     private lateinit var root: FrameLayout
+    /** The native renderer (renderer = "native", off by default): draws the pane without starting the browser engine. */
+    private var native: com.nimrod.mirrorkiosk.pane.NativePaneHost? = null
     private var listenSign: ListenSign? = null          // the "the mic is in use" sign (EspServer), above the page
     private lateinit var splash: LinearLayout
     private lateinit var splashText: TextView
@@ -52,8 +54,10 @@ class MainActivity : Activity() {
     private lateinit var barFill: View
     private lateinit var splashStep: TextView           // "3 of 5 · Waiting for Wi-Fi · 42 s"
     private var splashAnim: AnimationDrawable? = null          // only exists while the launch screen is showing
+    private var splashArt = ""                                 // "boot" (starting up) or "tree" (the pairing screen)
     private var errorPageShown = false          // the black "can't reach it" page is what just finished loading
     private lateinit var video: VideoLayer             // the native video over the browser (VideoLayer.kt)
+    private lateinit var camera: com.nimrod.mirrorkiosk.camera.CameraLayer   // a live camera over the browser (camera/CameraLayer.kt)
     private lateinit var session: GeckoSession
     private val retryLoad = Runnable { loadPage() }
     private var lastStartedUri: String? = null          // the address of the load that started last (onPageStart), see onPageStop
@@ -202,12 +206,17 @@ class MainActivity : Activity() {
             // look less often while a video plays, so it stays smooth
             if (s == "starting" || s == "playing") Presence.pause() else Presence.resume()
         }, { Kiosk.log("video", it) })
+        camera = com.nimrod.mirrorkiosk.camera.CameraLayer(root, {
+            val p = Kiosk.prefs(this)
+            val url = p.getString("url", "") ?: ""; val token = p.getString("token", "") ?: ""
+            if (url.isEmpty() || token.isEmpty()) null else try { com.nimrod.mirrorkiosk.pane.NativePaneHost.originOf(url) to token } catch (e: Exception) { null }
+        }, { Kiosk.log("camera", it) })
         showSplash(getString(R.string.splash_starting))
         listenSign = ListenSign(this)
         root.addView(listenSign, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
-        newSession()
+        if (!startNative()) newSession()          // the browser engine starts only when it is needed
         handleIntent(intent, startup = true)
         applyBrightness()
 
@@ -220,6 +229,7 @@ class MainActivity : Activity() {
         Kiosk.main.postDelayed(watchdog, 30_000)
         Kiosk.main.post(netWatch)
         Kiosk.main.postDelayed(aliveTick, 10_000)
+        Kiosk.main.postDelayed(memoryWatch, MemoryWatch.EVERY_MS)
 
         blackWallpaperOnce()
     }
@@ -267,6 +277,33 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Android's "memory is getting tight" warnings. GeckoView 143 only reacts to the background levels and to RUNNING_CRITICAL, but a
+     * kiosk is always in the foreground, so the early warnings (RUNNING_MODERATE, RUNNING_LOW) would reach nobody. Pass those on as a
+     * "free what you can" (at most once a minute; Kiosk.freeEngineMemory).
+     */
+    /** Every two minutes: while Android still says memory is low, tell the engine again (MemoryWatch). */
+    private val memoryWatch = object : Runnable {
+        override fun run() {
+            try {
+                val info = android.app.ActivityManager.RunningAppProcessInfo()
+                android.app.ActivityManager.getMyMemoryState(info)
+                if (MemoryWatch.shouldSignal(info.lastTrimLevel)) Kiosk.signalLowMemory("android trim level is still " + info.lastTrimLevel)
+            } catch (e: Exception) { /* never let this break the screen */ }
+            Kiosk.main.postDelayed(this, MemoryWatch.EVERY_MS)
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            Kiosk.freeEngineMemory("android trim level " + level, minGapMs = 60_000)
+        }
+        // low (10) or worse: the hidden panes kept for quick swiping go first
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) native?.trim("android trim level " + level)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemUi()          // re-apply fullscreen every time we come back
@@ -279,10 +316,139 @@ class MainActivity : Activity() {
         Kiosk.main.removeCallbacks(netWatch)
         Kiosk.main.removeCallbacks(aliveTick)
         Kiosk.main.removeCallbacks(barTick)
+        Kiosk.main.removeCallbacks(memoryWatch)
         Kiosk.main.removeCallbacks(reclaimFront)
         if (Kiosk.activity === this) Kiosk.activity = null
         if (::video.isInitialized) video.stop()          // let go of the decoder with the screen
+        if (::camera.isInitialized) camera.stop(null)
         super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- native pane (Vitro work, phase 1)
+
+    /** Start the native renderer when it is switched on and the mirror is set up. False = use the web player as always. */
+    private fun startNative(): Boolean {
+        val p = Kiosk.prefs(this)
+        val url = p.getString("url", "") ?: ""
+        if (Kiosk.renderer(this) != "native" || url.isEmpty() || p.getBoolean("pairing", false)) return false
+        // Crash breaker: "native_running" is set while native mode starts and cleared once a pane has shown for a minute (or native
+        // hands back to the web player). Still set at the next start = the last run died during native mode. Twice in a row and
+        // the mirror goes back to the web player by itself, so a native bug can never leave it restarting over and over.
+        if (p.getBoolean("native_running", false)) {
+            val strikes = p.getInt("native_strikes", 0) + 1
+            if (strikes >= 2) {
+                p.edit().putInt("native_off_for", AppUpdate.versionCode(this)).putInt("native_strikes", 0).putBoolean("native_running", false).commit()
+                Kiosk.log("native", "the app stopped twice in native mode before it settled: the web player until the next app update")
+                nativeGaveUp = "the app stopped twice in native mode, so this app version uses the web player"
+                return false
+            }
+            p.edit().putInt("native_strikes", strikes).commit()
+        }
+        p.edit().putBoolean("native_running", true).commit()
+        return try {
+            native = com.nimrod.mirrorkiosk.pane.NativePaneHost(root, url, p.getString("token", "") ?: "",
+                onShown = {
+                    hideSplash()
+                    Kiosk.main.postDelayed({ if (native?.drawing == true) nativeSettled() }, 60_000)
+                },
+                toWeb = { why -> Kiosk.main.post { useWebPlayer(why) } },
+                toNative = { closeWebPage() })
+            true
+        } catch (e: Exception) {
+            Kiosk.log("native", "could not start (" + e.javaClass.simpleName + "): web player")
+            false
+        }
+    }
+
+    /** The native renderer handed the screen back: start the browser engine and load the page, as without it. */
+    /** Native mode has shown a pane for a minute without trouble: the crash breaker starts again from zero. */
+    private fun nativeSettled() {
+        Kiosk.prefs(this).edit().putBoolean("native_running", false).putInt("native_strikes", 0).commit()
+    }
+
+    /** A pane the native renderer can't draw: the browser shows it (the native client keeps listening and takes back the next one). */
+    private fun useWebPlayer(why: String) {
+        // posted from park(): two quick swipes can draw the next pane natively before this runs, and that pane needs no browser
+        if (native?.drawing == true) return
+        nativeSettled()
+        nativeGaveUp = why
+        Kiosk.log("native", "web player for this pane: " + why)
+        if (!sessionUp()) newSession()
+        loadPage()
+    }
+
+    /** The native renderer draws again: close the browser page, so the engine lets go of the page's memory. Main thread. */
+    private fun closeWebPage() {
+        Kiosk.main.removeCallbacks(retryLoad)
+        Kiosk.main.removeCallbacks(restartNow)
+        if (::video.isInitialized) video.stop()
+        if (::camera.isInitialized) camera.stop(null)
+        if (sessionUp()) try { view.releaseSession(); session.close() } catch (e: Exception) { /* already gone */ }
+        Kiosk.freeEngineMemory("the native renderer took the screen back")
+        nativeGaveUp = null
+    }
+
+    /** A browser page is open (a session was made and not closed since). */
+    private fun sessionUp(): Boolean = ::session.isInitialized && session.isOpen
+
+    /** What the native renderer is doing, for /status ("off" when the switch is off). */
+    /** The native renderer while it is showing the pane (null in web mode, or after it handed over to the web player). */
+    fun nativePane(): com.nimrod.mirrorkiosk.pane.NativePaneHost? = native?.takeIf { it.active }
+
+    fun nativeStatus(): String = native?.takeIf { it.active }?.status ?: if (Kiosk.renderer(this) == "native") "web player" + (nativeGaveUp?.let { ": $it" } ?: "") else "off"
+
+    /** Why the native renderer handed the screen back this run (shown in /renderer and /status). */
+    private var nativeGaveUp: String? = null
+
+    /**
+     * A picture of what the screen shows now (GET /screen/capture): how Home Assistant sees the mirror, and how the native drawing of a
+     * pane is compared with the web one. Main thread. Native mode draws the app's own views into the picture; web mode asks the browser
+     * engine for its page (its surface cannot be drawn like a view, and a native video on top is not in it). Never the camera, never
+     * kept: [done] gets the picture or a plain reason. [scale] 0.25 to 1 of the screen's size.
+     */
+    /** Gesture research (test builds): the frame a cursor can be drawn in, over the pane (screen captures include it). */
+    fun overlayRoot(): FrameLayout = root
+
+    fun captureScreen(scale: Float, done: (Bitmap?, String?) -> Unit) {
+        val w = (root.width * scale).toInt()
+        val h = (root.height * scale).toInt()
+        if (w <= 0 || h <= 0) { done(null, "the screen is not laid out yet"); return }
+        if (native?.drawing == true || !sessionUp()) {
+            try {
+                // with the screen off Android runs no layout passes, so a pane shown since then has no sizes yet: lay it out here first
+                if (root.isLayoutRequested) {
+                    root.measure(View.MeasureSpec.makeMeasureSpec(root.width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(root.height, View.MeasureSpec.EXACTLY))
+                    root.layout(root.left, root.top, root.right, root.bottom)
+                }
+                val pic = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(pic)
+                canvas.scale(scale, scale)
+                root.draw(canvas)
+                // a video plays in a TextureView, which a software canvas cannot draw: put its current frame in by hand
+                video.frame()?.let { (frame, at) ->
+                    canvas.drawBitmap(frame, null, at, null)
+                    frame.recycle()
+                }
+                done(pic, null)
+            } catch (e: OutOfMemoryError) {
+                done(null, "not enough memory for the picture")
+            }
+            return
+        }
+        try {
+            view.capturePixels().accept({ full ->
+                if (full == null) done(null, "the browser engine gave no picture")
+                else if (scale >= 1f) done(full, null)
+                else {
+                    val small = Bitmap.createScaledBitmap(full, w, h, true)
+                    if (small !== full) full.recycle()
+                    done(small, null)
+                }
+            }, { e -> done(null, "the browser engine could not take the picture (" + (e?.javaClass?.simpleName ?: "no reason") + ")") })
+        } catch (e: Exception) {
+            done(null, "the browser engine could not take the picture (" + e.javaClass.simpleName + ")")
+        }
     }
 
     // ---------------------------------------------------------------- page / session
@@ -364,7 +530,8 @@ class MainActivity : Activity() {
     private var lastCrashMs = 0L
     private var crashesInRow = 0
     private val restartNow = Runnable {
-        try { session.close() } catch (e: Exception) { /* already gone */ }
+        if (native?.drawing == true) { native?.reload(); return@Runnable }
+        if (sessionUp()) try { session.close() } catch (e: Exception) { /* already gone */ }
         newSession()
         loadPage()
     }
@@ -397,6 +564,8 @@ class MainActivity : Activity() {
     private fun loadPage() {
         val p = Kiosk.prefs(this)
         val url = p.getString("url", "") ?: ""
+        if (native?.drawing == true && url.isNotEmpty() && !p.getBoolean("pairing", false)) { native?.reload(); return }
+        if (!sessionUp()) newSession()
         if (url.isEmpty() || p.getBoolean("pairing", false)) {          // nothing to show yet (or pairing again): show the pairing code instead of staying blank
             showPairingScreen()
             return
@@ -424,10 +593,11 @@ class MainActivity : Activity() {
         val ip = PairLogic.localAddress()
         val text = getString(R.string.splash_pairing, PairLogic.pretty(Kiosk.pair.code)) +
             (if (ip.isNotEmpty()) "\n" + getString(R.string.splash_pairing_address, ip) else "")
-        showSplash(text)
+        showSplash(text, "tree")
     }
 
     fun reloadPage() {
+        if (::camera.isInitialized) camera.stop(null)    // the new page asks again if its pane has a camera
         // A full load (rather than a plain reload) also re-supplies the token if storage was wiped.
         loadPage()
     }
@@ -509,14 +679,21 @@ class MainActivity : Activity() {
      * Frames boot_00 .. boot_20 (res/drawable-nodpi), read when the launch screen is shown and dropped again when
      * it is hidden: all of them decoded take about 11 MB, which a mirror with ~950 MB should not hold for nothing.
      */
-    private fun loadSplashFrames(): AnimationDrawable {
+    private fun loadSplashFrames(art: String = "boot"): AnimationDrawable {
         val frames = ArrayList<android.graphics.drawable.Drawable>()
         while (true) {
-            val id = resources.getIdentifier("boot_%02d".format(frames.size), "drawable", packageName)
+            val id = resources.getIdentifier(art + "_%02d".format(frames.size), "drawable", packageName)
             if (id == 0) break
             frames.add(resources.getDrawable(id, theme))
         }
         val anim = AnimationDrawable()
+        if (art == "tree") {
+            // the pairing screen: the lemon glass panes tree rustling, 24 frames at 10 fps on a loop (owner, Nov 30, 2026; made by
+            // the same script as the image's boot animation)
+            for (f in frames) anim.addFrame(f, 100)
+            anim.isOneShot = false
+            return anim
+        }
         for ((i, f) in frames.withIndex()) {
             // like the original animation: the first frame (empty) and the last (the finished logo) hold longer
             anim.addFrame(f, when (i) { 0 -> 1050; frames.size - 1 -> 1650; else -> 60 })
@@ -550,15 +727,22 @@ class MainActivity : Activity() {
         }
     }
 
-    fun showSplash(message: String) {
+    fun showSplash(message: String, art: String = "boot") {
         splashText.text = message
         Kiosk.main.removeCallbacks(barTick)
         Kiosk.main.post(barTick)
         splash.animate().cancel()
         splash.alpha = 1f
         if (splash.visibility != View.VISIBLE) splash.visibility = View.VISIBLE
-        if (splashAnim == null) {
-            splashAnim = loadSplashFrames().also { splashPic.setImageDrawable(it) }
+        if (splashAnim == null || splashArt != art) {
+            splashAnim?.stop()
+            splashArt = art
+            val lp = splashPic.layoutParams
+            val picW = minOf((resources.displayMetrics.widthPixels * 0.7f).toInt(), 720)
+            // the tree is nearly square; a little narrower than the old wide logo so the code under it stays big
+            if (art == "tree") { lp.width = picW * 7 / 10; lp.height = lp.width * 392 / 400 } else { lp.width = picW; lp.height = picW * 270 / 480 }
+            splashPic.layoutParams = lp
+            splashAnim = loadSplashFrames(art).also { splashPic.setImageDrawable(it) }
         }
         splash.post { splashAnim?.let { if (!it.isRunning) it.start() } }
     }
@@ -608,6 +792,11 @@ class MainActivity : Activity() {
 
     fun stopVideo() = video.stop()
 
+    /** A live camera over the page, in the box its widget asked for (camera/CameraLayer.kt). null = playing, else why not. */
+    fun startCamera(entity: String, box: com.nimrod.mirrorkiosk.camera.CameraLogic.Box, look: com.nimrod.mirrorkiosk.camera.CameraView.Look): String? = camera.start(entity, box, look)
+    fun stopCamera(entity: String?) = camera.stop(entity)
+    val cameraStatus: String get() = if (::camera.isInitialized) camera.status else com.nimrod.mirrorkiosk.camera.CameraLogic.statusJson(null, "stopped")
+
     // ---------------------------------------------------------------- screen
 
     /** Make the (invisible-anyway) home wallpaper plain black, once, so no green leaf flashes at boot. */
@@ -638,14 +827,50 @@ class MainActivity : Activity() {
         }
     }
 
-    /** 0..100 percent window brightness, or -1 for the system default. */
-    fun applyBrightness() {
+    /** 0..100 percent window brightness, or -1 for the system default. With "Screen follows presence" on, the away level while
+     *  nobody is there (Kiosk.shownBrightness); Kiosk.brightnessPct stays the level asked for. */
+    fun applyBrightness(rise: Boolean = false) {
+        rising?.let { Kiosk.main.removeCallbacks(it) }          // any other change of light stops a rise that is still going
+        rising = null
+        val pct = Kiosk.shownBrightness(this)
+        val ms = Kiosk.riseMs(this)
+        val from = shownPct
+        // someone walked up and Fade in is set: go up from the away level over ms (PresenceLight.rise) instead of at once
+        val to = if (pct < 0) systemPct() else pct.toFloat()
+        if (rise && ms > 0 && from >= 0f && to > from) {
+            val began = Kiosk.mono()
+            val step = object : Runnable {
+                override fun run() {
+                    val gone = Kiosk.mono() - began
+                    if (gone >= ms) { rising = null; setWindowLevel(pct.toFloat()); return }
+                    setWindowLevel(PresenceLight.rise(from, to, gone, ms))
+                    Kiosk.main.postDelayed(this, PresenceLight.RISE_STEP_MS)
+                }
+            }
+            rising = step
+            step.run()
+            return
+        }
+        setWindowLevel(pct.toFloat())
+    }
+
+    private var rising: Runnable? = null
+    private var shownPct = -1f            // the level last put on the window (-1 = Android's own)
+
+    /** 0..100 on the window, or below 0 for Android's own level. */
+    private fun setWindowLevel(pct: Float) {
         val lp = window.attributes
         lp.screenBrightness =
-            if (Kiosk.brightnessPct < 0) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-            else Kiosk.brightnessPct.coerceIn(0, 100) / 100f
+            if (pct < 0f) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            else pct.coerceIn(0f, 100f) / 100f
         window.attributes = lp
+        shownPct = if (pct < 0f) -1f else pct.coerceIn(0f, 100f)
     }
+
+    /** Android's own brightness as 0..100 (the end of a rise when nothing was asked for). */
+    private fun systemPct(): Float = try {
+        android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) * 100f / 255f
+    } catch (e: Exception) { 100f }
 
     @Suppress("DEPRECATION")
     private fun hideSystemUi() {
@@ -664,8 +889,9 @@ class MainActivity : Activity() {
 
         private var runtime: GeckoRuntime? = null
         /** The engine switches the running engine was started with (EngineConfig); /engine says when saved ones differ. */
-        @Volatile var engineGpu = true
-        @Volatile var engineCrash = true
+        @Volatile var engineRunning = EngineConfig.Settings()
+        val engineGpu: Boolean get() = engineRunning.gpuProcess
+        val engineCrash: Boolean get() = engineRunning.crashHelper
 
         /**
          * Brings the page back to the front, over whatever app is there, and puts the app's own rotation back (the other app may
@@ -688,19 +914,27 @@ class MainActivity : Activity() {
                 .remoteDebuggingEnabled(debuggable)
                 .aboutConfigEnabled(debuggable)
                 .consoleOutput(true)
-            // the memory switches (EngineConfig, GET /engine/tune): both off by default, so no file and no change unless chosen
             val p = Kiosk.prefs(ctx)
-            engineGpu = p.getBoolean("engine_gpu_process", true)
-            engineCrash = p.getBoolean("engine_crash_helper", true)
-            val yaml = EngineConfig.yaml(engineGpu, engineCrash)
+            // One CSS pixel = one glass pixel. The board reports 240 dpi, so the engine would otherwise make the page 720x1280 CSS
+            // pixels and the player would shrink its 1080x1920 canvas by 2/3 to fit, leaving every line and letter edge to land
+            // between physical pixels. At density 1 the window is 1080x1920 and the canvas is drawn unscaled. Only for the Glass
+            // Panes player (or no address yet, as before pairing): any other page someone points the app at keeps Android's size.
+            val savedUrl = p.getString("url", "") ?: ""
+            if (savedUrl.isEmpty() || savedUrl.contains("/glass_panes/player/")) {
+                builder.displayDensityOverride(1.0f)
+                Kiosk.log("engine", "density 1 (one CSS pixel per glass pixel)")
+            }
+            // the memory switches (EngineConfig, GET /engine/tune): all as Firefox has them by default, so no file and no change unless chosen
+            engineRunning = Kiosk.engineSettings(ctx)
+            val yaml = EngineConfig.yaml(engineRunning)
             if (yaml != null) {
                 try {
                     val f = java.io.File(ctx.filesDir, "geckoview-config.yaml")
                     f.writeText(yaml)
                     builder.configFilePath(f.path)
-                    Kiosk.log("engine", "gpu_process=" + engineGpu + " crash_helper=" + engineCrash)
+                    Kiosk.log("engine", EngineConfig.json(engineRunning, false))
                 } catch (e: Exception) {
-                    engineGpu = true; engineCrash = true
+                    engineRunning = EngineConfig.Settings()
                     Kiosk.log("engine", "could not write the engine settings (" + e.javaClass.simpleName + "); started as Firefox has them")
                 }
             }

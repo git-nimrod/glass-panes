@@ -1,0 +1,112 @@
+{
+ "about": "Made by the player",
+ "results": {
+  "sets": [
+   {
+    "home": {
+     "lat": 41.900000000000006,
+     "lon": -87.75
+    },
+    "radius_km": 22.19999999999992,
+    "planes": [
+     {
+      "callsign": "dal9",
+      "flight": "DL9",
+      "from": "ATL",
+      "alt": 1200,
+      "km": 3.2,
+      "lat": 41.8,
+      "lon": -87.6,
+      "ground": false,
+      "id": "DAL9",
+      "bearing": 131.77790700592175
+     },
+     {
+      "callsign": "UAL123",
+      "flight": "UA123",
+      "airline": "United",
+      "from": "ORD",
+      "to": "SFO",
+      "fromCity": "Chicago",
+      "toCity": "San Francisco",
+      "alt": 35975,
+      "speed": 452,
+      "heading": 270,
+      "km": 12.34,
+      "aircraft": "Boeing 737-924(ER)",
+      "lat": 41.9,
+      "lon": -87.9,
+      "ground": false,
+      "id": "UAL123",
+      "bearing": 270.05008745750877
+     }
+    ],
+    "featured": "DAL9"
+   },
+   {
+    "home": {
+     "lat": 41.88,
+     "lon": -87.63
+    },
+    "radius_km": 25,
+    "planes": [
+     {
+      "callsign": "SWA12",
+      "km": 8.4,
+      "bearing": 45,
+      "heading": 91,
+      "alt": 5100,
+      "id": "SWA12",
+      "from": "MDW",
+      "to": "DEN",
+      "fromCity": "Chicago Midway",
+      "toCity": "Denver",
+      "speed": 270,
+      "aircraft": "Boeing 737-8H4",
+      "lat": 41.9,
+      "lon": -87.55
+     },
+     {
+      "callsign": "AAL7",
+      "from": "ORD",
+      "to": "LAX",
+      "km": 20,
+      "id": "AAL7",
+      "bearing": 200,
+      "heading": 10,
+      "alt": 31000
+     }
+    ],
+    "featured": "SWA12"
+   },
+   {
+    "home": null,
+    "radius_km": null,
+    "planes": [],
+    "featured": null
+   }
+  ],
+  "names": [
+   "Boeing 777",
+   "Airbus A380",
+   "Embraer E175",
+   "",
+   "",
+   "Cessna 172S"
+  ],
+  "bearings": [
+   {
+    "bearing": 275.77262208423485,
+    "km": 22.460051421284188
+   },
+   {
+    "bearing": 44.99563645534488,
+    "km": 157.24938127194397
+   },
+   {
+    "bearing": 288.3360635546533,
+    "km": 5572.804938677738
+   }
+  ]
+ }
+}

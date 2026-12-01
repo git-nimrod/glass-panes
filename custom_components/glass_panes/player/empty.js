@@ -26,7 +26,7 @@ export function updateNotice(pane, doc = document) {
   box.id = 'empty-notice';
   box.setAttribute('role', 'status');
   box.textContent = text;
-  box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(70vw,640px);text-align:center;font:400 28px/1.4 system-ui,sans-serif;color:#8a8a8a;transition:opacity 4s;opacity:1;z-index:5;pointer-events:none';
+  box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(70vw,960px);text-align:center;font:400 clamp(28px,3.9vmin,42px)/1.4 system-ui,sans-serif;color:#8a8a8a;transition:opacity 4s;opacity:1;z-index:5;pointer-events:none';
   doc.body.appendChild(box);
   const mine = box;
   timer = setTimeout(() => { mine.style.opacity = '0'; setTimeout(() => mine.remove(), 4500); }, NOTICE_MINUTES * 60000);

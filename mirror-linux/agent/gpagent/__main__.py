@@ -1,0 +1,130 @@
+"""Start the agent: python3 -m gpagent [--host 0.0.0.0] [--port 8099]
+
+systemd runs this as gp-agent.service. It serves the control server and runs the watchdog every 5 seconds.
+
+Change a setting by hand on the mirror (the Linux version of the Android app's `adb ... --es webhook <id>`), then restart the agent:
+    sudo glass-panes set presence_webhook <id>
+    sudo systemctl restart gp-agent
+Names: presence_webhook, alive_webhook, button_webhook, key, pairing (on/off: accept /pair again), native_video (on/off),
+default_brightness (0-100), button_tap / button_double / button_hold (none, screen or reload),
+presence_screen (on/off: the screen lights when someone is there and dims after the hold time), away_brightness (0-100).
+The value is never printed back.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import threading
+import time
+
+from .agent import Agent
+from .paths import Paths
+from .server import make_server
+from .settings import Settings
+
+SETTABLE = {"presence_webhook": str, "alive_webhook": str, "button_webhook": str, "key": str, "pairing": "bool",
+            "native_video": "bool", "default_brightness": int, "presence_screen": "bool", "away_brightness": int,
+            "button_tap": ("none", "screen", "reload"), "button_double": ("none", "screen", "reload"),
+            "button_hold": ("none", "screen", "reload"),
+            "gesture_rot": ("0", "90", "180", "270"), "gesture_mirror": "bool"}      # which way swipes go (see the install guide)
+
+
+def set_setting(name: str, value: str) -> int:
+    kind = SETTABLE.get(name)
+    if kind is None:
+        print("unknown name; use one of: " + ", ".join(SETTABLE), file=sys.stderr)
+        return 2
+    if isinstance(kind, tuple):
+        if value not in kind:
+            print("use one of: " + ", ".join(kind), file=sys.stderr)
+            return 2
+        parsed: object = value
+    elif kind == "bool":
+        if value not in ("on", "off"):
+            print("use on or off", file=sys.stderr)
+            return 2
+        parsed = value == "on"
+    elif kind is int:
+        try:
+            parsed = int(value)
+        except ValueError:
+            parsed = -1
+        if not 0 <= parsed <= 100:
+            print("use a number from 0 to 100", file=sys.stderr)
+            return 2
+    else:
+        parsed = value.strip()
+    Settings(Paths.from_env().settings).update(**{name: parsed})
+    print(f"{name} saved. Restart the agent to use it: sudo systemctl restart gp-agent")
+    return 0
+
+TICK_S = 5
+
+
+# seconds between the extra brightness settings after start (at about 10 s, 30 s and 60 s)
+BOOT_LIGHT_AGAIN_S = (10, 20, 30)
+
+
+def main() -> None:
+    if len(sys.argv) >= 2 and sys.argv[1] == "set":
+        if len(sys.argv) != 4:
+            print("usage: glass-panes set <name> <value>", file=sys.stderr)
+            sys.exit(2)
+        sys.exit(set_setting(sys.argv[2], sys.argv[3]))
+    ap = argparse.ArgumentParser(prog="gpagent")
+    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--port", type=int, default=8099)
+    args = ap.parse_args()
+
+    agent = Agent(Paths.from_env())
+    server = make_server(agent, args.host, args.port)
+    agent.boot.reach("server")
+    agent.log("server_up", f"port {args.port}")
+    agent.write_browser_policy()
+    if agent.screen_on():
+        agent.apply_light()      # LemonadeMirror boots dark; the pairing screen or the pane must be visible
+
+    def light_again() -> None:              # LemonadeMirror's screen-off.service can set the light to 0 after we start
+        for wait in BOOT_LIGHT_AGAIN_S:
+            time.sleep(wait)
+            try:
+                if agent.screen_on():
+                    agent.apply_light()
+            except Exception as e:          # noqa: BLE001
+                agent.log("brightness_error", type(e).__name__)
+
+    threading.Thread(target=light_again, name="boot-light", daemon=True).start()
+
+    def watchdog() -> None:
+        while True:
+            try:
+                agent.tick()
+            except Exception as e:          # noqa: BLE001 - the watchdog must never die
+                agent.log("watchdog_error", type(e).__name__)
+            time.sleep(TICK_S)
+
+    threading.Thread(target=watchdog, name="watchdog", daemon=True).start()
+
+    if "presence" in agent.capabilities() and agent.presence.enabled():
+        agent.presence.start()
+
+    def presence_clock() -> None:              # "someone there" and the reports to Home Assistant, once a second
+        while True:
+            try:
+                agent.presence.tick()
+            except Exception as e:             # noqa: BLE001
+                agent.log("presence_error", type(e).__name__)
+            time.sleep(1)
+
+    threading.Thread(target=presence_clock, name="presence", daemon=True).start()
+    threading.Thread(target=agent.button.run_forever, name="button", daemon=True).start()
+    agent.cast_server.apply()               # casting from phones: nothing unless Home Assistant switched it on
+    agent.esp.apply()                       # starts port 6053 only if Home Assistant switched the proxy or voice on
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

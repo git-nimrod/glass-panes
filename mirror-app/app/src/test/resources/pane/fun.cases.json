@@ -1,0 +1,412 @@
+{
+ "about": "Shared cases for the decorations (fun.js rng, sparkleLayout, petalLayout); the answers in fun.expected.json are the player's own",
+ "seeds": [
+  "",
+  "a",
+  "sparkles",
+  "sparklesmirrorw12026-11-24",
+  "petalsé🌸long seed text with spaces 1234567890"
+ ],
+ "sparkles": [
+  {
+   "o": {},
+   "w": 240,
+   "h": 600,
+   "seed": "sparklesmirrorw1"
+  },
+  {
+   "o": {
+    "count": 30,
+    "stars": 6,
+    "palette": "gold",
+    "star_palette": "ice"
+   },
+   "w": 1080,
+   "h": 1920,
+   "seed": "sparklesp1w22026-11-24"
+  },
+  {
+   "o": {
+    "count": 40,
+    "keep_middle": true,
+    "min_size": 8,
+    "max_size": 50
+   },
+   "w": 1080,
+   "h": 1920,
+   "seed": "x"
+  },
+  {
+   "o": {
+    "count": 5,
+    "palette": "custom",
+    "colors": [
+     "#123456",
+     "bad",
+     "#abcdef"
+    ],
+    "stars": 3,
+    "star_colors": [
+     "#ff0000"
+    ],
+    "star_palette": "custom"
+   },
+   "w": 300,
+   "h": 300,
+   "seed": "own"
+  },
+  {
+   "o": {
+    "count": 0,
+    "stars": 60,
+    "star_min_size": 40,
+    "star_max_size": 20
+   },
+   "w": 500,
+   "h": 900,
+   "seed": "stars"
+  },
+  {
+   "o": {
+    "count": 99,
+    "palette": "nope",
+    "colors": [
+     "#00ff00"
+    ]
+   },
+   "w": 20,
+   "h": 20,
+   "seed": "tiny"
+  }
+ ],
+ "petals": [
+  {
+   "o": {},
+   "w": 1000,
+   "h": 800,
+   "seed": "petalsmirrorw3"
+  },
+  {
+   "o": {
+    "count": 40,
+    "speed": "fast",
+    "palette": "autumn",
+    "min_size": 10,
+    "max_size": 44
+   },
+   "w": 1080,
+   "h": 1920,
+   "seed": "petalsp2w42026-11-24"
+  },
+  {
+   "o": {
+    "count": 3,
+    "speed": "medium",
+    "palette": "custom",
+    "colors": [
+     "#ffffff"
+    ]
+   },
+   "w": 50,
+   "h": 50,
+   "seed": "small"
+  },
+  {
+   "o": {
+    "count": 100,
+    "speed": "warp"
+   },
+   "w": 400,
+   "h": 800,
+   "seed": "many"
+  }
+ ],
+ "digits": [
+  "9:05",
+  "12:34",
+  "00:00",
+  "7:8",
+  "1 0",
+  "x:y"
+ ],
+ "weather": [
+  [
+   "sunny",
+   72.4,
+   "°F"
+  ],
+  [
+   "clear-night",
+   "18",
+   "°C"
+  ],
+  [
+   "partlycloudy",
+   null,
+   null
+  ],
+  [
+   "snowy-rainy",
+   "",
+   ""
+  ],
+  [
+   "lightning-rainy",
+   "abc",
+   "°"
+  ],
+  [
+   "made-up-thing",
+   3.5,
+   "K"
+  ],
+  [
+   null,
+   null,
+   null
+  ],
+  [
+   "windy-variant",
+   -0.5,
+   null
+  ],
+  [
+   "fog",
+   "  ",
+   null
+  ]
+ ],
+ "lines": [
+  {},
+  {
+   "art": "cat"
+  },
+  {
+   "art": "nope"
+  },
+  {
+   "art": "custom",
+   "text": "a\tb\r\nline two\n\n  \n"
+  },
+  {
+   "text": "just text"
+  },
+  {
+   "art": "custom"
+  },
+  {
+   "art": "custom",
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl\nl"
+  }
+ ],
+ "fit": [
+  [
+   [
+    "abc"
+   ],
+   400,
+   300
+  ],
+  [
+   [
+    "########################################",
+    "########################################",
+    "########################################",
+    "########################################",
+    "########################################"
+   ],
+   1000,
+   200
+  ],
+  [
+   [],
+   100,
+   100
+  ],
+  [
+   [
+    "_"
+   ],
+   10,
+   10
+  ],
+  [
+   [
+    "aaaaaaaaaaaa",
+    "b"
+   ],
+   240,
+   600
+  ]
+ ],
+ "radar_every": [
+  [
+   null,
+   null
+  ],
+  [
+   null,
+   0
+  ],
+  [
+   "camera.x",
+   null
+  ],
+  [
+   "image.y",
+   ""
+  ],
+  [
+   "image.y",
+   10
+  ],
+  [
+   "camera.x",
+   45
+  ],
+  [
+   "camera.x",
+   "90"
+  ],
+  [
+   null,
+   "abc"
+  ]
+ ],
+ "fresh": [
+  [
+   "https://x.test/r.png",
+   1764547200999
+  ],
+  [
+   "https://x.test/r.png?a=1",
+   5
+  ]
+ ],
+ "radar_time": [
+  [
+   null,
+   123
+  ],
+  [
+   {
+    "entity_id": "image.radar",
+    "state": "2026-11-24T18:42:10+00:00"
+   },
+   5
+  ],
+  [
+   {
+    "entity_id": "camera.radar",
+    "state": "idle"
+   },
+   7
+  ],
+  [
+   {
+    "entity_id": "image.radar",
+    "state": "unknown"
+   },
+   9
+  ]
+ ],
+ "ponds": [
+  {
+   "set": "monet",
+   "o": {},
+   "w": 1000,
+   "h": 300,
+   "seed": "pondmirrorw52026-11-24"
+  },
+  {
+   "set": "monet",
+   "o": {
+    "clusters": 12,
+    "per_cluster": 8,
+    "accents": 4,
+    "edge": 12,
+    "size": 120
+   },
+   "w": 1080,
+   "h": 600,
+   "seed": "pondx"
+  },
+  {
+   "set": "monet",
+   "o": {
+    "depth": false,
+    "size": 600
+   },
+   "w": 1080,
+   "h": 400,
+   "seed": "big"
+  },
+  {
+   "set": "own",
+   "pieces": [
+    {
+     "id": "a",
+     "role": "base",
+     "w": 300,
+     "h": 120
+    },
+    {
+     "id": "b",
+     "role": "base",
+     "w": 200,
+     "h": 90
+    },
+    {
+     "id": "f",
+     "role": "accent",
+     "w": 80,
+     "h": 60
+    },
+    {
+     "id": "g",
+     "role": "edge",
+     "w": 90,
+     "h": 200
+    },
+    null,
+    {
+     "id": "bad",
+     "role": "base",
+     "w": 0,
+     "h": 10
+    }
+   ],
+   "o": {
+    "clusters": 3
+   },
+   "w": 800,
+   "h": 260,
+   "seed": "own"
+  },
+  {
+   "set": "own",
+   "pieces": [
+    {
+     "id": "f",
+     "role": "accent",
+     "w": 80,
+     "h": 60
+    }
+   ],
+   "o": {},
+   "w": 600,
+   "h": 200,
+   "seed": "only accents"
+  },
+  {
+   "set": "monet",
+   "o": {
+    "clusters": 0,
+    "edge": 5
+   },
+   "w": 500,
+   "h": 100,
+   "seed": "edges"
+  }
+ ]
+}

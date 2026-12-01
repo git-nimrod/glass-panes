@@ -152,11 +152,14 @@ export const DEFAULTS = {
   sparkles: { w: 240, h: 600, options: { count: 10 } },
   radar: { w: 560, h: 560, style: { size: 22 }, options: {} },
   ascii_art: { w: 480, h: 320, options: { art: 'coffee', look: 'green', scanlines: true } },
+  countdown: { w: 400, h: 280, options: { target: '12-25', label: 'Christmas' } },
   petals: { w: 1000, h: 800, options: { count: 14 } },
   moon: { w: 360, h: 440, options: {} },
   flights: { w: 1000, h: 240, options: {} },
   art_pond: { w: 1000, h: 320, options: {} },
   rss: { w: 760, h: 200, auto_height: true, style: { size: 26 }, options: { max_stories: 3 } },
+  ha_dashboard: { w: 1000, h: 1000, options: { hide_header: true, transparent: true, dark: true } },
+  camera: { w: 640, h: 360, options: { look: 'rounded' } },
 };
 
 /** Where a new widget goes: the first free grid spot from the top, so it never lands exactly on another one. */
@@ -245,9 +248,10 @@ export function candidatesFor(entityId, state, registry) {
     if (type === 'progress_ring' && !looksNumeric(state)) continue;
     out.push({ type, label: spec.label, slot, kind: def.kind === 'feeds' ? 'entities' : def.kind, generic });
   }
+  // a camera offers the live picture first, then its still (image);
   // an entity-specific widget first, the any-entity "value" last; a sports sensor prefers the sports widget over a plain progress ring.
   // The ring goes first only for something that really is a percentage (battery, humidity, a % unit); otherwise the plain value wins.
-  const rank = (c) => (c.type === 'image' ? -2 : c.type === 'sports' ? -1 : c.type === 'progress_ring' ? (looksPercent(state) ? 0 : 3) : c.generic ? 2 : 0);
+  const rank = (c) => (c.type === 'camera' ? -3 : c.type === 'image' ? -2 : c.type === 'sports' ? -1 : c.type === 'progress_ring' ? (looksPercent(state) ? 0 : 3) : c.generic ? 2 : 0);
   return out.sort((a, b) => rank(a) - rank(b));
 }
 
@@ -680,5 +684,125 @@ export function withLook(widget, looks, id, defaults = {}) {
   const out = { ...widget, options, style };
   if (!Object.keys(options).length) delete out.options;
   if (!Object.keys(style).length) delete out.style;
+  return cardBox(calendarGridBox(out, widget));
+}
+
+// Flip cards fill their box, so picking a card look gives the box a card-like shape: at least this wide, and at least this tall for
+// its width (only ever bigger, kept on the canvas, "grow to fit" off). A Date line is 40 px tall; a card stack in that would be tiny.
+const CARD_MIN = { stack: { w: 320, ratio: 1.0 }, big: { w: 320, ratio: 0.9 }, row: { w: 520, ratio: 0.3 }, flip: { w: 440, ratio: 0.5 }, sticky: { w: 480, ratio: 0.5 } };
+export function cardBox(widget) {
+  const o = widget.options || {};
+  let m = widget.type === 'date' ? CARD_MIN[o.cards] : widget.type === 'clock' && o.style === 'flip' ? CARD_MIN.flip
+    : widget.type === 'todo_list' && o.look === 'sticky' ? CARD_MIN.sticky : null;      // sticky notes fill a fixed box too
+  if (!m) return widget;
+  const out = { ...widget };
+  delete out.auto_height;
+  out.w = Math.min(CANVAS_W, Math.max(out.w || 0, m.w));
+  out.h = Math.min(CANVAS_H, Math.max(out.h || 0, Math.ceil(out.w * m.ratio / GRID) * GRID));
+  out.x = Math.max(0, Math.min(out.x || 0, CANVAS_W - out.w));
+  out.y = Math.max(0, Math.min(out.y || 0, CANVAS_H - out.h));
   return out;
+}
+
+// A calendar grid fills its box exactly (it never grows to fit), so picking a grid look gives the box room for one: "grow to fit" off,
+// and at least this size (wider boxes keep their width; a box is only ever made bigger, and kept on the canvas).
+const CAL_GRID_MIN = { month: { w: 480, ratio: 0.85 }, two_weeks: { w: 600, ratio: 0.5 }, week: { w: 600, ratio: 0.4 } };
+export function calendarGridBox(widget, before) {
+  if (widget.type !== 'calendar_agenda') return widget;
+  const m = CAL_GRID_MIN[(widget.options || {}).view];
+  // back from a grid to the list: the list grows to fit its events again, as a new calendar widget does
+  if (!m) return before && CAL_GRID_MIN[(before.options || {}).view] ? { ...widget, auto_height: true } : widget;
+  const out = { ...widget };
+  delete out.auto_height;
+  out.w = Math.min(CANVAS_W, Math.max(out.w || 0, m.w));
+  out.h = Math.min(CANVAS_H, Math.max(out.h || 0, Math.ceil(out.w * m.ratio / GRID) * GRID));
+  out.x = Math.max(0, Math.min(out.x || 0, CANVAS_W - out.w));
+  out.y = Math.max(0, Math.min(out.y || 0, CANVAS_H - out.h));
+  return out;
+}
+
+// ---------------------------------------------------------------- Home Assistant dashboards (New pane, From a dashboard; the dashboard widget)
+
+/** The views of a dashboard's config (lovelace/config) as [{path, title}]: a view's own path, else its number, like Home Assistant's address. */
+export function dashboardViews(config) {
+  const views = (config && Array.isArray(config.views)) ? config.views : [];
+  return views.map((v, i) => ({ path: (v && typeof v.path === 'string' && v.path) ? v.path : String(i), title: (v && v.title) || ('View ' + (i + 1)), subview: !!(v && v.subview) }));
+}
+
+/** A dashboard widget's address from a dashboard (its url_path, null or '' for the default one) and a view path. */
+export function dashboardPath(urlPath, viewPath) {
+  return (urlPath || 'lovelace') + (viewPath != null && viewPath !== '' ? '/' + viewPath : '');
+}
+
+// The cards the mirror app draws itself (Vitro's own lists, mirror-app/vitro compat/VitroSupport.kt: CORE_CARD_TYPES and HACS_CARD_TYPES).
+// Anything else on a view is drawn by Home Assistant's frontend in a browser box on the mirror. A guide for the builder only: the app
+// decides for itself, and some options of a listed card (an entities card's header, say) also need the browser.
+const NATIVE_CARDS = new Set(['tile', 'entities', 'glance', 'button', 'heading', 'clock', 'sensor', 'history-graph', 'gauge', 'thermostat',
+  'weather-forecast', 'markdown', 'picture', 'picture-entity', 'picture-glance', 'media-control', 'grid', 'horizontal-stack', 'vertical-stack',
+  'conditional', 'entity-filter', 'entity', 'light', 'alarm-panel', 'todo-list', 'statistics-graph', 'area', 'picture-elements', 'humidifier',
+  'calendar', 'logbook',
+  'custom:mushroom-entity-card', 'custom:mushroom-light-card', 'custom:mushroom-title-card', 'custom:mushroom-chips-card',
+  'custom:mushroom-template-card', 'custom:mushroom-climate-card', 'custom:mushroom-fan-card', 'custom:mushroom-cover-card',
+  'custom:mushroom-person-card', 'custom:bubble-card', 'custom:mini-graph-card', 'custom:clock-weather-card', 'custom:modern-circular-gauge',
+  'custom:bar-card', 'custom:mushroom-media-player-card', 'custom:mushroom-lock-card', 'custom:mushroom-alarm-control-panel-card',
+  'custom:mushroom-vacuum-card', 'custom:mushroom-humidifier-card', 'custom:mushroom-number-card', 'custom:mushroom-select-card',
+  'custom:mini-media-player', 'custom:auto-entities', 'custom:stack-in-card', 'custom:vertical-stack-in-card', 'custom:layout-card']);
+
+/** The card types on a dashboard view the mirror app can't draw itself (each once, in order). A view made by a strategy has no saved
+ *  cards: ['strategy']. */
+export function browserCards(view) {
+  if (!view) return [];
+  if (view.strategy) return ['strategy'];
+  const out = [];
+  const walk = (card) => {
+    if (!card || typeof card !== 'object') return;
+    const type = typeof card.type === 'string' ? card.type : '';
+    if (type && !NATIVE_CARDS.has(type) && !out.includes(type)) out.push(type);
+    (Array.isArray(card.cards) ? card.cards : []).forEach(walk);
+    if (card.card) walk(card.card);
+  };
+  (view.cards || []).forEach(walk);
+  (view.sections || []).forEach((s) => ((s && s.cards) || []).forEach(walk));
+  return out;
+}
+
+/**
+ * Looks to offer for a widget: a look marked `dev` in widgets.json (a developer preview) shows only in developer mode, or when the
+ * widget already wears it. Pure, for tests.
+ */
+export function shownLooks(looks, current, dev = false) {
+  return (looks || []).filter((l) => !l.dev || dev || l.id === current);
+}
+
+// How much keeps moving on a pane, widget by widget: [weight, label] or null. Falling petals and sparkles redraw all the time; a
+// seconds flip clock flips every second.
+const MOTION = {
+  clock: (o) => (o.style === 'flip' ? [o.show_seconds ? 2 : 1, 'flip clock'] : null),
+  date: (o) => (o.cards && o.cards !== 'none' ? [1, 'flip date'] : null),
+  sparkles: (o) => [o.whole_screen ? 3 : 2, 'sparkles'],
+  petals: (o) => (o.motion === 'still' ? null : [2, 'petals']),
+  art_pond: () => [1, 'pond'],
+  radar: (o) => (o.animate === 'off' ? null : [1, 'radar loop']),
+  slideshow: (o) => (o.fade === false ? null : [1, 'slideshow']),
+  now_playing: (o) => (o.style === 'vinyl' ? [1, 'spinning record'] : null),
+};
+export const MOTION_LIMIT = 5;
+
+/**
+ * The moving parts of a pane and their weight: { score, parts: ['sparkles x3', 'petals'], heavy }. heavy (score >= MOTION_LIMIT)
+ * means the mirror will likely lag on it (Nov 29, 2026: a stress pane with many sparkles and petals and a seconds flip clock
+ * stuttered). Pure, for tests and the builder's warning on the canvas.
+ */
+export function motionLoad(pane) {
+  let score = 0;
+  const counts = new Map();
+  const add = (w, label) => { score += w; counts.set(label, (counts.get(label) || 0) + 1); };
+  ((pane && pane.widgets) || []).forEach((w) => {
+    const f = MOTION[w.type];
+    const r = f && f(w.options || {});
+    if (r) add(r[0], r[1]);
+  });
+  if (pane && pane.photo_background && pane.photo_background.folder) add(1, 'photo background');
+  const parts = [...counts].map(([label, n]) => (n > 1 ? label + ' x' + n : label));
+  return { score, parts, heavy: score >= MOTION_LIMIT };
 }

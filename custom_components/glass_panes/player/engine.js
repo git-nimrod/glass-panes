@@ -6,7 +6,7 @@
 
 import { widgets } from './widgets.js';
 import { applyTheme, paneBackground } from './themes.js';
-import { widgetShouldShow, conditionsOf, entitySlots, usesClock, clockOf, evaluateCondition, nextMinuteDelay, styledFor, STYLE_SLOT } from './conditions.js';
+import { widgetShouldShow, conditionsOf, entitySlots, usesClock, usesPresence, clockOf, evaluateCondition, nextMinuteDelay, styledFor, STYLE_SLOT } from './conditions.js';
 import { isSeparator } from './util.js';
 
 export const COLORS = { fg: 'var(--gp-fg)', dim: 'var(--gp-dim)', faint: 'var(--gp-faint)', accent: 'var(--gp-accent)', warn: 'var(--gp-warn)', good: 'var(--gp-good)', bad: 'var(--gp-bad)' };
@@ -17,7 +17,27 @@ export const FONTS = {
   montserrat: "'Montserrat', system-ui, sans-serif", lora: "'Lora', Georgia, serif", 'dm-serif-display': "'DM Serif Display', Georgia, serif",
   galactic: "'GP Galactic', monospace", 'system-sans': 'system-ui, sans-serif', 'system-serif': "Georgia, 'Times New Roman', serif", 'system-mono': 'ui-monospace, Menlo, Consolas, monospace',
 };
+// A timer that fires on the wall clock's own boundaries (every second on the second, every minute on the minute) instead of
+// counting from whenever the widget happened to be drawn. Two clocks that show seconds then change at the same moment (a widget
+// that loads later used to tick up to a second out of step), and the ticks never drift as setInterval's do. Each tick lands a
+// few ms after the boundary so the time read in it is already the new second. Returns the function that stops it.
+export function alignedTimer(fn, ms, now = () => Date.now(), later = setTimeout, cancel = clearTimeout) {
+  let id = null, stopped = false;
+  const next = () => {
+    if (stopped) return;
+    id = later(() => { if (stopped) return; fn(); next(); }, ms - (now() % ms) + 15);
+  };
+  next();
+  return () => { stopped = true; cancel(id); };
+}
+
 const LINE_HEIGHT = { clock: 1, date: 1.2, message: 1.25, entity_value: 1.1, text: 1.15 };
+
+/** pane.motion.fade_s: how long a fade takes (0.6 to 2 s, 0.6 when left out). */
+export function fadeSeconds(pane) {
+  const s = Number(pane && pane.motion && pane.motion.fade_s);
+  return Number.isFinite(s) && s > 0 ? Math.min(2, Math.max(0.6, s)) : 0.6;
+}
 
 export class PaneRenderer {
   /**
@@ -54,6 +74,18 @@ export class PaneRenderer {
     this.clockSig = '';
     this.force = new Map();          // preview only: widget id -> 'show' | 'hide', overrides the widget's rule; never saved
     this.generation = 0;             // bumped by clear() so a late answer for an old pane is ignored
+    this.presenceEntity = null;      // the display's Someone there sensor (presence conditions)
+    this.updateStyle = 'live';
+  }
+
+  /** live | calm (redraw at most every 10 s) | still (once a minute, animations paused) */
+  setUpdateStyle(style) {
+    this.updateStyle = ['live', 'calm', 'still'].includes(style) ? style : 'live';
+    this.stage.classList.toggle('gp-still', this.updateStyle === 'still');
+  }
+
+  _redrawWait() {
+    return this.updateStyle === 'still' ? 60000 : this.updateStyle === 'calm' ? 10000 : 250;
   }
 
   // ---------------------------------------------------------------- showing a pane
@@ -61,11 +93,14 @@ export class PaneRenderer {
   /** Draw a pane. `slotsFor` maps widget id -> its entity bindings ({slot: entity | [entities] | [rules]}). */
   show(pane, slotsFor = {}) {
     this.clear();
+    this.stage.classList.add('gp-settling');      // no fades until the first layout has hidden what rules hide (#15)
     // a theme (if the pane has one) supplies the colours, and its background unless the pane keeps its own (own_background: true, for true black on a mirror)
     applyTheme(this.stage, pane.theme);
     this.stage.style.background = paneBackground(pane);
     // pane.motion.widgets "fade": widgets switched by show-when rules fade instead of popping (player.css; off with reduced motion)
     this.stage.classList.toggle('gp-fade', !!(pane.motion && pane.motion.widgets === 'fade'));
+    if (pane.motion && pane.motion.fade_s) this.stage.style.setProperty('--gp-fade-s', fadeSeconds(pane) + 's');
+    else this.stage.style.removeProperty('--gp-fade-s');     // a pane without its own length adds nothing to the stage
     // pane.burn_in_saver: the whole pane wanders 6 px over 40 minutes (player.css). `translate`, so the stage's own scale transform is kept.
     this.stage.classList.toggle('gp-pane-drift', pane.burn_in_saver === true);
     this.slotsFor = slotsFor;
@@ -75,6 +110,8 @@ export class PaneRenderer {
     this.resizer = new ResizeObserver(() => this.scheduleLayout());
     this.mounted.forEach((inst) => { if (inst.spec.auto_height) this.resizer.observe(inst.root); });
     this.layout();
+    void this.stage.offsetHeight;                 // hidden is now their starting look
+    this.stage.classList.remove('gp-settling');
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.scheduleLayout());
   }
 
@@ -82,7 +119,7 @@ export class PaneRenderer {
   clear() {
     (this.backdrop ? [this.backdrop, ...this.mounted] : this.mounted).forEach((inst) => {
       inst.alive = false;
-      inst.timers.forEach(clearInterval);
+      inst.timers.forEach((t) => (typeof t === 'function' ? t() : clearInterval(t)));
       inst.fns.forEach(([id, fn]) => { const set = this.watchers.get(id); if (set) set.delete(fn); });
       inst.destroy.forEach((fn) => { try { fn(); } catch (e) { /* ignore */ } });
       inst.root.remove();
@@ -129,7 +166,7 @@ export class PaneRenderer {
 
   _mount(pane, w, slots) {
     const root = document.createElement('div');
-    root.className = 'gp-widget';
+    root.className = 'gp-widget' + (usesPresence(w) ? ' gp-fade-one' : '');      // presence widgets always fade
     root.dataset.widget = w.id;
     const s = root.style;
     s.left = w.x + 'px'; s.top = w.y + 'px'; s.width = w.w + 'px'; s.height = w.h + 'px';
@@ -140,12 +177,17 @@ export class PaneRenderer {
 
     const self = this;
     const inst = { root, spec: w, timers: [], fns: [], destroy: [], alive: true, styleFns: [] };
+    // live: after 250 ms of quiet; calm/still: at most once per window (a busy entity still gets redrawn)
     const debounced = (fn) => {
       let t = null;
-      return () => { clearTimeout(t); t = setTimeout(fn, 250); };
+      return () => {
+        const wait = self._redrawWait();
+        if (wait <= 250) { clearTimeout(t); t = setTimeout(fn, wait); return; }
+        if (!t) t = setTimeout(() => { t = null; fn(); }, wait);
+      };
     };
     const ctx = {
-      root, data: this.pick ? this.pick(w, slots) : this.client, time: this.time, slots, opts: w.options || {}, style: w.style || {}, x: w.x, y: w.y, w: w.w, h: w.h,
+      root, data: this.pick ? this.pick(w, slots) : this.client, time: this.time, slots, opts: w.options || {}, style: w.style || {}, x: w.x, y: w.y, w: w.w, h: w.h, auto: !!w.auto_height, presence: () => self.presenceEntity,
       paneId: pane.id, widgetId: w.id, assetBase: this.assetBase, kiosk: this.kiosk, appUrl: this.appUrl,
       onDestroy: (fn) => inst.destroy.push(fn),
       onStyle: (fn) => inst.styleFns.push(fn),          // called with the style the widget wears now (its own plus a matching style rule)
@@ -154,7 +196,8 @@ export class PaneRenderer {
         run();
         const onChange = debounced(run);
         (ids || []).filter(Boolean).forEach((id) => { self.client.track([id]); self._addWatcher(id, onChange); inst.fns.push([id, onChange]); });
-        if (ms) inst.timers.push(setInterval(run, ms));
+        // a period that divides a minute (1 s, 5 s, 30 s, 1 min ...) ticks on the clock's own boundaries; longer ones just repeat
+        if (ms) inst.timers.push(60000 % ms === 0 ? alignedTimer(run, ms) : setInterval(run, ms));
       },
       every(ms, fn) { ctx.refresh(fn, [], ms); },
       alive: () => inst.alive,                          // false once the pane is cleared (a widget whose code loads later checks it)
@@ -206,6 +249,7 @@ export class PaneRenderer {
       entitySlots(w).forEach((slot) => { const id = this._entityOf(w.id, slot); if (id) ids.add(id); });
       if (w.style_rules && w.style_rules.length) { const id = this._entityOf(w.id, STYLE_SLOT); if (id) ids.add(id); }      // conditional formatting reads the entity too
       if (usesClock(w)) clock = true;
+      if (usesPresence(w) && this.presenceEntity) ids.add(this.presenceEntity);
     });
     const gen = this.generation;
     ids.forEach((id) => {
@@ -292,6 +336,7 @@ export class PaneRenderer {
       entityState: (slot) => { const id = this._entityOf(inst.spec.id, slot); return id ? this.entityStates.get(id) : undefined; },
       hasContent: (id) => { const t = byId.get(id); return !!t && allowed(t) && !(t.spec.auto_height && t.h === 0); },
       get clock() { return clock || (clock = clockOf(time)); },
+      presence: () => { const s = this.presenceEntity ? this.entityStates.get(this.presenceEntity) : null; return s ? s.state === 'on' : undefined; },
     });
     // is the widget allowed on by its rule (or by the preview toggle)? A loop counts as off while it is being worked out.
     const allowed = (inst) => {

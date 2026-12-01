@@ -22,6 +22,37 @@ export class HAClient {
     this.tries = 0;
     this.pingTimer = null;
     this.pingId = 0;
+    this.subs = new Map();        // websocket id -> fn(message) for a subscription of a widget (cameraLive's offer)
+  }
+
+  // A live camera picture over WebRTC (camera.js): Home Assistant's camera/webrtc/offer subscription, the way its own camera card asks.
+  // `on` gets { type: 'session' | 'answer' | 'candidate' | 'error', ... }. Returns { candidate(c), close() }; close ends the session.
+  cameraLive(entity, offer, on) {
+    const ws = this.ws;
+    if (!ws || !this.live) { setTimeout(() => on({ type: 'error', code: 'not_connected', message: 'not connected to Home Assistant' }), 0); return { candidate() {}, close() {} }; }
+    const id = this.nextId++;
+    let session = null, closed = false;
+    const early = [];
+    const send = (c) => {
+      try { ws.send(JSON.stringify({ id: this.nextId++, type: 'camera/webrtc/candidate', entity_id: entity, session_id: session, candidate: c })); } catch (e) { /* closed */ }
+    };
+    this.subs.set(id, (m) => {
+      if (closed) return;
+      if (m.type === 'result') { if (m.success === false) on({ type: 'error', code: (m.error && m.error.code) || 'failed', message: (m.error && m.error.message) || 'refused' }); return; }
+      const ev = m.event || {};
+      if (ev.type === 'session') { session = ev.session_id; early.splice(0).forEach(send); }
+      on(ev);
+    });
+    try { ws.send(JSON.stringify({ id, type: 'camera/webrtc/offer', entity_id: entity, offer })); } catch (e) { /* closed: _down tells the widget */ }
+    return {
+      candidate: (c) => { if (closed) return; if (session) send(c); else early.push(c); },
+      close: () => {
+        if (closed) return;
+        closed = true;
+        this.subs.delete(id);
+        try { if (this.ws === ws) ws.send(JSON.stringify({ id: this.nextId++, type: 'unsubscribe_events', subscription: id })); } catch (e) { /* closed */ }
+      },
+    };
   }
 
   _headers() {
@@ -43,7 +74,53 @@ export class HAClient {
 
   onChange(fn) { this.listeners.push(fn); }
 
-  track(ids) { ids.forEach((id) => id && this.tracked.add(id)); }
+  track(ids) {
+    const before = this.tracked.size;
+    ids.forEach((id) => id && this.tracked.add(id));
+    if (this.tracked.size !== before) this._resubscribeSoon();
+  }
+
+  // only the shown entities (subscribe_entities), never every change in the house; new entities resubscribe a moment later
+  _resubscribeSoon() {
+    if (!this.live || this.resubTimer) return;
+    this.resubTimer = setTimeout(() => { this.resubTimer = null; this._subscribe(); }, 300);
+  }
+
+  _subscribe() {
+    const ws = this.ws;
+    if (!ws || !this.live || !this.tracked.size) return;     // an empty list means "everything"
+    if (this.subId) { try { ws.send(JSON.stringify({ id: this.nextId++, type: 'unsubscribe_events', subscription: this.subId })); } catch (e) { /* closed */ } }
+    this.subId = this.nextId++;
+    ws.send(JSON.stringify({ id: this.subId, type: 'subscribe_entities', entity_ids: [...this.tracked] }));
+  }
+
+  // a: whole states, c: changes (+ set, - removed attributes), r: removed; s/a/c/lc/lu as in home-assistant-js-websocket
+  _applyEntities(ev) {
+    const changed = [];
+    const iso = (t) => new Date(t * 1000).toISOString();
+    for (const [id, c] of Object.entries(ev.a || {})) {
+      const lc = c.lc ? iso(c.lc) : new Date().toISOString();
+      this.cache.set(id, { entity_id: id, state: c.s, attributes: c.a || {}, context: typeof c.c === 'string' ? { id: c.c, parent_id: null, user_id: null } : (c.c || null),
+        last_changed: lc, last_updated: c.lu ? iso(c.lu) : lc });
+      changed.push(id);
+    }
+    for (const [id, diff] of Object.entries(ev.c || {})) {
+      const old = this.cache.get(id);
+      if (!old) continue;
+      const add = diff['+'] || {}, gone = diff['-'] || {};
+      const next = { ...old, attributes: (add.a || gone.a) ? { ...old.attributes } : old.attributes };
+      if (add.s !== undefined) next.state = add.s;
+      if (add.c) next.context = typeof add.c === 'string' ? { ...(old.context || {}), id: add.c } : add.c;
+      if (add.lc) next.last_updated = next.last_changed = iso(add.lc);
+      else if (add.lu) next.last_updated = iso(add.lu);
+      if (add.a) Object.assign(next.attributes, add.a);
+      (gone.a || []).forEach((k) => { delete next.attributes[k]; });
+      this.cache.set(id, next);
+      changed.push(id);
+    }
+    (ev.r || []).forEach((id) => { this.cache.delete(id); changed.push(id); });
+    changed.forEach((id) => { if (this.tracked.has(id)) this.listeners.forEach((fn) => fn(id, this.cache.get(id) || null)); });
+  }
 
   async state(id) {
     if (!id) return null;
@@ -110,7 +187,7 @@ export class HAClient {
     const key = entity + '|' + w + 'x' + h;
     return blobPicture(async (fresh) => {
       const known = this._pics.get(key);
-      if (!fresh && known && Date.now() - known.at < 6 * 3600000) return known.url;
+      if (!fresh && known && Date.now() - known.at < 45 * 60000) return known.url;     // the link itself lasts an hour (manager.py)
       const r = await this._fetch('/api/glass_panes/picture_url?entity=' + encodeURIComponent(entity) + '&w=' + w + '&h=' + h);
       if (!r.ok) return null;
       const url = this.base + (await r.json()).url;
@@ -160,17 +237,28 @@ export class HAClient {
     return Array.isArray(list) ? list : [];
   }
 
-  // Services that return data (weather forecasts, to-do items). A plain fetch on purpose: if Home Assistant refuses one
-  // of these, that must not be treated as a bad token.
+  // Forecasts and to-dos over the websocket, like HA's own cards (a read-only login can); before it connects, the service
   async service(domain, name, data) {
+    const e = data.entity_id, w = (v) => v && { service_response: { [e]: v } };
+    if (this.live && domain === 'weather') return w(await this._once({ type: 'weather/subscribe_forecast', entity_id: e, forecast_type: data.type }, (m) => m.event && { forecast: m.event.forecast || [] }));
+    if (this.live && domain === 'todo') return w(await this._once({ type: 'todo/item/list', entity_id: e }, (m) => ({ items: ((m.result || {}).items || []).filter((i) => i.status === data.status) })));
     try {
-      const r = await fetch(this.base + '/api/services/' + domain + '/' + name + '?return_response', {
-        method: 'POST', headers: this._headers(), body: JSON.stringify(data),
-      });
+      const r = await fetch(this.base + '/api/services/' + domain + '/' + name + '?return_response', { method: 'POST', headers: this._headers(), body: JSON.stringify(data) });
       return r.ok ? await r.json() : null;
-    } catch (e) {
+    } catch (err) {
       return null;
     }
+  }
+
+  // The first answer `get` finds; null if refused or after 15 s
+  _once(msg, get) {
+    const ws = this.ws, id = this.nextId++, sub = msg.type.includes('sub');
+    return new Promise((done) => {
+      const end = (v) => { clearTimeout(t); this.subs.delete(id); done(v); if (sub) try { ws.send(JSON.stringify({ id: this.nextId++, type: 'unsubscribe_events', subscription: id })); } catch (err) { /* closed */ } };
+      const t = setTimeout(end, 15000, null);
+      this.subs.set(id, (m) => { if (m.success === false || (m.event || {}).type === 'error') end(null); else if (!(sub && m.type === 'result')) end(get(m)); });
+      try { ws.send(JSON.stringify({ id, ...msg })); } catch (err) { end(null); }
+    });
   }
 
   connect() {
@@ -198,14 +286,15 @@ export class HAClient {
       try { m = JSON.parse(ev.data); } catch (e) { return; }
       this.lastMsg = Date.now();
       if (m.type === 'pong' && this.pendingPing && m.id === this.pendingPing.id) { this.pendingPing = null; return; }
-      if (m.type === 'result' && m.id === 1 && m.success === false) { this._down(); return; }   // the subscription was refused
+      if (m.type === 'result' && m.id === this.subId && m.success === false) { this._down(); return; }   // the subscription was refused
       if (m.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: this.getToken() }));
       else if (m.type === 'auth_ok') {
         clearTimeout(authTimer);
         this.generation = (this.generation || 0) + 1;      // counts connections: a new one after a drop may mean Home Assistant restarted
-        ws.send(JSON.stringify({ id: 1, type: 'subscribe_events', event_type: 'state_changed' }));
         this.cache.clear();
         this.live = true;
+        this.subId = null;
+        this._subscribe();
         this.tries = 0;
         clearInterval(this.pingTimer);
         this.pingTimer = setInterval(() => {
@@ -217,11 +306,10 @@ export class HAClient {
       } else if (m.type === 'auth_invalid') {
         this.live = false;
         this._refused();
-      } else if (m.type === 'event' && m.event && m.event.data) {
-        const d = m.event.data;
-        if (!this.tracked.has(d.entity_id)) return;
-        if (d.new_state) this.cache.set(d.entity_id, d.new_state); else this.cache.delete(d.entity_id);
-        this.listeners.forEach((fn) => fn(d.entity_id, d.new_state));
+      } else if (m.type === 'event' && m.id === this.subId && m.event) {
+        this._applyEntities(m.event);
+      } else if (this.subs.has(m.id) && (m.type === 'event' || m.type === 'result')) {
+        this.subs.get(m.id)(m);
       }
     };
     ws.onclose = ws.onerror = () => this._down();
@@ -229,6 +317,12 @@ export class HAClient {
 
   _down() {
     this.live = false;
+    // a live camera's session died with the connection: tell it, so it can ask again once Home Assistant is back
+    const subs = [...this.subs.values()];
+    this.subs.clear();
+    subs.forEach((fn) => { try { fn({ type: 'event', event: { type: 'error', code: 'disconnected', message: 'lost the connection to Home Assistant' } }); } catch (e) { /* the widget is gone */ } });
+    this.subId = null;
+    clearTimeout(this.resubTimer); this.resubTimer = null;
     this.cache.clear();
     clearInterval(this.pingTimer);
     clearInterval(this.watchdog);

@@ -1,0 +1,117 @@
+"""Diagnostic sensors for every display that has a mirror: what the mirror itself measures (its /status, read every 30 seconds
+with the other controls). They fill the device page's Diagnostic section and can drive automations (for example a warning when
+memory runs low).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory, UnitOfInformation, UnitOfTime
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .mirror_entities import MirrorControl, async_setup_controls
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
+    for cls in (MemoryAvailable, AppMemory, AppUptime, AppVersion, BrightnessNow):
+        await async_setup_controls(hass, entry, async_add_entities, "sensor", cls.suffix, cls)
+
+
+class _Diagnostic(MirrorControl, SensorEntity):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def _memory(self, field: str) -> Any:
+        value = ((self._status or {}).get("memory") or {}).get(field)
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+
+
+class MemoryAvailable(_Diagnostic):
+    suffix = "memory_available"
+    _attr_name = "Memory available"
+    _attr_icon = "mdi:memory"
+    _attr_device_class = SensorDeviceClass.DATA_SIZE
+    _attr_native_unit_of_measurement = UnitOfInformation.MEGABYTES
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def native_value(self) -> Any:
+        return self._memory("available_mb")
+
+
+class AppMemory(_Diagnostic):
+    suffix = "app_memory"
+    _attr_name = "Mirror app memory"
+    _attr_icon = "mdi:memory"
+    _attr_device_class = SensorDeviceClass.DATA_SIZE
+    _attr_native_unit_of_measurement = UnitOfInformation.MEGABYTES
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def native_value(self) -> Any:
+        return self._memory("app_total_pss_mb")
+
+
+class AppUptime(_Diagnostic):
+    suffix = "app_uptime"
+    _attr_name = "Mirror app running for"
+    _attr_icon = "mdi:timer-outline"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+    _attr_suggested_unit_of_measurement = UnitOfTime.HOURS
+
+    @property
+    def native_value(self) -> Any:
+        value = (self._status or {}).get("uptime_s")
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+class AppVersion(_Diagnostic):
+    """The app's version. A test build (a four-part name such as 0.13.8.12, which every test build keeps) also shows the build number
+    that is running, since only that number tells test builds apart: "0.13.8.12 (build 130824)". A release shows just "1.0.0"."""
+
+    suffix = "app_version"
+    _attr_name = "Mirror app version"
+    _attr_icon = "mdi:application-cog-outline"
+
+    @property
+    def native_value(self) -> Any:
+        return app_version_text(self._status)
+
+
+def app_version_text(status: dict[str, Any] | None) -> str | None:
+    """The Mirror app version sensor's text (see AppVersion)."""
+    status = status or {}
+    version = status.get("version")
+    if not isinstance(version, str) or not version:
+        return None
+    update = status.get("update") if isinstance(status.get("update"), dict) else {}
+    build = update.get("running_version_code") or update.get("version_code")
+    if version.count(".") >= 3 and isinstance(build, int) and not isinstance(build, bool):
+        return f"{version} (build {build})"
+    return version
+
+
+class BrightnessNow(MirrorControl, SensorEntity):
+    """What the screen shows right now (0-100 %). Differs from the Brightness number while the screen is off or, with Screen follows
+    presence, dimmed because nobody is there. Only a kiosk that reports `brightness_now` (app 1.0.0 and the Linux kiosk)."""
+
+    suffix = "brightness_now"
+    _attr_name = "Brightness now"
+    _attr_icon = "mdi:brightness-percent"
+    _attr_native_unit_of_measurement = "%"
+
+    def _value(self) -> Any:
+        v = (self._status or {}).get("brightness_now")
+        return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 100 else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or self._value() is not None)
+
+    @property
+    def native_value(self) -> int | None:
+        return self._value()

@@ -84,84 +84,6 @@ export function twoLineClock(ctx, { zoneTime, clockPieces, clockLine }) {
   ctx.every(o.show_seconds ? 1000 : 5000, () => { const t = clockLine(clockPieces(time.parts(new Date()), o)); setText(big, t); setText(small, t); });
 }
 
-// ---- the two round clock looks (clock style analog / alarm), moved here from widgets.js so they load only when a pane uses one
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-function svg(tag, attrs, parent) {
-  const n = document.createElementNS(SVG_NS, tag);
-  for (const k of Object.keys(attrs)) n.setAttribute(k, attrs[k]);
-  if (parent) parent.appendChild(n);
-  return n;
-}
-
-// A round clock face drawn centred on (cx, cy) with radius R: the face, 60 ticks (the hours bolder), the numerals, and the hands.
-// Returns the hands so the clock can turn them. Plain SVG; only `transform` changes after this, once a second at most.
-function drawFace(parent, cx, cy, R, dark, allNumerals, seconds) {
-  const ink = dark ? '#ececec' : '#1c1c1c', faceFill = dark ? '#151515' : '#f7f7f3', k = R / 88;
-  svg('circle', { cx, cy, r: R, fill: faceFill }, parent);
-  const at = (r, deg) => [cx + r * Math.sin(deg * Math.PI / 180), cy - r * Math.cos(deg * Math.PI / 180)];
-  for (let i = 0; i < 60; i++) {
-    const major = i % 5 === 0, a = at(R - (major ? 13 : 7) * k, i * 6), b = at(R - 3 * k, i * 6);
-    svg('line', { x1: a[0].toFixed(2), y1: a[1].toFixed(2), x2: b[0].toFixed(2), y2: b[1].toFixed(2), stroke: ink, 'stroke-width': (major ? 3 : 1.1) * k, 'stroke-linecap': 'round' }, parent);
-  }
-  for (let n = 1; n <= 12; n++) {
-    if (!allNumerals && n % 3 !== 0) continue;
-    const pt = at(R * 0.73, n * 30);
-    const t = svg('text', { x: pt[0].toFixed(2), y: pt[1].toFixed(2), 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': (allNumerals ? 21 : 24) * k, 'font-weight': 500, fill: ink,
-      'font-family': 'Helvetica Neue, Helvetica, Arial, system-ui, sans-serif' }, parent);
-    t.textContent = String(n);
-  }
-  const bar = (len, tail, width) => svg('rect', { x: cx - width / 2, y: cy - len, width, height: len + tail, rx: width / 2, fill: ink }, parent);
-  const hour = bar(50 * k, 12 * k, 7 * k), minute = bar(74 * k, 12 * k, 5 * k);
-  let second = null;
-  if (seconds) {
-    second = svg('g', {}, parent);
-    svg('line', { x1: cx, y1: cy + 18 * k, x2: cx, y2: cy - 78 * k, stroke: '#d9382c', 'stroke-width': 2 * k, 'stroke-linecap': 'round' }, second);
-    svg('circle', { cx, cy, r: 5.5 * k, fill: faceFill, stroke: '#d9382c', 'stroke-width': 2.2 * k }, second);
-  } else {
-    svg('circle', { cx, cy, r: 4.5 * k, fill: ink }, parent);
-  }
-  return { hour, minute, second, cx, cy };
-}
-
-// The two round looks. "analog" is a traditional face (numerals 1 to 12, the minute marks, a red second hand when Show seconds is on).
-// "alarm" is a bedside alarm clock: two bells and a striker on top, feet, a coloured case (the widget's text colour when it is a #rrggbb, else red)
-// and a small gold alarm hand. Both follow the time zone option and the light/dark face option.
-export function roundClock(ctx, { zoneTime, clockAngles }) {
-  const o = ctx.opts, time = zoneTime(ctx, o.timezone), alarm = o.style === 'alarm', dark = o.face === 'dark', seconds = o.show_seconds === true;
-  const place = { left: 'xMinYMid', right: 'xMaxYMid' }[ctx.style.align] || 'xMidYMid';
-  const root = svg('svg', { viewBox: alarm ? '0 0 200 234' : '0 0 200 200', preserveAspectRatio: place + ' meet', width: '100%', height: '100%', role: 'img', 'aria-label': 'Clock' });
-  root.setAttribute('class', 'gp-clock-svg');
-  root.style.display = 'block';
-  let hands;
-  if (!alarm) {
-    svg('circle', { cx: 100, cy: 100, r: 98, fill: '#2b2b2b' }, root);
-    hands = drawFace(root, 100, 100, 89, dark, true, seconds);
-  } else {
-    const body = /^#[0-9a-f]{6}$/i.test(ctx.style.color || '') ? ctx.style.color : '#d9453d', metal = dark ? '#9a9a9a' : '#7d7d7d';
-    for (const sign of [-1, 1]) {
-      svg('line', { x1: 100 + sign * 50, y1: 196, x2: 100 + sign * 62, y2: 224, stroke: body, 'stroke-width': 10, 'stroke-linecap': 'round' }, root);          // feet
-      svg('path', { d: 'M-34 0 A34 34 0 0 1 34 0 Z', transform: 'translate(' + (100 + sign * 52) + ' 48) rotate(' + (sign * 34) + ')', fill: body }, root);        // bells
-    }
-    svg('rect', { x: 72, y: 12, width: 56, height: 6, rx: 3, fill: metal }, root);                                                                              // striker
-    svg('line', { x1: 100, y1: 18, x2: 100, y2: 40, stroke: metal, 'stroke-width': 5, 'stroke-linecap': 'round' }, root);
-    svg('circle', { cx: 100, cy: 128, r: 86, fill: body }, root);                                                                                                // the case
-    hands = drawFace(root, 100, 128, 72, dark, false, seconds);
-    // the small alarm hand is decoration (about 8 o'clock); the real hands go back on top of it
-    const k = 72 / 88, a = 245 * Math.PI / 180;
-    svg('line', { x1: 100, y1: 128, x2: (100 + 38 * k * Math.sin(a)).toFixed(2), y2: (128 - 38 * k * Math.cos(a)).toFixed(2), stroke: '#e0a73a', 'stroke-width': 3 * k, 'stroke-linecap': 'round' }, root);
-    root.appendChild(hands.hour); root.appendChild(hands.minute); if (hands.second) root.appendChild(hands.second);
-  }
-  clear(ctx.root);
-  ctx.root.appendChild(root);
-  const turn = (node, deg) => { if (node) node.setAttribute('transform', 'rotate(' + deg.toFixed(2) + ' ' + hands.cx + ' ' + hands.cy + ')'); };
-  const tick = () => {
-    const a = clockAngles(time.parts(new Date()));
-    turn(hands.hour, a.hour); turn(hands.minute, a.minute); turn(hands.second, a.second);
-  };
-  ctx.every(seconds ? 1000 : 5000, tick);
-}
-
 // the one-line time turned a quarter to the right, reading top to bottom along a narrow strip; the box decides the size
 export function sidewaysClock(ctx, { zoneTime, clockPieces, clockLine }) {
   const o = ctx.opts, time = zoneTime(ctx, o.timezone), r = ctx.root.style;
@@ -304,18 +226,6 @@ export function radarSpots(frame) {
     : { title: 'left:.6em;top:.6em', updated: 'right:.6em;bottom:.6em' };
 }
 
-/**
- * The address of the US radar composite (every NEXRAD radar, in colour) from the Iowa Environmental Mesonet's RadMap service, for a region
- * and the extra layers asked for, at the widget's size. US only. Exported for the tests.
- */
-export function compositeUrl(o, w, h) {
-  const region = String(o.region || 'conus').toLowerCase();
-  const q = region.length === 3 && !['lot', 'hun', 'iem', 'ict'].includes(region) ? 'sector=wfo&sector_wfo=' + region.toUpperCase() : 'sector=' + encodeURIComponent(region);
-  const extra = { counties: 'uscounties', roads: 'interstates', places: 'places', temps: 'airtemps', warnings: 'sbw' };
-  const layers = ['nexrad'].concat((Array.isArray(o.layers) ? o.layers : ['counties']).map((k) => extra[k]).filter(Boolean));
-  return 'https://mesonet.agron.iastate.edu/GIS/radmap.php?' + q + '&width=' + Math.round(w) + '&height=' + Math.round(h) + layers.map((l) => '&layers%5B%5D=' + l).join('');
-}
-
 /** A web address with a value that changes each time, so the display never shows a stale cached copy. */
 export function freshUrl(url, now) {
   return url + (url.indexOf('?') >= 0 ? '&' : '?') + '_gp=' + Math.floor(now / 1000);
@@ -329,8 +239,9 @@ export function radarTime(state, fetchedAt) {
 
 export function radar(ctx) {
   const o = ctx.opts, entity = ctx.slots && ctx.slots.entity;
-  const address = o.source === 'us_composite' ? compositeUrl(o, ctx.w || 600, ctx.h || 600) : o.url;
+  const address = o.url;
   const web = !entity && /^https:\/\//.test(address || '');
+  const live = !entity && o.source === 'live_map';                          // the live map (radarmap.js): NOAA radar over a street map, at home
   const frame = o.frame || 'rounded', R = frame === 'circle' ? '50%' : frame === 'rounded' ? (o.radius == null ? 24 : o.radius) + 'px' : '0';
   const box = el('div', 'gp-radar');
   box.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;border-radius:' + R +
@@ -343,7 +254,7 @@ export function radar(ctx) {
     box.appendChild(d);
     return d;
   };
-  if (!entity && !web) {   // nothing set (a shipped pane): an empty frame with a word, never a broken picture
+  if (!entity && !web && !live) {   // nothing set (a shipped pane): an empty frame with a word, never a broken picture
     const d = el('div', 'gp-dim', 'Radar: bind a radar camera or image, or give a radar picture address');
     d.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:1em;font-size:' + Math.max(12, Math.round((ctx.style.size || 22) * 0.8)) + 'px';
     box.appendChild(d);
@@ -360,15 +271,32 @@ export function radar(ctx) {
   if (o.label) label(o.label, spot.title);
   const when = o.show_updated === false ? null : label('', spot.updated);
   if (when) when.style.display = 'none';
-  const stamp = (t) => { if (when) { when.textContent = (o.updated_text != null ? o.updated_text : 'Updated') + ' ' + ctx.time.ampm(new Date(t)); when.style.display = ''; } };
+  const stamp = (t, bare) => { if (when) { when.textContent = (bare ? '' : (o.updated_text != null ? o.updated_text : 'Updated') + ' ') + ctx.time.ampm(new Date(t)); when.style.display = ''; } };
+  if (live) {
+    import('./radarmap.js').then((m) => { if (ctx.root.isConnected) m.liveMap(ctx, box, stamp, filters.trim(), radarEvery(null, o.refresh_s)); });
+    return;
+  }
   if (web) {
     // a public radar picture on the web, loaded by the display itself; the new copy loads off screen first, so the old one stays up
     // if the site is slow or down
-    ctx.every(radarEvery(null, o.refresh_s) * 1000, () => {
+    let retry = null;
+    // said in the frame while no picture has loaded, so an empty frame always has a reason
+    const miss = document.createElement('div');
+    miss.className = 'gp-dim';
+    miss.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:1em';
+    miss.textContent = 'Radar picture unavailable';
+    const load = () => {
       const next = new Image();
-      next.onload = () => { if (!ctx.root.isConnected) return; img.src = next.src; if (!img.isConnected) box.insertBefore(img, box.firstChild); stamp(Date.now()); };
+      next.onload = () => { if (!ctx.root.isConnected) return; miss.remove(); img.src = next.src; if (!img.isConnected) box.insertBefore(img, box.firstChild); stamp(Date.now()); };
+      // nothing shown yet (the network still coming up after a start): try again in 30 s instead of waiting for the next refresh
+      next.onerror = () => {
+        if (!img.isConnected && !miss.isConnected) box.appendChild(miss);
+        if (img.isConnected || retry) return;
+        retry = setTimeout(() => { retry = null; if (ctx.root.isConnected && !img.isConnected) load(); }, 30000);
+      };
       next.src = freshUrl(address, Date.now());
-    });
+    };
+    ctx.every(radarEvery(null, o.refresh_s) * 1000, load);
     return;
   }
   let current = null;
@@ -680,7 +608,13 @@ export function chibiWeather(ctx, cond, size, stacked) {
   const s = Math.round(size * (stacked ? 1.5 : 1.15));
   const span = el('span', 'gp-chibi');
   span.style.width = s + 'px'; span.style.height = s + 'px';
-  if (stacked) { span.style.display = 'block'; span.style.marginBottom = '.15em'; }
+  if (stacked) {
+    span.style.display = 'block'; span.style.marginBottom = '.15em';
+    // a block ignores text-align, so line it up with the text by hand (it sat at the left of a centred widget)
+    const a = ctx.style && ctx.style.align;
+    if (a === 'center' || a === 'right') span.style.marginLeft = 'auto';
+    if (a === 'center') span.style.marginRight = 'auto';
+  }
   span.innerHTML = chibiSvg(cond);
   ctx.root.insertBefore(span, ctx.root.firstChild);
 }

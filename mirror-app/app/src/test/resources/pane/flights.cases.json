@@ -1,0 +1,143 @@
+{
+ "about": "Shared cases for flights (flights.js planesFrom, featured, aircraftName, bearingTo); the answers are the player's",
+ "sets": [
+  [
+   {
+    "state": "3",
+    "attributes": {
+     "flights": [
+      {
+       "flight_number": "UA123",
+       "callsign": "UAL123",
+       "airline_short": "United",
+       "airport_origin_code_iata": "ORD",
+       "airport_destination_code_iata": "SFO",
+       "airport_origin_city": "Chicago",
+       "airport_destination_city": "San Francisco",
+       "altitude": 35975,
+       "ground_speed": 452,
+       "heading": 270,
+       "distance": 12.34,
+       "aircraft_model": "Boeing 737-924(ER)",
+       "latitude": 41.9,
+       "longitude": -87.9,
+       "on_ground": 0
+      },
+      {
+       "flight_number": "",
+       "callsign": "N123AB",
+       "altitude": 0,
+       "on_ground": 1,
+       "distance": 2
+      },
+      {
+       "flight_number": "DL9",
+       "callsign": "dal9",
+       "airport_origin_code_iata": "ATL",
+       "airport_destination_code_iata": "",
+       "altitude": 1200,
+       "distance": 3.2,
+       "latitude": 41.8,
+       "longitude": -87.6
+      }
+     ],
+     "bounds": "42.1,41.7,-88.0,-87.5"
+    }
+   }
+  ],
+  [
+   {
+    "state": "2",
+    "attributes": {
+     "latitude": 41.88,
+     "longitude": -87.63,
+     "radius_km": 25,
+     "radar": [
+      {
+       "callsign": "SWA12",
+       "distance_km": 8.5,
+       "bearing": 45,
+       "heading": 90,
+       "altitude_ft": 5000
+      },
+      {
+       "callsign": "AAL7",
+       "distance_km": 20,
+       "bearing": 200,
+       "heading": 10,
+       "altitude_ft": 31000
+      }
+     ],
+     "flights": [
+      {
+       "callsign": "AAL7",
+       "origin": "ORD",
+       "destination": "LAX",
+       "route_line": "x",
+       "distance_km": 20
+      }
+     ]
+    }
+   },
+   {
+    "state": "SWA12",
+    "attributes": {
+     "in_range": true,
+     "origin_iata": "MDW",
+     "destination_iata": "DEN",
+     "origin_name": "Chicago Midway",
+     "destination_name": "Denver",
+     "altitude_ft": 5100,
+     "ground_speed_kmh": 500,
+     "heading": 91,
+     "distance_km": 8.4,
+     "aircraft_type": "Boeing 737-8H4",
+     "latitude": 41.9,
+     "longitude": -87.55
+    }
+   },
+   {
+    "state": "unavailable",
+    "attributes": {
+     "radar": []
+    }
+   }
+  ],
+  [
+   {
+    "state": "0",
+    "attributes": {
+     "flights": []
+    }
+   }
+  ]
+ ],
+ "names": [
+  "Boeing 777-36N(ER)",
+  "Airbus A380-861",
+  "Embraer E175",
+  "",
+  null,
+  "Cessna 172S"
+ ],
+ "bearings": [
+  [
+   41.88,
+   -87.63,
+   41.9,
+   -87.9
+  ],
+  [
+   0,
+   0,
+   1,
+   1
+  ],
+  [
+   51.5,
+   -0.1,
+   40.7,
+   -74.0
+  ]
+ ]
+}

@@ -70,11 +70,14 @@ async def ws_panes_save(hass: HomeAssistant, connection, msg: dict[str, Any]) ->
 @websocket_api.websocket_command({
     Required("type"): f"{DOMAIN}/panes/create", Required("name"): str,
     schema_lib.Optional("description"): str, schema_lib.Optional("copy_from"): str,
+    schema_lib.Optional("dashboard"): str, schema_lib.Optional("dashboard_options"): dict,
 })
 @websocket_api.async_response
 async def ws_panes_create(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    """A new blank pane, or a copy of one (`copy_from`). Its id is made from the name and is permanent."""
-    problems, pane = await _manager(hass).create_pane(msg["name"], msg.get("description", ""), msg.get("copy_from"))
+    """A new blank pane, a copy of one (`copy_from`), or one showing a Home Assistant dashboard view (`dashboard`, `dashboard_options`).
+    Its id is made from the name and is permanent."""
+    problems, pane = await _manager(hass).create_pane(msg["name"], msg.get("description", ""), msg.get("copy_from"),
+                                                      msg.get("dashboard"), msg.get("dashboard_options"))
     if problems:
         _fail(connection, msg, websocket_api.ERR_INVALID_FORMAT, problems)
         return
@@ -248,6 +251,37 @@ async def ws_mirror_tune(hass: HomeAssistant, connection, msg: dict[str, Any]) -
 
 
 @websocket_api.require_admin
+@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/mirror/swipe_panes", Required("display_id"): str, Required("panes"): list})
+@websocket_api.async_response
+async def ws_mirror_swipe_panes(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The panes a swipe on the mirror steps through, in order (an empty list: all of them)."""
+    _send_mirror(connection, msg, *await _manager(hass).mirror_swipe_panes(msg["display_id"], msg["panes"]))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    Required("type"): f"{DOMAIN}/mirror/gesture_tune", Required("display_id"): str, schema_lib.Optional("arms"): bool,
+    schema_lib.Optional("hands"): bool, schema_lib.Optional("sensitivity"): str, schema_lib.Optional("rotation"): int,
+    schema_lib.Optional("mirrored"): bool,
+})
+@websocket_api.async_response
+async def ws_mirror_gesture_tune(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Swipe tuning: arm and hand swipes on or off, sensitivity, how the mirror's camera picture is turned."""
+    values = {k: msg[k] for k in ("arms", "hands", "sensitivity", "rotation", "mirrored") if k in msg}
+    _send_mirror(connection, msg, *await _manager(hass).mirror_gesture_tune(msg["display_id"], values))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    Required("type"): f"{DOMAIN}/mirror/gesture_setup", Required("display_id"): str, Required("action"): str,
+})
+@websocket_api.async_response
+async def ws_mirror_gesture_setup(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Start, stop or forget the gesture setup that the mirror's own screen leads."""
+    _send_mirror(connection, msg, *await _manager(hass).mirror_gesture_setup(msg["display_id"], msg["action"]))
+
+
+@websocket_api.require_admin
 @websocket_api.websocket_command({Required("type"): f"{DOMAIN}/mirror/brightness", Required("display_id"): str, Required("level"): int})
 @websocket_api.async_response
 async def ws_mirror_brightness(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -401,12 +435,33 @@ async def ws_feed_get(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/mirror/log", Required("display_id"): str, schema_lib.Optional("boot"): str})
+@websocket_api.async_response
+async def ws_mirror_log(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The mirror's diary ({ok, events}): one run ("current", "previous" or a run number), the last 200 lines."""
+    _send_mirror(connection, msg, *await _manager(hass).mirror_log(msg["display_id"], msg.get("boot", "current")))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    Required("type"): f"{DOMAIN}/mirror/screen_capture", Required("display_id"): str, schema_lib.Optional("percent"): int,
+})
+@websocket_api.async_response
+async def ws_mirror_screen_capture(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """A picture of what the mirror shows now ({ok, image: PNG data address, bytes}); never stored. Websocket only: the picture can
+    show calendars and names, so it goes only to an administrator who asked for it, not into a service response or a file. percent: the
+    picture's size, 25 to 100 (default 50, half size)."""
+    _send_mirror(connection, msg, *await _manager(hass).mirror_screen_capture(msg["display_id"], msg.get("percent", 50) / 100))
+
+
 COMMANDS = (
     ws_feed_get, ws_media_list, ws_media_add, ws_media_delete, ws_slideshow_list, ws_picture_url,
     ws_panes_list, ws_panes_get, ws_panes_save, ws_panes_create, ws_panes_update, ws_panes_delete, ws_preview_pane,
     ws_displays_list, ws_displays_save, ws_displays_delete, ws_login_create, ws_login_revoke,
     ws_bindings_get, ws_bindings_set, ws_widgets_list, ws_groups_list, ws_groups_save, ws_groups_delete,
-    ws_mirror_connect, ws_mirror_pair, ws_mirror_status, ws_mirror_presence, ws_mirror_tune, ws_mirror_brightness, ws_mirror_measure, ws_mirror_audio,
+    ws_mirror_connect, ws_mirror_pair, ws_mirror_status, ws_mirror_presence, ws_mirror_tune, ws_mirror_swipe_panes, ws_mirror_gesture_tune, ws_mirror_gesture_setup, ws_mirror_brightness, ws_mirror_measure, ws_mirror_audio,
+    ws_mirror_screen_capture, ws_mirror_log,
 )
 
 

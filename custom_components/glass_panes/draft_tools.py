@@ -156,6 +156,7 @@ TOOLS: tuple[Tool, ...] = (
             Field("background", "text", "A background colour like #000000 (black is see-through on a two-way mirror). A theme replaces it.", example="#000000"),
             Field("brightness", "number", "Backlight percent to ask for while this pane shows (0 to 100).", minimum=0, maximum=100),
             Field("fade", "boolean", "Fade widgets in and out when their show-when rule switches them (new panes start with this on)."),
+            Field("fade_s", "number", "How long a fade takes, in seconds (0.6 to 2; 0.6 when left out). Needs fade on.", minimum=0.6, maximum=2),
             Field("burn_in_saver", "boolean", "Drift the whole pane a few pixels very slowly, against burn-in on screens left on for hours."),
             Field("photo_background", "object",
                   "Photos behind the widgets from a Home Assistant media folder, with folder, photo (one file name; leave out for a slideshow of the "
@@ -197,6 +198,11 @@ TOOLS: tuple[Tool, ...] = (
         "Nothing is saved. Ask the person first: it takes over a screen in their home.",
         (DRAFT, Field("display", "text", "The display's id (as list_panes' displays or the builder show it).", True, "mirror"),
          Field("seconds", "number", "How long to show it (10 to 600, default 120).", minimum=10, maximum=600)),
+    ),
+    Tool(
+        "stop_preview", "End a draft preview now",
+        "End a preview_draft early: the display goes back to its own pane straight away. Nothing is saved or discarded.",
+        (Field("display", "text", "The display's id (as list_panes' displays or the builder show it).", True, "mirror"),),
     ),
 )
 BY_NAME = {tool.name: tool for tool in TOOLS}
@@ -247,6 +253,11 @@ async def call(manager: Manager, name: str, data: dict[str, Any]) -> dict[str, A
         if problem:
             raise ToolProblem([problem])
         return {"ok": True, "display": data.get("display"), "seconds": data.get("seconds", 120), "note": "the display goes back to its own pane by itself"}
+    if name == "stop_preview":
+        display = str(data.get("display") or "")
+        if display not in manager.display_store.displays:
+            raise ToolProblem([f"there is no display '{display}'"])
+        return {"ok": True, "display": display, "was_running": await manager.stop_preview(display)}
     if name == "get_draft":
         draft = manager.get_draft(data.get("draft"))
         if draft is None:
@@ -290,7 +301,7 @@ async def call(manager: Manager, name: str, data: dict[str, Any]) -> dict[str, A
     elif name == "align_widgets":
         problems, result = await manager.edit_draft(draft_id, "align_widgets", widgets=data.get("widgets"), mode=data.get("mode"))
     else:  # set_pane
-        args = _present(data, "name", "description", "background", "brightness", "fade", "burn_in_saver", "photo_background")
+        args = _present(data, "name", "description", "background", "brightness", "fade", "fade_s", "burn_in_saver", "photo_background")
         if "theme" in data and data["theme"] is not None:
             args["theme"] = None if data["theme"] == "original" else data["theme"]
         problems, result = await manager.edit_draft(draft_id, "set_pane", **args)

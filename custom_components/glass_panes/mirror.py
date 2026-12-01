@@ -86,6 +86,54 @@ async def call(hass: HomeAssistant, endpoint: str, key: str | None, path: str, p
     return data
 
 
+MAX_PICTURE_BYTES = 6 * 1024 * 1024     # a full 1080 x 1920 PNG of a busy pane is about 2 MB; mostly black panes are far smaller
+PICTURE_TIMEOUT_S = 20                  # the mirror draws and compresses the picture first (a few seconds on its slow CPU)
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+async def picture(hass: HomeAssistant, endpoint: str, key: str | None, path: str, params: dict[str, Any] | None = None) -> bytes:
+    """GET one fixed path that answers with a PNG (the screen capture) and return the bytes. Same rules as call(): no redirects, a size
+    cap on what is read, plain-language errors. Anything that is not a PNG is refused."""
+    query = {k: str(v) for k, v in (params or {}).items()}
+    if key:
+        query["key"] = key
+    url = endpoint + path + ("?" + urlencode(query) if query else "")
+    session = async_get_clientsession(hass)
+    try:
+        async with session.get(url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=PICTURE_TIMEOUT_S)) as response:
+            status = response.status
+            stream = response.content
+            body = b""
+            while True:
+                piece = await stream.read(65536)
+                if not piece:
+                    break
+                body += piece
+                if len(body) > MAX_PICTURE_BYTES:
+                    raise MirrorError("The mirror's picture was far bigger than expected, so it was ignored.")
+    except MirrorError:
+        raise
+    except TimeoutError:
+        raise MirrorError("The mirror did not send the picture in time. Try again in a moment.") from None
+    except (aiohttp.ClientError, OSError):
+        raise MirrorError("Could not reach the mirror. Check its address and that the mirror app is running.") from None
+    if 300 <= status < 400:
+        raise MirrorError("The mirror answered with a redirect. Redirects are never followed, so nothing was done. Check the address.")
+    if status == 403:
+        raise MirrorError("The mirror refused the key. Set the key again (it must match the one given to the app) or clear it.")
+    if status == 404:
+        raise MirrorError("This mirror app cannot take a picture of its screen yet (it needs app 1.0.0 or newer).")
+    if status != 200 or not body.startswith(PNG_MAGIC):
+        reason = ""
+        try:
+            data = json.loads(body.decode("utf-8", "replace"))
+            reason = lib.clean_text(data.get("error"), 120) if isinstance(data, dict) else ""
+        except ValueError:
+            pass
+        raise MirrorError(f"The mirror did not send a picture (code {int(status)}{': ' + reason if reason else ''}).")
+    return body
+
+
 UPLOAD_TIMEOUT_S = 900          # sending a ~90 MB app file over a slow Wi-Fi
 
 

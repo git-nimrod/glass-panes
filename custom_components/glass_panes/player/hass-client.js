@@ -12,6 +12,7 @@ export class HassClient {
     this.tracked = new Set();
     this.listeners = [];
     this.live = true;
+    this.sameOriginFrontend = true;   // a Home Assistant dashboard widget can load as the person using the builder (dashboard.js)
   }
 
   /** Give it the latest `hass` object. Entities it is tracking that changed are announced to the listeners. */
@@ -29,6 +30,26 @@ export class HassClient {
   track(ids) { (ids || []).forEach((id) => id && this.tracked.add(id)); }
 
   connect() { /* the frontend already holds the connection */ }
+
+  // A live camera picture over WebRTC (camera.js), on the frontend's own connection. Same shape as HAClient.cameraLive.
+  cameraLive(entity, offer, on) {
+    const conn = this.hass && this.hass.connection;
+    let session = null, closed = false, unsub = null;
+    const early = [];
+    const send = (c) => this.hass.callWS({ type: 'camera/webrtc/candidate', entity_id: entity, session_id: session, candidate: c }).catch(() => {});
+    if (!conn) { setTimeout(() => on({ type: 'error', code: 'not_connected', message: 'not connected to Home Assistant' }), 0); return { candidate() {}, close() {} }; }
+    conn.subscribeMessage((ev) => {
+      if (closed) return;
+      if (ev.type === 'session') { session = ev.session_id; early.splice(0).forEach(send); }
+      on(ev);
+    }, { type: 'camera/webrtc/offer', entity_id: entity, offer })
+      .then((u) => { if (closed) u(); else unsub = u; })
+      .catch((e) => { if (!closed) on({ type: 'error', code: (e && e.code) || 'failed', message: (e && e.message) || 'refused' }); });
+    return {
+      candidate: (c) => { if (closed) return; if (session) send(c); else early.push(c); },
+      close: () => { if (closed) return; closed = true; if (unsub) { try { unsub(); } catch (e) { /* gone */ } } },
+    };
+  }
 
   async state(id) {
     if (!id) return null;

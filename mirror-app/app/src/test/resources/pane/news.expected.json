@@ -1,0 +1,151 @@
+{
+ "about": "Made by the player",
+ "results": {
+  "quick": [
+   false,
+   false,
+   false,
+   false,
+   true,
+   false,
+   false,
+   false,
+   false,
+   false,
+   true,
+   true,
+   false,
+   false,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   true,
+   false,
+   false,
+   false
+  ],
+  "pages": [
+   0,
+   9,
+   4,
+   0,
+   0
+  ],
+  "ages": [
+   "",
+   "",
+   "1m",
+   "10m",
+   "2h",
+   "2d",
+   "10d"
+  ],
+  "feeds": [
+   [
+    "Fed raises rates by 0.25 points",
+    "The hidden cost of 3 ER visits",
+    "Lions beat Bears 31-20"
+   ],
+   [
+    "Fed raises rates by 0.25 points",
+    "The hidden cost of 3 ER visits",
+    "Lions beat Bears 31-20",
+    "Election results",
+    "Earthquake in Chile"
+   ],
+   [
+    "Storm hits coast",
+    "Here's why rates went up",
+    "Fed raises rates by 0.25 points",
+    "Why the sky is blue"
+   ],
+   [
+    "Fed raises rates by 0.25 points",
+    "The hidden cost of 3 ER visits",
+    "Lions beat Bears 31-20",
+    "Election results",
+    "Earthquake in Chile",
+    "Stocks rally as inflation cools"
+   ]
+  ],
+  "targets": [
+   [
+    2026,
+    12,
+    25,
+    31
+   ],
+   [
+    2026,
+    12,
+    25,
+    31
+   ],
+   [
+    2026,
+    11,
+    24,
+    0
+   ],
+   [
+    2027,
+    1,
+    5,
+    42
+   ],
+   [
+    2025,
+    1,
+    1,
+    -692
+   ],
+   null,
+   null
+  ],
+  "words": [
+   [
+    "Today",
+    ""
+   ],
+   [
+    "Today",
+    "Christmas"
+   ],
+   [
+    "1",
+    "day"
+   ],
+   [
+    "1",
+    "day until Christmas"
+   ],
+   [
+    "12",
+    "days"
+   ],
+   [
+    "12",
+    "days until Christmas"
+   ]
+  ]
+ }
+}

@@ -15,7 +15,9 @@ from . import mirror_lib
 SCHEMA_VERSION = 1
 MAX_DISPLAYS = 20
 _SLUG = re.compile(r"^[a-z0-9_]{1,64}\Z")
-_FIELDS = {"id", "name", "timezone", "pane", "endpoint", "key"}
+_FIELDS = {"id", "name", "timezone", "pane", "endpoint", "key", "update_style", "fade_in", "presence_sensor"}
+# another presence sensor for the display (optional; for a room too dark for the camera): a binary sensor, or none
+_PRESENCE_SENSOR = re.compile(r"^binary_sensor\.[a-z0-9_]{1,128}\Z")
 
 
 def empty() -> dict[str, Any]:
@@ -52,6 +54,12 @@ def validate_fields(display: Any) -> list[str]:
         errors.append("name must be 1 to 80 characters")
     if display.get("timezone") is not None and (not isinstance(display["timezone"], str) or len(display["timezone"]) > 64):
         errors.append("timezone must be text such as America/Chicago, or empty")
+    if display.get("update_style") not in (None, *mirror_lib.UPDATE_STYLES):
+        errors.append("update_style must be " + ", ".join(mirror_lib.UPDATE_STYLES))
+    if display.get("fade_in") not in (None, *mirror_lib.FADE_INS):
+        errors.append("fade_in must be " + ", ".join(mirror_lib.FADE_INS))
+    if display.get("presence_sensor") not in (None, "") and (not isinstance(display["presence_sensor"], str) or not _PRESENCE_SENSOR.match(display["presence_sensor"])):
+        errors.append("presence_sensor must be a binary sensor's entity id (binary_sensor.<name>), or empty for the camera alone")
     if "pane" in display and (not isinstance(display["pane"], str) or not _SLUG.match(display["pane"])):
         errors.append("pane must be a pane id")
     if display.get("endpoint") not in (None, ""):

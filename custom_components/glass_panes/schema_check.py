@@ -17,7 +17,7 @@ from typing import Any
 # keywords this checker evaluates
 _APPLIED = {
     "type", "const", "enum", "required", "properties", "additionalProperties", "propertyNames", "items", "minItems",
-    "maxItems", "uniqueItems", "minLength", "maxLength", "pattern", "minimum", "maximum", "multipleOf", "oneOf", "allOf",
+    "maxItems", "maxProperties", "uniqueItems", "minLength", "maxLength", "pattern", "minimum", "maximum", "multipleOf", "oneOf", "allOf",
     "if", "then", "$ref",
 }
 # keywords that carry no rule (notes, defaults, the container for shared definitions)
@@ -31,7 +31,7 @@ def unsupported_keywords(schema: Any, _is_schema: bool = True) -> set[str]:
     found: set[str] = set()
     if isinstance(schema, dict) and _is_schema:
         for key, value in schema.items():
-            if key not in _APPLIED and key not in _IGNORED:
+            if key not in _APPLIED and key not in _IGNORED and not key.startswith("x-"):     # x-...: notes for our own tools
                 found.add(key)
             if key in ("properties", "$defs"):
                 for sub in value.values():            # the names here are field names, not keywords
@@ -182,6 +182,8 @@ class SchemaChecker:
                         errors.append(f"{where}: '{name}' is not allowed here")
                     else:
                         self._walk(value, extra, f"{path}/{name}", errors)
+            if "maxProperties" in schema and len(instance) > schema["maxProperties"]:
+                errors.append(f"{where}: more than {schema['maxProperties']} entries")
             if "propertyNames" in schema:
                 for name in instance:
                     self._walk(name, schema["propertyNames"], f"{path}/{name} (name)", errors)

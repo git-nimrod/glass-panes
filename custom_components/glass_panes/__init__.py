@@ -30,7 +30,8 @@ from .screen_schedule import ScreenSchedule
 from .services import async_register_services, async_remove_services
 from .storage import BindingsStore, DisplayStore, DraftStore, MediaStore, PaneStore
 
-PLATFORMS = [Platform.SELECT, Platform.BUTTON, Platform.MEDIA_PLAYER, Platform.NUMBER, Platform.SWITCH, Platform.TIME, Platform.UPDATE]
+PLATFORMS = [Platform.SELECT, Platform.BUTTON, Platform.MEDIA_PLAYER, Platform.NUMBER, Platform.SWITCH, Platform.TIME, Platform.UPDATE,
+             Platform.BINARY_SENSOR, Platform.SENSOR]
 
 # The folders handed out over the web (without a login) are listed, with the reasons, in assets.py.
 
@@ -114,6 +115,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload Glass Panes. The web paths, endpoints and websocket commands stay registered until Home Assistant restarts."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        manager = hass.data.get(DOMAIN, {}).get("manager")
+        if manager is not None:
+            await manager.stop_all_previews()        # a reload clears a preview (the manager itself stays until a restart)
         frontend.async_remove_panel(hass, PANEL_URL_PATH)
         async_remove_services(hass)
         unregister = hass.data.get(DOMAIN, {}).pop("unregister_llm_api", None)
@@ -136,8 +140,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if manager is None:
         await store.async_load()
     revoked = 0
-    for display_id, record in store.displays.items():
-        if not record.get("login_user_id"):
+    for display_id, record in {**store.set_aside, **store.displays}.items():
+        if not isinstance(record, dict) or not isinstance(record.get("login_user_id"), str) or not record["login_user_id"]:
             continue
         try:
             await remove_login_user(hass, record)

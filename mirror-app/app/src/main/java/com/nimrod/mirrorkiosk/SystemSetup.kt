@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 
 /**
- * What the app sets up for itself when it is built into the image as a privileged app (mirror-android-3 and later), so a fresh mirror
+ * What the app sets up for itself when it is built into the image as a privileged app (the 2AO image from mirror-android-3 on), so a fresh mirror
  * needs no adb step. On older images (the app installed with adb) Android does not allow any of it and nothing happens.
  *
  *  - The screen-off admin (Screen.kt): Android 6 lets a privileged app with MANAGE_DEVICE_ADMINS make its own device admin active.

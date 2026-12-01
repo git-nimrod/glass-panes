@@ -1,0 +1,199 @@
+{
+ "about": "Made by the player",
+ "results": {
+  "a column that flows: a growing section pushes the next one down": {
+   "clock": [
+    40,
+    200,
+    "on"
+   ],
+   "agenda": [
+    260,
+    360,
+    "on"
+   ],
+   "news": [
+    650,
+    150,
+    "on"
+   ]
+  },
+  "an empty section closes its gap; with keep it holds its box": {
+   "top": [
+    100,
+    80,
+    "on"
+   ],
+   "todo": [
+    190,
+    0,
+    "empty"
+   ],
+   "after_todo": [
+    190,
+    60,
+    "on"
+   ],
+   "kept": [
+    190,
+    140,
+    "empty"
+   ],
+   "after_kept": [
+    340,
+    60,
+    "on"
+   ]
+  },
+  "a divider shows only between two things with content": {
+   "a": [
+    0,
+    50,
+    "on"
+   ],
+   "line1": [
+    55,
+    10,
+    "on"
+   ],
+   "b": [
+    70,
+    120,
+    "on"
+   ],
+   "line2": [
+    195,
+    0,
+    "off"
+   ],
+   "c": [
+    195,
+    0,
+    "empty"
+   ],
+   "box": [
+    0,
+    300,
+    "on"
+   ]
+  },
+  "a fallback takes the place of an empty widget; has_content and the older show_if": {
+   "games": [
+    500,
+    0,
+    "empty"
+   ],
+   "no_games": [
+    500,
+    60,
+    "on"
+   ],
+   "games_title": [
+    440,
+    0,
+    "off"
+   ],
+   "weather": [
+    800,
+    90,
+    "on"
+   ],
+   "weather_note": [
+    920,
+    40,
+    "on"
+   ]
+  },
+  "entity, time, day and presence rules; all and any": {
+   "door": [
+    0,
+    40,
+    "on"
+   ],
+   "hot": [
+    50,
+    40,
+    "on"
+   ],
+   "cold": [
+    100,
+    0,
+    "off"
+   ],
+   "gone": [
+    150,
+    40,
+    "on"
+   ],
+   "unbound": [
+    200,
+    0,
+    "off"
+   ],
+   "morning": [
+    250,
+    40,
+    "on"
+   ],
+   "night": [
+    300,
+    0,
+    "off"
+   ],
+   "weekend": [
+    350,
+    0,
+    "off"
+   ],
+   "either": [
+    400,
+    40,
+    "on"
+   ],
+   "here": [
+    450,
+    40,
+    "on"
+   ],
+   "away": [
+    500,
+    0,
+    "off"
+   ],
+   "multi": [
+    550,
+    40,
+    "on"
+   ]
+  },
+  "circular and missing flows are ignored, not a hang": {
+   "x": [
+    350,
+    40,
+    "on"
+   ],
+   "y": [
+    300,
+    40,
+    "on"
+   ],
+   "z": [
+    500,
+    40,
+    "on"
+   ]
+  },
+  "the preview's show and hide overrides win over rules": {
+   "ruled": [
+    0,
+    40,
+    "on"
+   ],
+   "plain": [
+    50,
+    0,
+    "off"
+   ]
+  }
+ }
+}

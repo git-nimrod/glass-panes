@@ -5,6 +5,8 @@ blueprint:
     It needs the display's mirror set up in Glass Panes (that gives the display a Brightness number) and something that says
     someone is there: a toggle or sensor that follows the mirror's presence (see the "a mirror that wakes up when you walk up" recipe
     in the Glass Panes guide). It only ever changes the Brightness number of the display you choose.
+    A mirror that has a "Screen follows presence" switch can do this by itself, faster (no trip through Home Assistant):
+    use that switch instead of this blueprint, not both.
   domain: automation
   input:
     presence:

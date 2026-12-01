@@ -7,7 +7,9 @@ rules (a display can only show a pane that exists, a pane in use cannot be delet
 from __future__ import annotations
 
 import asyncio
+import base64
 import copy
+import hashlib
 import json
 import secrets
 import uuid
@@ -16,11 +18,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from homeassistant.auth.const import GROUP_ID_USER
+from homeassistant.auth.const import GROUP_ID_READ_ONLY
 from homeassistant.auth.models import TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN
 from homeassistant.components.http.auth import async_sign_path
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
@@ -71,6 +74,9 @@ def widget_media(widget: dict[str, Any]) -> set[str]:
     return found
 
 
+
+PICTURE_LINK_LIFE = timedelta(hours=1)      # signed links to live entity pictures (cameras, image entities, cover art)
+
 class Manager:
     def __init__(
         self,
@@ -94,6 +100,7 @@ class Manager:
         self.draft_store = draft_store
         self._checker = checker
         self.group_store = GroupStore(hass)                    # loaded the first time a group is asked for
+        self._last_seen: dict[str, datetime] = {}           # when each paired mirror last answered (for the offline repair issue)
         self._status_reads: dict[str, asyncio.Task] = {}      # the /status read under way for each display, so the controls of one display share it
         self._photo_lock = asyncio.Lock()                    # one picture is shrunk at a time, so a big folder cannot starve Home Assistant
         self.feed_cache: Any = None                           # feed_cache.FeedCache, made the first time an rss widget asks
@@ -140,6 +147,22 @@ class Manager:
         """The reserved pane id a display is previewing right now, or None."""
         return f"{PREVIEW_PANE_PREFIX}{display_id}" if display_id in self._previews else None
 
+    def pane_revision(self, display_id: str, pane_id: str | None) -> str | None:
+        """A short fingerprint of what the display shows for `pane_id`: the pane and its bindings (a live preview's draft for the
+        reserved id). The select entity carries it as `pane_revision`, so a mirror reloads a pane that was saved while on screen."""
+        if not pane_id:
+            return None
+        preview = self._previews.get(display_id)
+        if preview and pane_id == preview["pane"]["id"]:
+            pane, binds = preview["pane"], preview.get("bindings") or {}
+        else:
+            found = self.get_pane(pane_id)
+            if not found:
+                return None
+            pane, binds = found[0], (self.bindings.data.get("bindings") or {}).get(pane_id) or {}
+        text = json.dumps([pane, binds], sort_keys=True, separators=(",", ":"), default=str)
+        return hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
+
     def bindings_data(self) -> dict[str, Any]:
         """The bindings served to players, with any live preview's bindings merged under its reserved pane id."""
         if not self._previews:
@@ -169,7 +192,12 @@ class Manager:
             existing["unsub"]()                             # replace an in-flight preview on the same display
         draft = copy.deepcopy(pane)
         draft["id"] = reserved
-        unsub = async_call_later(self.hass, seconds, lambda _now: self.hass.async_create_task(self._end_preview(display_id)))
+        @callback
+        def time_up(_now: datetime) -> None:
+            # a @callback runs on the event loop; a plain lambda ran in a worker thread, where async_create_task is refused (#16)
+            self.hass.async_create_task(self._end_preview(display_id))
+
+        unsub = async_call_later(self.hass, seconds, time_up)
         self._previews[display_id] = {"pane": draft, "bindings": copy.deepcopy(bindings) if isinstance(bindings, dict) else {}, "prev": prev, "unsub": unsub}
         async_dispatcher_send(self.hass, SIGNAL_DISPLAY_UPDATED, display_id)   # the select flips to the reserved id; the player follows
         return None
@@ -187,6 +215,11 @@ class Manager:
         running = display_id in self._previews
         await self._end_preview(display_id)
         return running
+
+    async def stop_all_previews(self) -> None:
+        """End every running preview (the integration is unloading; the manager itself lives on until Home Assistant restarts)."""
+        for display_id in list(self._previews):
+            await self._end_preview(display_id)
 
     def get_pane(self, pane_id: str) -> tuple[dict[str, Any], str] | None:
         """A pane and where it came from ('user' when a saved pane exists, replacing a shipped one of the same id)."""
@@ -256,13 +289,21 @@ class Manager:
             await self._groups()
             return isinstance(group_id, str) and await self.group_store.async_remove(group_id)
 
-    async def create_pane(self, name: Any, description: Any = "", copy_from: Any = None) -> tuple[list[str], dict[str, Any] | None]:
-        """Make a new pane, blank or a copy of an existing one. Its id comes from the name and never changes after that."""
+    async def create_pane(self, name: Any, description: Any = "", copy_from: Any = None, dashboard: Any = None,
+                          dashboard_options: Any = None) -> tuple[list[str], dict[str, Any] | None]:
+        """Make a new pane, blank, a copy of an existing one, or showing a Home Assistant dashboard view (`dashboard`, like ang-day/today:
+        one dashboard widget filling the pane, `dashboard_options` its look). Its id comes from the name and never changes after that."""
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
             return ["name must be 1 to 80 characters"], None
         if not isinstance(description, str) or len(description) > 400:
             return ["description must be text of at most 400 characters"], None
-        if copy_from is not None:
+        if copy_from is not None and dashboard is not None:
+            return ["use copy_from or dashboard, not both"], None
+        if dashboard is not None:
+            problems, pane = panes_lib.dashboard_pane(dashboard, dashboard_options)
+            if problems:
+                return problems, None
+        elif copy_from is not None:
             source = self.get_pane(copy_from) if isinstance(copy_from, str) else None
             if source is None:
                 return [f"there is no pane '{copy_from}' to copy"], None
@@ -637,7 +678,9 @@ class Manager:
 
     def picture_url(self, entity_id: str, w: Any, h: Any) -> str:
         query = urlencode({"entity": entity_id, "w": photos_lib.bucket(w), "h": photos_lib.bucket(h)})
-        return async_sign_path(self.hass, f"/api/{DOMAIN}/picture?{query}", timedelta(days=7), use_content_user=True)
+        # an hour, not days: this is a live picture (a camera's included), so a copied or logged link must stop working soon. The players ask
+        # for a fresh link before then (the web player keeps one for 45 minutes, the native one asks on every fetch)
+        return async_sign_path(self.hass, f"/api/{DOMAIN}/picture?{query}", PICTURE_LINK_LIFE, use_content_user=True)
 
     async def entity_picture(self, entity_id: str, w: Any, h: Any) -> bytes | None:
         """The current picture of an image or camera entity, or the cover art of a media player, shrunk to w by h as a JPEG. None when the entity
@@ -714,13 +757,36 @@ class Manager:
 
     def _public(self, display_id: str) -> dict[str, Any]:
         record = self.display_store.displays[display_id]
-        entity_id = er.async_get(self.hass).async_get_entity_id("select", DOMAIN, f"{DOMAIN}_{display_id}")
+        registry = er.async_get(self.hass)
+        entity_id = registry.async_get_entity_id("select", DOMAIN, f"{DOMAIN}_{display_id}")
+        # the display's own entities, so the builder's Settings page reads and writes the same entities as the device page (HA parity),
+        # and the player can follow "someone there" and the update style. Missing ones (no mirror yet) are left out.
+        entities = {name: eid for name, (platform, suffix) in self.DISPLAY_ENTITIES.items()
+                    if (eid := registry.async_get_entity_id(platform, DOMAIN, f"{DOMAIN}_{display_id}_{suffix}"))}
         return {"id": display_id, "name": record["name"], "timezone": record.get("timezone"), "pane": record["pane"], "entity_id": entity_id,
+                "update_style": record.get("update_style") or "live", "fade_in": record.get("fade_in") or "off", "entities": entities,
+                "presence_sensor": record.get("presence_sensor"),
                 # Home Assistant's own zone: a display with no zone of its own shows times in this one (read live, so a change follows)
                 "ha_timezone": self.hass.config.time_zone,
                 "has_login": bool(record.get("login_user_id")),
                 # Only yes/no answers: the mirror's address is shown to administrators by the mirror commands, and the key is never shown
                 "has_mirror": bool(record.get("endpoint")), "key_set": bool(record.get("key"))}
+
+    # name -> (platform, unique-id suffix) of each display entity the builder and the player use (mirror_entities.unique_id)
+    DISPLAY_ENTITIES = {
+        "screen": ("switch", "screen"), "screen_mode": ("select", "screen_mode"),
+        "quiet_start": ("time", "quiet_start"), "quiet_end": ("time", "quiet_end"), "brightness": ("number", "brightness"),
+        "presence": ("switch", "presence"), "someone_there": ("binary_sensor", "someone_there"),
+        "presence_sensitivity": ("select", "presence_sensitivity"), "presence_hold": ("select", "presence_hold"),
+        "update_style": ("select", "update_style"), "fade_in": ("select", "fade_in"),
+        "screen_follows_presence": ("switch", "screen_follows_presence"), "away_brightness": ("number", "away_brightness"),
+        "swipe_between_panes": ("switch", "swipe_between_panes"),
+        "screen_player": ("media_player", "screen"),
+        "brightness_now": ("sensor", "brightness_now"), "voice": ("switch", "voice"), "bluetooth_proxy": ("switch", "bluetooth_proxy"),
+        "wake_word": ("switch", "wake_word"), "page_loaded": ("binary_sensor", "page_loaded"),
+        "memory_available": ("sensor", "memory_available"), "app_memory": ("sensor", "app_memory"),
+        "app_uptime": ("sensor", "app_uptime"), "app_version": ("sensor", "app_version"),
+    }
 
     def list_displays(self) -> list[dict[str, Any]]:
         return [self._public(i) for i in sorted(self.display_store.displays)]
@@ -751,7 +817,9 @@ class Manager:
                     return ["a new display needs a name"], None
                 if len(existing) >= displays_lib.MAX_DISPLAYS:
                     return [f"too many displays (the limit is {displays_lib.MAX_DISPLAYS})"], None
-                display_id = display_id or displays_lib.unique_id(data["name"], set(existing))
+                if display_id in self.display_store.set_aside:      # a record this version can't read keeps its id (and its login)
+                    return [f"a display '{display_id}' is kept from another version; choose another id"], None
+                display_id = display_id or displays_lib.unique_id(data["name"], set(existing) | set(self.display_store.set_aside))
                 record = {"name": data["name"].strip(), "timezone": data.get("timezone") or None,
                           "pane": data.get("pane") or self._default_pane()}
                 if data.get("endpoint"):
@@ -766,6 +834,12 @@ class Manager:
                     record["pane"] = data["pane"]
                 if "endpoint" in data:
                     self._set_endpoint(record, data["endpoint"])
+            if data.get("update_style"):
+                record["update_style"] = data["update_style"]
+            if data.get("fade_in"):
+                record["fade_in"] = data["fade_in"]
+            if "presence_sensor" in data:                      # given empty: back to the camera alone
+                record["presence_sensor"] = data["presence_sensor"] or None
             if record["pane"] not in self.pane_ids():
                 return [f"pane '{record['pane']}' does not exist"], None
             existing[display_id] = record
@@ -792,14 +866,15 @@ class Manager:
             await self._remove_login(self.display_store.displays[display_id])        # its login goes with it
             del self.display_store.displays[display_id]
             await self.display_store.async_save()
+        ir.async_delete_issue(self.hass, DOMAIN, f"mirror_offline_{display_id}")
+        self._last_seen.pop(display_id, None)
         async_dispatcher_send(self.hass, SIGNAL_DISPLAY_REMOVED, display_id)
         return True
 
     # ------------------------------------------------------------------ a display's own login
-    # A display needs to read states and calendars, so it signs in as a user. Each display gets its OWN dedicated user (an ordinary,
-    # non-admin one that can only sign in from the home network) with one long-lived token, shown once to the person who asked for it.
-    # Revoking removes the user, which ends every token it had. Home Assistant cannot limit a user to certain entities, so this user
-    # can read what any ordinary user can; it just cannot change settings and cannot be an admin.
+    # A display needs to read states and calendars, so it signs in as a user. Each display gets its OWN dedicated user (read-only, and
+    # it can only sign in from the home network) with one long-lived token, shown once to the person who asked for it. Revoking removes
+    # the user, which ends every token it had. It can read every entity and control none; the one change it makes is its own pane.
 
     async def _remove_login(self, record: dict[str, Any]) -> None:
         await remove_login_user(self.hass, record)
@@ -816,7 +891,9 @@ class Manager:
             previous = record.get("login_user_id") if keep_previous else None
             if not keep_previous:
                 await self._remove_login(record)                  # replacing: the old token stops working
-            user = await self.hass.auth.async_create_user(f"Glass Panes: {record['name']}"[:80], group_ids=[GROUP_ID_USER], local_only=True)
+            # read-only: it can see everything a pane shows and change nothing in the house; the one change it makes, the pane it shows
+            # after a swipe, goes through Glass Panes' own address for its own display only (api.DisplayPaneView)
+            user = await self.hass.auth.async_create_user(f"Glass Panes: {record['name']}"[:80], group_ids=[GROUP_ID_READ_ONLY], local_only=True)
             try:
                 refresh = await self.hass.auth.async_create_refresh_token(
                     user, client_name=f"Glass Panes display {display_id}", token_type=TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN,
@@ -856,12 +933,20 @@ class Manager:
             await self.display_store.async_save()
         return None
 
+    def display_login_user(self, display_id: str) -> str | None:
+        """The HA user id of a display's own login, or None (no such display, or no login)."""
+        record = self.display_store.displays.get(display_id)
+        return record.get("login_user_id") if record else None
+
     async def set_display_pane(self, display_id: str, pane_id: str) -> str | None:
         """Make a display show a pane. Returns the reason it cannot, or None."""
         if display_id not in self.display_store.displays:
             return f"there is no display '{display_id}'"
         if pane_id not in self.pane_ids():
             return f"there is no pane '{pane_id}'"
+        preview = self._previews.pop(display_id, None)          # choosing a pane ends a running preview, so it is not stuck behind it
+        if preview and preview.get("unsub"):
+            preview["unsub"]()
         async with self._lock:
             if self.display_store.displays[display_id]["pane"] != pane_id:
                 self.display_store.displays[display_id]["pane"] = pane_id
@@ -979,6 +1064,27 @@ class Manager:
     AUDIO_PATHS = {"status": "/audio", "play": "/audio/play", "pause": "/audio/pause", "resume": "/audio/resume",
                    "stop": "/audio/stop", "seek": "/audio/seek", "volume": "/audio/volume"}
 
+    CAST_PATHS = {"status": "/cast", "play": "/cast/play", "pause": "/cast/pause", "resume": "/cast/resume", "stop": "/cast/stop",
+                  "seek": "/cast/seek", "volume": "/cast/volume", "fcast": "/cast/fcast"}
+
+    async def mirror_cast(self, display_id: Any, action: str, params: dict[str, Any] | None = None) -> tuple[str | None, dict[str, Any] | None]:
+        """One call to the mirror's screen player (only the fixed paths above). Returns (problem, {"ok": True, "cast": {...} or None})."""
+        path = self.CAST_PATHS.get(action)
+        if path is None:
+            return f"unknown cast action '{action}'", None
+
+        async def work(endpoint, key):
+            data = await mirror.call(self.hass, endpoint, key, path, params)
+            return {"ok": True, "cast": mirror_lib.shape_cast(data)}         # None when it was only an acknowledgement
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_rollback(self, display_id: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Ask the mirror to go back to the last version of its app that ran well (or the one built into its image)."""
+        async def work(endpoint, key):
+            await mirror.call(self.hass, endpoint, key, "/update/rollback", None)
+            return {"ok": True}
+        return await self._mirror_run(display_id, work)
+
     async def mirror_audio(self, display_id: Any, action: str, params: dict[str, Any] | None = None) -> tuple[str | None, dict[str, Any] | None]:
         """One audio call to a display's mirror (only the fixed paths above). Returns (problem, {"ok": True, "audio": {...}} or {"ok": False, "error"})."""
         path = self.AUDIO_PATHS.get(action)
@@ -999,7 +1105,17 @@ class Manager:
             status = await mirror.read_status(self.hass, endpoint, key, self._now())
             return {"ok": True, "endpoint": endpoint, "key_set": bool(key), **status, "verdict": mirror_lib.verdict(status["memory"]),
                     "measuring": self._mirror_lock(display_id).locked()}
-        return await self._mirror_run(display_id, work)
+        problem, result = await self._mirror_run(display_id, work)
+        if not problem and result and result.get("ok"):
+            self._send_fade_if_needed(display_id, result)
+        return problem, result
+
+    def _send_fade_if_needed(self, display_id: Any, status: dict[str, Any]) -> None:
+        """A mirror that dims itself raises its own light over the display's Fade in time: send it when the mirror has another one."""
+        record = self.display_store.displays.get(display_id) or {}
+        fade = mirror_lib.fade_to_send(status, record.get("fade_in"))
+        if fade is not None:
+            self.hass.async_create_task(self.mirror_tune(display_id, {"fade": fade}))    # after this read, so it never waits on itself
 
     async def mirror_status_cached(self, display_id: Any) -> tuple[str | None, dict[str, Any] | None]:
         """The mirror's status. Callers that ask while a read is already running join it, so the number and the switch of one display,
@@ -1009,7 +1125,55 @@ class Manager:
             return await asyncio.shield(running)
         task = self.hass.async_create_task(self.mirror_status(display_id))          # a tracked task, so Home Assistant waits for it on shutdown
         self._status_reads[display_id] = task
-        return await asyncio.shield(task)
+        problem, result = await asyncio.shield(task)
+        if problem is None and isinstance(display_id, str):              # a problem means no mirror set up: nothing to warn about
+            self._note_reachable(display_id, bool(result and result.get("ok")))
+        return problem, result
+
+    OFFLINE_AFTER = timedelta(minutes=15)
+
+    @callback
+    def _note_reachable(self, display_id: str, ok: bool) -> None:
+        """A repair issue (Settings > Repairs) once a paired mirror has not answered for OFFLINE_AFTER; gone the moment it answers."""
+        issue_id, now = f"mirror_offline_{display_id}", dt_util.utcnow()
+        if ok:
+            self._last_seen[display_id] = now
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        since = self._last_seen.setdefault(display_id, now)
+        record = self.display_store.displays.get(display_id)
+        if record and now - since >= self.OFFLINE_AFTER:
+            ir.async_create_issue(self.hass, DOMAIN, issue_id, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                                  translation_key="mirror_offline", translation_placeholders={"name": record["name"]})
+
+    async def mirror_presence(self, display_id: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Is someone in front of the mirror right now? A light read of /presence (the full /status makes the mirror measure its memory,
+        so it is not asked often). Works with every app version and needs no webhook."""
+        async def work(endpoint, key):
+            data = await mirror.call(self.hass, endpoint, key, "/presence")
+            state = mirror_lib.clean_text((data or {}).get("state"), 80)
+            external = (data or {}).get("external")
+            return {"ok": True, "present": bool((data or {}).get("present")), "running": state == "running",
+                    "external": external if isinstance(external, bool) else None}
+        return await self._mirror_run(display_id, work)
+
+    async def set_update_style(self, display_id: str, style: str) -> str | None:
+        """Store how often a display redraws (live, calm, still); the player follows its update-style entity."""
+        errors, _ = await self.save_display({"id": display_id, "update_style": style})
+        return "; ".join(errors) if errors else None
+
+    async def set_fade_in(self, display_id: str, fade: str) -> str | None:
+        """Store how long the pane takes to fade in when the screen light comes on; the player follows its fade-in entity. A mirror that
+        dims itself (presence_screen) gets the length too, from the last status read (the next read catches up if it is offline)."""
+        errors, _ = await self.save_display({"id": display_id, "fade_in": fade})
+        if errors:
+            return "; ".join(errors)
+        last = self._status_reads.get(display_id)
+        if last is not None and last.done() and not last.cancelled() and last.exception() is None:
+            problem, status = last.result()
+            if not problem and status and status.get("ok"):
+                self._send_fade_if_needed(display_id, status)
+        return None
 
     async def mirror_set_presence(self, display_id: Any, enabled: Any) -> tuple[str | None, dict[str, Any] | None]:
         if not isinstance(enabled, bool):
@@ -1070,11 +1234,14 @@ class Manager:
                 return {"ok": False, "error": "An update is already on its way to this mirror."}
             async with lock:
                 status = await mirror.read_status(self.hass, endpoint, key, self._now())
+                platform = (status.get("kiosk") or {}).get("platform") or "android"
                 if not mirror_lib.can(status, "app_update"):
-                    return {"ok": False, "error": "This mirror cannot install updates by itself yet: that needs the app built into the mirror's Android image (mirror-android-3 or later). Install it with adb instead."}
+                    if platform == "linux":
+                        return {"ok": False, "error": "This mirror cannot install updates by itself yet: its kiosk has no release key pinned. Run the installer from a release that includes one."}
+                    return {"ok": False, "error": "This mirror cannot install updates by itself yet: that needs the app built into the mirror's Android image (the 2AO image from mirror-android-3 on). Install it with adb instead."}
                 if not key:
                     return {"ok": False, "error": "This mirror has no control key in Home Assistant. Pair it again (Mirrors, Pair with a code), then try again."}
-                release = await self.app_updater.latest()
+                release = await self.app_updater.latest(platform=platform)
                 if release is None:
                     return {"ok": False, "error": self.app_updater.last_problem or "There is no mirror app release to install."}
                 if not app_update_lib.is_newer(release["version"], status.get("version")):
@@ -1086,18 +1253,21 @@ class Manager:
                 say(40)
                 await mirror.upload(self.hass, endpoint, key, "/update/install", path, {"sha256": release["sha256"]})
                 say(80)
+                after: dict[str, Any] | None = None
                 for _ in range(self.INSTALL_LOOKS):
                     await asyncio.sleep(self.INSTALL_WAIT_S)
                     try:
                         after = await mirror.read_status(self.hass, endpoint, key, self._now())
                     except mirror.MirrorError:
                         continue                          # restarting: not answering for a few seconds is expected
-                    if after.get("version") == release["version"]:
+                    if mirror_lib.update_done(after, release["version"]):
                         say(100)
                         return {"ok": True, "version": release["version"]}
                     if (after.get("update") or {}).get("state") == "failed":
                         detail = (after.get("update") or {}).get("detail") or "no reason given"
                         return {"ok": False, "error": f"The mirror could not install it: {detail}."}
+                if (after or {}).get("version") == release["version"]:
+                    return {"ok": False, "error": f"App {release['version']} is installed, but the mirror is still running the old version. Turn the mirror off and on to finish."}
                 return {"ok": False, "error": f"The mirror took the update but did not come back as {release['version']} within 3 minutes. Its diary (/log) says what happened."}
         return await self._mirror_run(display_id, work)
 
@@ -1109,6 +1279,112 @@ class Manager:
         async def work(endpoint, key):
             await mirror.call(self.hass, endpoint, key, "/presence/tune", clean)
             return {"ok": True, "applied": clean}
+        return await self._mirror_run(display_id, work)
+
+    def presence_sensor_of(self, display_id: str) -> str | None:
+        """The display's other presence sensor (a binary sensor chosen in its Settings), or None: the camera alone."""
+        value = (self.display_store.displays.get(display_id) or {}).get("presence_sensor")
+        return value if isinstance(value, str) and value else None
+
+    async def mirror_external_presence(self, display_id: Any, on: bool) -> tuple[str | None, dict[str, Any] | None]:
+        """Tell the mirror what the display's other presence sensor says (it counts like the camera seeing someone)."""
+        async def work(endpoint, key):
+            data = await mirror.call(self.hass, endpoint, key, "/presence/external", {"on": 1 if on else 0})
+            return {"ok": True, "external": bool((data or {}).get("external"))}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_swipe_panes(self, display_id: Any, panes: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Which panes a swipe on the mirror steps through, in order (an empty list: all of them, in the pane selector's order).
+        Kept on the mirror itself, like its other presence settings; the mirror reports them back in its status."""
+        clean = mirror_lib.swipe_panes(panes)
+        if clean is None:
+            return f"panes must be a list of up to {mirror_lib.SWIPE_PANES_MAX} pane ids", None
+        known = set(self.pane_ids())
+        unknown = [p for p in clean if p not in known]
+        if unknown:
+            return "no pane called " + ", ".join(unknown), None
+
+        async def work(endpoint, key):
+            await mirror.call(self.hass, endpoint, key, "/gesture/swipes", {"panes": ",".join(clean)})
+            return {"ok": True, "panes": clean}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_gesture_tune(self, display_id: Any, values: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Swipe tuning on the mirror: arm and hand swipes on or off, sensitivity, how its camera picture is turned. Kept on the mirror
+        (it reports them back in its status, `gesture`). Needs the kiosk's gesture_tuning capability."""
+        clean, problems = mirror_lib.validate_gesture_tune(values)
+        if problems:
+            return "; ".join(problems), None
+
+        async def work(endpoint, key):
+            data = await mirror.call(self.hass, endpoint, key, "/gesture/tune", clean)
+            return {"ok": True, "gesture": mirror_lib.shape_gesture(data)}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_gesture_setup(self, display_id: Any, action: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Start, stop or forget the gesture setup on the mirror. The mirror's own screen leads it (stand still, ten sweeps each way,
+        ten hand flicks each way) and keeps what it learns as numbers only; Home Assistant only presses the button and reads the
+        `setup` block of its status. Needs the kiosk's gesture_setup capability."""
+        clean, problems = mirror_lib.validate_gesture_setup(action)
+        if problems:
+            return "; ".join(problems), None
+
+        async def work(endpoint, key):
+            data = await mirror.call(self.hass, endpoint, key, "/gesture/setup", clean)
+            gesture = mirror_lib.shape_gesture(data)
+            return {"ok": True, "action": action, "setup": gesture.get("setup") if gesture else None}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_engine_tune(self, display_id: Any, values: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Change the mirror's browser-engine memory settings (they apply when the app starts again; restart=True does that now)."""
+        clean, problems = mirror_lib.validate_engine_tune(values)
+        if problems:
+            return "; ".join(problems), None
+
+        async def work(endpoint, key):
+            answer = await mirror.call(self.hass, endpoint, key, "/engine/tune", clean)
+            return {"ok": True, "applied": clean, "engine": answer.get("engine")}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_renderer(self, display_id: Any, mode: Any, restart: Any = False) -> tuple[str | None, dict[str, Any] | None]:
+        """Switch how the mirror draws panes: "web" (the player in the browser engine, the default) or "native" (Android views, only
+        for panes it can draw exactly; any other pane goes back to the web player by itself). Applies at the next app start."""
+        if mode not in ("web", "native"):
+            return "mode must be web or native", None
+
+        async def work(endpoint, key):
+            answer = await mirror.call(self.hass, endpoint, key, "/renderer", {"mode": mode, **({"restart": 1} if restart is True else {})})
+            return {"ok": True, "renderer": answer.get("renderer"), "native": answer.get("native")}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_log(self, display_id: Any, boot: Any = "current") -> tuple[str | None, dict[str, Any] | None]:
+        """The mirror's diary (/log): what the app did, kept across restarts. boot: "current", "previous" or a run number. The last
+        200 lines; the diary never holds a token (the app blanks them) and the key is scrubbed from everything returned."""
+        if not (boot in ("current", "previous") or (isinstance(boot, str) and boot.isdigit())):
+            return "boot must be current, previous or a run number", None
+
+        async def work(endpoint, key):
+            answer = await mirror.call(self.hass, endpoint, key, "/log", {"boot": boot})
+            events = answer.get("events") if isinstance(answer.get("events"), list) else []
+            return {"ok": True, "events": events[-200:]}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_screen_capture(self, display_id: Any, scale: Any = 0.5) -> tuple[str | None, dict[str, Any] | None]:
+        """A picture of what the mirror's screen shows right now, as a PNG data address ({ok, image, bytes}). Made only when asked, by
+        the app from its own window (never the camera), passed straight back and kept nowhere. scale 0.25 to 1 (1 = full size)."""
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0.25 <= float(scale) <= 1:
+            return "scale must be a number from 0.25 to 1", None
+
+        async def work(endpoint, key):
+            png = await mirror.picture(self.hass, endpoint, key, "/screen/capture", {"scale": round(float(scale), 2)})
+            return {"ok": True, "image": "data:image/png;base64," + base64.b64encode(png).decode("ascii"), "bytes": len(png)}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_free_memory(self, display_id: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Ask the mirror's browser engine to free what it can now (caches, decoded pictures, unused script memory)."""
+        async def work(endpoint, key):
+            answer = await mirror.call(self.hass, endpoint, key, "/engine/minimize")
+            return {"ok": True, "started": bool(answer.get("started")), "times": answer.get("times")}
         return await self._mirror_run(display_id, work)
 
     async def mirror_set_brightness(self, display_id: Any, level: Any) -> tuple[str | None, dict[str, Any] | None]:

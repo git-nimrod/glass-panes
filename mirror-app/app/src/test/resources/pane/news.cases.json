@@ -1,0 +1,414 @@
+{
+ "titles_for_feeds": [
+  {
+   "title": "WATCH: Storm hits coast",
+   "time": 1795550000
+  },
+  {
+   "title": "Here's why rates went up",
+   "time": 1795550000
+  },
+  {
+   "title": "Fed raises rates by 0.25 points",
+   "time": 1795550000
+  },
+  {
+   "title": "Why the sky is blue",
+   "time": 1795550000
+  },
+  {
+   "title": "The hidden cost of ER care",
+   "time": 1795550000
+  },
+  {
+   "title": "The hidden cost of 3 ER visits",
+   "time": 1795550000
+  },
+  {
+   "title": "ERs are losing money. Here's why",
+   "time": 1795550000
+  },
+  {
+   "title": "Lions beat Bears 31-20",
+   "time": 1795550000
+  },
+  {
+   "title": "LIVE: Election results",
+   "time": 1795550000
+  },
+  {
+   "title": "BREAKING: Earthquake in Chile",
+   "time": 1795550000
+  },
+  {
+   "title": "Is it safe to travel?",
+   "time": 1795550000
+  },
+  {
+   "title": "Tips for winter driving",
+   "time": 1795550000
+  },
+  {
+   "title": "Podcast: the week",
+   "time": 1795550000
+  },
+  {
+   "title": "City council approves budget...",
+   "time": 1795550000
+  },
+  {
+   "title": "What you need to know about the vote",
+   "time": 1795550000
+  },
+  {
+   "title": "A very long headline xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "time": 1795550000
+  },
+  {
+   "title": "Recipe: pumpkin pie",
+   "time": 1795550000
+  },
+  {
+   "title": "Meet the new mayor",
+   "time": 1795550000
+  },
+  {
+   "title": "Stocks rally as inflation cools",
+   "time": 1795550000
+  },
+  {
+   "title": "In photos: the parade",
+   "time": 1795550000
+  }
+ ],
+ "quick": [
+  {
+   "t": "WATCH: Storm hits coast",
+   "max": 110
+  },
+  {
+   "t": "WATCH: Storm hits coast",
+   "max": 30
+  },
+  {
+   "t": "Here's why rates went up",
+   "max": 110
+  },
+  {
+   "t": "Here's why rates went up",
+   "max": 30
+  },
+  {
+   "t": "Fed raises rates by 0.25 points",
+   "max": 110
+  },
+  {
+   "t": "Fed raises rates by 0.25 points",
+   "max": 30
+  },
+  {
+   "t": "Why the sky is blue",
+   "max": 110
+  },
+  {
+   "t": "Why the sky is blue",
+   "max": 30
+  },
+  {
+   "t": "The hidden cost of ER care",
+   "max": 110
+  },
+  {
+   "t": "The hidden cost of ER care",
+   "max": 30
+  },
+  {
+   "t": "The hidden cost of 3 ER visits",
+   "max": 110
+  },
+  {
+   "t": "The hidden cost of 3 ER visits",
+   "max": 30
+  },
+  {
+   "t": "ERs are losing money. Here's why",
+   "max": 110
+  },
+  {
+   "t": "ERs are losing money. Here's why",
+   "max": 30
+  },
+  {
+   "t": "Lions beat Bears 31-20",
+   "max": 110
+  },
+  {
+   "t": "Lions beat Bears 31-20",
+   "max": 30
+  },
+  {
+   "t": "LIVE: Election results",
+   "max": 110
+  },
+  {
+   "t": "LIVE: Election results",
+   "max": 30
+  },
+  {
+   "t": "BREAKING: Earthquake in Chile",
+   "max": 110
+  },
+  {
+   "t": "BREAKING: Earthquake in Chile",
+   "max": 30
+  },
+  {
+   "t": "Is it safe to travel?",
+   "max": 110
+  },
+  {
+   "t": "Is it safe to travel?",
+   "max": 30
+  },
+  {
+   "t": "Tips for winter driving",
+   "max": 110
+  },
+  {
+   "t": "Tips for winter driving",
+   "max": 30
+  },
+  {
+   "t": "Podcast: the week",
+   "max": 110
+  },
+  {
+   "t": "Podcast: the week",
+   "max": 30
+  },
+  {
+   "t": "City council approves budget...",
+   "max": 110
+  },
+  {
+   "t": "City council approves budget...",
+   "max": 30
+  },
+  {
+   "t": "What you need to know about the vote",
+   "max": 110
+  },
+  {
+   "t": "What you need to know about the vote",
+   "max": 30
+  },
+  {
+   "t": "A very long headline xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "max": 110
+  },
+  {
+   "t": "A very long headline xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "max": 30
+  },
+  {
+   "t": "Recipe: pumpkin pie",
+   "max": 110
+  },
+  {
+   "t": "Recipe: pumpkin pie",
+   "max": 30
+  },
+  {
+   "t": "Meet the new mayor",
+   "max": 110
+  },
+  {
+   "t": "Meet the new mayor",
+   "max": 30
+  },
+  {
+   "t": "Stocks rally as inflation cools",
+   "max": 110
+  },
+  {
+   "t": "Stocks rally as inflation cools",
+   "max": 30
+  },
+  {
+   "t": "In photos: the parade",
+   "max": 110
+  },
+  {
+   "t": "In photos: the parade",
+   "max": 30
+  }
+ ],
+ "pages": [
+  {
+   "count": 12,
+   "per": 1,
+   "minutes": 0,
+   "now": 1795557443629
+  },
+  {
+   "count": 12,
+   "per": 3,
+   "minutes": 10,
+   "now": 1795557443629
+  },
+  {
+   "count": 5,
+   "per": 2,
+   "minutes": 5,
+   "now": 1700000000000
+  },
+  {
+   "count": 1,
+   "per": 1,
+   "minutes": 30,
+   "now": 1795557443629
+  },
+  {
+   "count": 0,
+   "per": 1,
+   "minutes": 5,
+   "now": 1795557443629
+  }
+ ],
+ "ages": [
+  {
+   "seconds": null,
+   "now": 1795557443629
+  },
+  {
+   "seconds": 0,
+   "now": 1795557443629
+  },
+  {
+   "seconds": 1795557413.629,
+   "now": 1795557443629
+  },
+  {
+   "seconds": 1795556843.629,
+   "now": 1795557443629
+  },
+  {
+   "seconds": 1795550243.629,
+   "now": 1795557443629
+  },
+  {
+   "seconds": 1795357443.629,
+   "now": 1795557443629
+  },
+  {
+   "seconds": 1794657443.629,
+   "now": 1795557443629
+  }
+ ],
+ "feeds": [
+  {
+   "o": {}
+  },
+  {
+   "o": {
+    "max_stories": 5
+   }
+  },
+  {
+   "o": {
+    "skip_teasers": false,
+    "max_headline_chars": 40,
+    "max_stories": 4
+   }
+  },
+  {
+   "o": {
+    "max_stories": 50
+   }
+  }
+ ],
+ "targets": [
+  {
+   "target": "2026-12-25",
+   "today": [
+    2026,
+    11,
+    24
+   ]
+  },
+  {
+   "target": "12-25",
+   "today": [
+    2026,
+    11,
+    24
+   ]
+  },
+  {
+   "target": "11-24",
+   "today": [
+    2026,
+    11,
+    24
+   ]
+  },
+  {
+   "target": "01-05",
+   "today": [
+    2026,
+    11,
+    24
+   ]
+  },
+  {
+   "target": "2025-01-01",
+   "today": [
+    2026,
+    11,
+    24
+   ]
+  },
+  {
+   "target": "bad",
+   "today": [
+    2026,
+    11,
+    24
+   ]
+  },
+  {
+   "target": null,
+   "today": [
+    2026,
+    11,
+    24
+   ]
+  }
+ ],
+ "words": [
+  {
+   "days": 0,
+   "label": ""
+  },
+  {
+   "days": 0,
+   "label": "Christmas"
+  },
+  {
+   "days": 1,
+   "label": ""
+  },
+  {
+   "days": 1,
+   "label": "Christmas"
+  },
+  {
+   "days": 12,
+   "label": ""
+  },
+  {
+   "days": 12,
+   "label": "Christmas"
+  }
+ ]
+}

@@ -91,7 +91,7 @@ export function ruleSection(ctx) {
 
     const free = conditions.length < MAX_CONDITIONS;
     const kinds = [['has_content', 'Another widget has something to show', others.length > 0], ['empty', 'Another widget has nothing to show', others.length > 0],
-      ['entity', 'An entity is in a state', true], ['time', 'It is a time of day', true], ['days', 'It is certain days of the week', true]];
+      ['presence', 'Someone is at the mirror', true], ['entity', 'An entity is in a state', true], ['time', 'It is a time of day', true], ['days', 'It is certain days of the week', true]];
     root.append(free
       ? h('select', { class: 'field', 'data-field': 'add-condition', onChange: (ev) => {
         const kind = ev.target.value;
@@ -184,7 +184,13 @@ function conditionCard(ctx, c, index, others, nameOf) {
       h('span', { class: 'hint', text: 'and' }),
       h('input', { class: 'field', style: 'width:auto', type: 'time', value: c.to, 'data-field': 'to', onChange: (ev) => { if (ev.target.value) set({ to: ev.target.value }); } }), remove));
     if (c.from === c.to) card.append(h('div', { class: 'warnbox poor' }, 'Start and end are the same time. Pick two different times, or Save will refuse it.'));
-    card.append(h('div', { class: 'hint', text: 'The display’s own time zone. A start later than the end runs through midnight.' }));
+    card.append(h('div', { class: 'hint', text: 'The mirror’s own time zone. A start later than the end runs through midnight.' }));
+  } else if (c.kind === 'presence') {
+    card.append(h('div', { class: 'row' },
+      h('select', { class: 'field', style: 'width:auto', 'data-field': 'presence', onChange: (ev) => set({ test: ev.target.value }) },
+        h('option', { value: 'is', selected: c.test !== 'is_not', text: 'Someone is at the mirror' }),
+        h('option', { value: 'is_not', selected: c.test === 'is_not', text: 'Nobody is at the mirror' })), remove),
+      h('div', { class: 'hint', text: 'Uses the mirror’s own presence (its Someone there sensor, Settings > Presence). The widget fades in and out. In this preview nobody is there: use the eye button to see it.' }));
   } else if (c.kind === 'days') {
     card.append(h('div', { class: 'row' }, h('span', { class: 'hint', text: 'On these days' }), remove),
       h('div', { class: 'daybtns' }, DAYS.map((d) => h('button', {
@@ -256,7 +262,7 @@ export function styleRulesSection(ctx, hasEntitySlot) {
   const own = ctx.owner || ((x) => x);                    // where the rules live: the widget, or a table column
   const rules = own(w).style_rules || [];
   const root = h('details', { class: 'fold stylerules', open: rules.length > 0 || ctx.styleOpen === true },
-    h('summary', { onClick: (ev) => { if (ctx.setStyleOpen) ctx.setStyleOpen(!ev.currentTarget.parentElement.open); } }, h('span', { class: 'lbl', style: 'display:inline;margin:0', text: ctx.title || 'Colours and sizes by value' })));
+    h('summary', { onClick: (ev) => { if (ctx.setStyleOpen) ctx.setStyleOpen(!ev.currentTarget.parentElement.open); } }, h('span', { class: 'lbl', style: 'display:inline;margin:0', text: ctx.title || 'Colors and sizes by value' })));
   root.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Change how this widget looks depending on its entity. The first rule that holds wins.' }));
   rules.forEach((r, i) => {
     const set = (patch) => ctx.edit((x) => { Object.assign(own(x).style_rules[i], patch); });
@@ -296,13 +302,13 @@ export function styleRulesSection(ctx, hasEntitySlot) {
     const st = r.style || {};
     card.append(h('div', { class: 'hint', style: 'margin-top:6px', text: 'then it shows with' }),
       h('div', { class: 'grid2' },
-        h('select', { class: 'field', 'data-field': 'color', title: 'Colour', onChange: (ev) => setStyle('color', ev.target.value) }, COLOR_CHOICES.map(([v, t]) => h('option', { value: v, selected: (st.color || '') === v, text: t }))),
+        h('select', { class: 'field', 'data-field': 'color', title: 'Color', onChange: (ev) => setStyle('color', ev.target.value) }, COLOR_CHOICES.map(([v, t]) => h('option', { value: v, selected: (st.color || '') === v, text: t }))),
         h('select', { class: 'field', 'data-field': 'weight', title: 'Weight', onChange: (ev) => setStyle('weight', ev.target.value ? parseInt(ev.target.value, 10) : null) }, WEIGHT_CHOICES.map(([v, t]) => h('option', { value: v, selected: String(st.weight || '') === v, text: t }))),
         h('input', { class: 'field', type: 'number', min: 8, max: 400, 'data-field': 'size', title: 'Size (px)', placeholder: 'Size', value: st.size || '', onChange: (ev) => { const n = parseInt(ev.target.value, 10); setStyle('size', Number.isFinite(n) ? Math.max(8, Math.min(400, n)) : null); } }),
         h('input', { class: 'field', type: 'number', min: 0, max: 100, step: 10, 'data-field': 'opacity', title: 'Opacity (%)', placeholder: 'Opacity %', value: st.opacity != null ? Math.round(st.opacity * 100) : '',
           onChange: (ev) => { const n = parseFloat(ev.target.value); setStyle('opacity', Number.isFinite(n) ? Math.max(0, Math.min(100, n)) / 100 : null); } })));
     card.append(h('div', { class: 'hint', style: 'margin-top:6px', text: 'Icon' }), iconField(h, { value: st.icon || '', emptyLabel: 'Keep the widget’s icon', onPick: (name) => setStyle('icon', name || null) }));
-    if (!Object.keys(st).length) card.append(h('div', { class: 'warnbox poor', text: 'This rule changes nothing yet. Pick a colour, weight, size or opacity.' }));
+    if (!Object.keys(st).length) card.append(h('div', { class: 'warnbox poor', text: 'This rule changes nothing yet. Pick a color, weight, size or opacity.' }));
     root.append(card);
   });
   if (!ctx.noEntityHint && !ctx.entityName('entity')) root.append(h('div', { class: 'hint', text: 'Bind an entity to this widget first: the rules look at it.' }));

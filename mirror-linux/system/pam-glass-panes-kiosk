@@ -1,0 +1,5 @@
+# PAM session for gp-kiosk.service, so logind gives cage a seat (screen and input) without a password login.
+auth     required pam_unix.so nullok
+account  required pam_unix.so
+session  required pam_unix.so
+session  required pam_systemd.so

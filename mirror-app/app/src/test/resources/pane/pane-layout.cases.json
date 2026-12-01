@@ -1,0 +1,71 @@
+{
+  "about": "Shared layout and show-when cases: the JavaScript player and the native pane (PaneParityTest.kt) must give the same answers. `natural` is each auto_height widget's measured content height; `states` maps entity ids to states; `slots` binds widget slots to entity ids; `clock` is the display's time (minutes since midnight, day). The expected answers are made by the JavaScript player.",
+  "cases": [
+    { "name": "a column that flows: a growing section pushes the next one down",
+      "widgets": [
+        { "id": "clock", "type": "clock", "x": 40, "y": 40, "w": 1000, "h": 200 },
+        { "id": "agenda", "type": "calendar_agenda", "x": 40, "y": 260, "w": 1000, "h": 120, "auto_height": true, "flow": { "after": "clock", "gap": 20 } },
+        { "id": "news", "type": "news", "x": 40, "y": 400, "w": 1000, "h": 100, "auto_height": true, "flow": { "after": "agenda", "gap": 30 } }
+      ],
+      "natural": { "agenda": 360, "news": 150 } },
+    { "name": "an empty section closes its gap; with keep it holds its box",
+      "widgets": [
+        { "id": "top", "type": "text", "x": 0, "y": 100, "w": 500, "h": 80 },
+        { "id": "todo", "type": "todo_list", "x": 0, "y": 200, "w": 500, "h": 140, "auto_height": true, "flow": { "after": "top", "gap": 10 } },
+        { "id": "after_todo", "type": "text", "x": 0, "y": 400, "w": 500, "h": 60, "flow": { "after": "todo", "gap": 10 } },
+        { "id": "kept", "type": "todo_list", "x": 520, "y": 200, "w": 500, "h": 140, "auto_height": true, "when_hidden": "keep", "flow": { "after": "top", "gap": 10 } },
+        { "id": "after_kept", "type": "text", "x": 520, "y": 400, "w": 500, "h": 60, "flow": { "after": "kept", "gap": 10 } }
+      ],
+      "natural": { "todo": 0, "kept": 0 } },
+    { "name": "a divider shows only between two things with content",
+      "widgets": [
+        { "id": "a", "type": "text", "x": 0, "y": 0, "w": 400, "h": 50 },
+        { "id": "line1", "type": "divider", "x": 0, "y": 60, "w": 400, "h": 10, "flow": { "after": "a", "gap": 5 } },
+        { "id": "b", "type": "calendar_agenda", "x": 0, "y": 80, "w": 400, "h": 100, "auto_height": true, "flow": { "after": "line1", "gap": 5 } },
+        { "id": "line2", "type": "divider", "x": 0, "y": 200, "w": 400, "h": 10, "flow": { "after": "b", "gap": 5 } },
+        { "id": "c", "type": "news", "x": 0, "y": 220, "w": 400, "h": 100, "auto_height": true, "flow": { "after": "line2", "gap": 5 } },
+        { "id": "box", "type": "divider", "x": 500, "y": 0, "w": 300, "h": 300, "options": { "look": "box" } }
+      ],
+      "natural": { "b": 120, "c": 0 } },
+    { "name": "a fallback takes the place of an empty widget; has_content and the older show_if",
+      "widgets": [
+        { "id": "games", "type": "sports", "x": 0, "y": 500, "w": 800, "h": 200, "auto_height": true },
+        { "id": "no_games", "type": "text", "x": 0, "y": 500, "w": 800, "h": 60, "show_when": { "conditions": [{ "kind": "empty", "widget": "games" }] } },
+        { "id": "games_title", "type": "text", "x": 0, "y": 440, "w": 800, "h": 50, "flow": { "after": [], "show_if": "games" } },
+        { "id": "weather", "type": "weather", "x": 0, "y": 800, "w": 800, "h": 100, "auto_height": true },
+        { "id": "weather_note", "type": "text", "x": 0, "y": 920, "w": 800, "h": 40, "show_when": { "conditions": [{ "kind": "has_content", "widget": "weather" }] } }
+      ],
+      "natural": { "games": 0, "weather": 90 } },
+    { "name": "entity, time, day and presence rules; all and any",
+      "widgets": [
+        { "id": "door", "type": "text", "x": 0, "y": 0, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "entity", "slot": "when_door", "test": "is", "value": "on" }] } },
+        { "id": "hot", "type": "text", "x": 0, "y": 50, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "entity", "slot": "when_temp", "test": "above", "value": 25 }] } },
+        { "id": "cold", "type": "text", "x": 0, "y": 100, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "entity", "slot": "when_temp", "test": "below", "value": "25" }] } },
+        { "id": "gone", "type": "text", "x": 0, "y": 150, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "entity", "slot": "when_tv", "test": "unavailable" }] } },
+        { "id": "unbound", "type": "text", "x": 0, "y": 200, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "entity", "slot": "when_nothing", "test": "is_not", "value": "off" }] } },
+        { "id": "morning", "type": "text", "x": 0, "y": 250, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "time", "from": "06:00", "to": "10:00" }] } },
+        { "id": "night", "type": "text", "x": 0, "y": 300, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "time", "from": "22:00", "to": "06:00" }] } },
+        { "id": "weekend", "type": "text", "x": 0, "y": 350, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "days", "days": ["sat", "sun"] }] } },
+        { "id": "either", "type": "text", "x": 0, "y": 400, "w": 300, "h": 40, "show_when": { "match": "any", "conditions": [{ "kind": "days", "days": ["sat"] }, { "kind": "time", "from": "07:00", "to": "08:00" }] } },
+        { "id": "here", "type": "text", "x": 0, "y": 450, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "presence", "test": "is" }] } },
+        { "id": "away", "type": "text", "x": 0, "y": 500, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "presence", "test": "is_not" }] } },
+        { "id": "multi", "type": "text", "x": 0, "y": 550, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "entity", "slot": "when_mode", "test": "is", "value": ["Movie", "party"] }] } }
+      ],
+      "slots": { "door": { "when_door": "binary_sensor.door" }, "hot": { "when_temp": "sensor.temp" }, "cold": { "when_temp": "sensor.temp" },
+                 "gone": { "when_tv": "media_player.tv" }, "multi": { "when_mode": "input_select.mode" } },
+      "states": { "binary_sensor.door": { "state": "on" }, "sensor.temp": { "state": "27.5" }, "media_player.tv": null, "input_select.mode": { "state": "movie" } },
+      "clock": { "minutes": 450, "day": "tue" }, "presence": true },
+    { "name": "circular and missing flows are ignored, not a hang",
+      "widgets": [
+        { "id": "x", "type": "text", "x": 0, "y": 100, "w": 300, "h": 40, "flow": { "after": "y", "gap": 10 } },
+        { "id": "y", "type": "text", "x": 0, "y": 300, "w": 300, "h": 40, "flow": { "after": "x", "gap": 10 } },
+        { "id": "z", "type": "text", "x": 0, "y": 500, "w": 300, "h": 40, "flow": { "after": "missing", "gap": 10 } }
+      ] },
+    { "name": "the preview's show and hide overrides win over rules",
+      "widgets": [
+        { "id": "ruled", "type": "text", "x": 0, "y": 0, "w": 300, "h": 40, "show_when": { "conditions": [{ "kind": "presence" }] } },
+        { "id": "plain", "type": "text", "x": 0, "y": 50, "w": 300, "h": 40 }
+      ],
+      "force": { "ruled": "show", "plain": "hide" }, "presence": false }
+  ]
+}

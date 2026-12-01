@@ -30,7 +30,7 @@ HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "glass-panes-h
 class AppUpdater:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
-        self._latest: dict[str, Any] | None = None
+        self._releases: Any = None                         # GitHub's last good release list, shared by every platform
         self._checked_at: datetime | None = None
         self._next_check: datetime | None = None
         self.last_problem: str | None = None
@@ -41,25 +41,25 @@ class AppUpdater:
     def cache_dir(self) -> str:
         return self.hass.config.path(".storage", "glass_panes_app")
 
-    async def latest(self, force: bool = False) -> dict[str, Any] | None:
-        """The newest usable app release ({version, tag, url, size, sha256, notes_url, title}), or None when there is none or GitHub
-        cannot be reached (the last good answer is kept)."""
+    async def latest(self, force: bool = False, platform: str = "android") -> dict[str, Any] | None:
+        """The newest usable kiosk release for a platform ({version, platform, asset, tag, url, size, sha256, notes_url, title}), or
+        None when there is none or GitHub cannot be reached (the last good answer is kept). One GitHub call serves every platform."""
         async with self._check_lock:
             now = dt_util.utcnow()
             if not force and self._next_check is not None and now < self._next_check:
-                return self._latest
+                return lib.pick_release(self._releases, platform)
             try:
                 releases = await self._fetch_releases()
             except Exception as err:  # noqa: BLE001  a failed look at GitHub must never break a mirror's entities
                 self.last_problem = "Could not ask GitHub for new mirror app releases; trying again later."
                 LOGGER.debug("Checking for mirror app releases failed (%s)", type(err).__name__)
                 self._next_check = now + FAILED_RETRY
-                return self._latest
-            self._latest = lib.pick_release(releases)
+                return lib.pick_release(self._releases, platform)
+            self._releases = releases
             self.last_problem = None
             self._checked_at = now
             self._next_check = now + CHECK_EVERY
-            return self._latest
+            return lib.pick_release(self._releases, platform)
 
     async def _fetch_releases(self) -> Any:
         """GitHub's release list (the only call to the GitHub API, kept in one method so the test suite can replace it)."""
@@ -70,18 +70,19 @@ class AppUpdater:
             return await response.json(content_type=None)
 
     async def fetch_apk(self, release: dict[str, Any]) -> tuple[str | None, str | None]:
-        """(problem, path): the release's APK on disk, downloaded if needed and checked (size, SHA-256, release certificate)."""
+        """(problem, path): the release's file on disk (the APK, or the Linux kiosk bundle), downloaded if needed and checked (size,
+        SHA-256, release certificate or signature)."""
         async with self._download_lock:
             await self.hass.async_add_executor_job(lambda: os.makedirs(self.cache_dir, exist_ok=True))
-            path = os.path.join(self.cache_dir, f"mirror-kiosk-v{release['version']}.apk")
+            path = os.path.join(self.cache_dir, release.get("asset") or f"mirror-kiosk-v{release['version']}.apk")
             if await self.hass.async_add_executor_job(os.path.exists, path):
-                problem = await self.hass.async_add_executor_job(lib.apk_problem, path, release["sha256"], release["size"])
+                problem = await self.hass.async_add_executor_job(lib.file_problem, path, release)
                 if problem is None:
                     return None, path
             problem = await self._download(release, path)
             if problem:
                 return problem, None
-            problem = await self.hass.async_add_executor_job(lib.apk_problem, path, release["sha256"], release["size"])
+            problem = await self.hass.async_add_executor_job(lib.file_problem, path, release)
             if problem:
                 await self.hass.async_add_executor_job(_remove, path)
                 return problem, None
@@ -101,7 +102,7 @@ class AppUpdater:
                 total = 0
                 async for chunk in response.content.iter_chunked(1 << 20):
                     total += len(chunk)
-                    if total > lib.MAX_APK_BYTES:
+                    if total > release.get("max_bytes", lib.MAX_APK_BYTES):
                         return "The app file from GitHub is far bigger than expected, so it was dropped."
                     await self.hass.async_add_executor_job(f.write, chunk)
         except (aiohttp.ClientError, TimeoutError, OSError):
@@ -122,5 +123,5 @@ def _remove(path: str) -> None:
 def _keep_only(folder: str, keep: str) -> None:
     """Old APKs (and half downloads) are dropped once a newer one is checked, so the cache holds one file."""
     for name in os.listdir(folder):
-        if name != keep and (name.endswith(".apk") or name.endswith(".part")):
+        if name != keep and (name.endswith(".apk") or name.endswith(".tar") or name.endswith(".part")):
             _remove(os.path.join(folder, name))
