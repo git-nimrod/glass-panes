@@ -167,7 +167,7 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         "finish_draft", "Finish a draft",
-        "Save the draft as a real pane. The person can then open it in the Glass Panes builder and edit it by hand, or show it on a display. "
+        "Save the draft as a real pane. The person can then open it in the Lemon Glass Panes builder and edit it by hand, or show it on a display. "
         "It becomes a new pane by default. A draft started with `edit` can instead replace that pane, but only when you ask with replace.",
         (DRAFT, Field("replace", "boolean", "Overwrite the pane this draft was started from (only for a draft started with edit).")),
     ),

@@ -120,7 +120,7 @@ class DisplayAudio(MediaPlayerEntity):
         record = manager.display_store.displays.get(display_id)
         if record:
             self._attr_device_info = DeviceInfo(
-                identifiers={(DOMAIN, display_id)}, name=f"Glass Panes {record['name']}", manufacturer="Glass Panes", model="Display",
+                identifiers={(DOMAIN, display_id)}, name=f"Glass Panes {record['name']}", manufacturer="Lemon Glass Panes", model="Display",
             )
 
     # ------------------------------------------------------------------ what it reports
@@ -324,7 +324,7 @@ class DisplayScreen(MediaPlayerEntity):
         record = manager.display_store.displays.get(display_id)
         if record:
             self._attr_device_info = DeviceInfo(
-                identifiers={(DOMAIN, display_id)}, name=f"Glass Panes {record['name']}", manufacturer="Glass Panes", model="Display",
+                identifiers={(DOMAIN, display_id)}, name=f"Glass Panes {record['name']}", manufacturer="Lemon Glass Panes", model="Display",
             )
 
     @property

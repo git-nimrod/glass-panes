@@ -1,9 +1,10 @@
-# Installing Glass Panes on a Mirror 1.1 (Linux)
+# Installing Lemon Glass Panes on a Mirror 1.1 (Linux)
 
 This is for the newer Lululemon Studio mirror, the NXP one. The sticker near the power input says **"Contains: FCC ID
 `VPYLBEE5HY1MW`"** and the case is usually marked "Mirror v1.1". If your sticker says `2AOSD-RLSYM1R0` instead, you have the
 Qualcomm board: use the [Android guide](../mirror-app/install-android-lululemon-studio.md). To check, see
-[Which board do I have?](../mirror-app/hardware.md#which-board-do-i-have)
+[Which board do I have?](../mirror-app/hardware.md#which-board-do-i-have) lemon.glass compares the known ways into this board in
+[Getting into a Gen 2](https://lemon.glass/guides/#doc/mirror/gen2-access).
 
 Summary: get the mirror to its U-Boot prompt (this means opening the case), run the flasher from Windows, a Mac or Linux to back up
 the mirror and write the **lemon glass VPY** image, then pair the mirror in Home Assistant. If the mirror already runs LemonadeMirror, use
@@ -11,7 +12,7 @@ the mirror and write the **lemon glass VPY** image, then pair the mirror in Home
 
 > [!IMPORTANT]
 > This has run on only a few mirrors so far. If something goes wrong, report it on
-> [Discord](https://discord.gg/ueUDvpYGU) or [open an issue](https://github.com/git-nimrod/glass-panes/issues/new/choose).
+> [lemon.glass Discord](https://discord.gg/ueUDvpYGU) or [open an issue](https://github.com/git-nimrod/glass-panes/issues/new/choose).
 > Every step can be undone (see [Going back to stock Android](#going-back-to-stock-android)).
 
 ## Credits
@@ -24,11 +25,11 @@ This kiosk builds on the work of the people who got Linux running on this board:
   speakers, mic and camera working on this board.
 - gouda-percha, for [Making Lululemonade](https://failedattempts.neocities.org/), the write-up of taking this board apart.
 
-The lemon glass VPY image is LemonadeMirror with Glass Panes added, and LemonadeMirror's licence and credits ship with it. The steps for
+The lemon glass VPY image is LemonadeMirror with Lemon Glass Panes added, and LemonadeMirror's licence and credits ship with it. The steps for
 getting into the mirror are their work, so this guide links to their guides instead of copying them.
 
 Thanks also to @aguilaair from [Glassworks](https://github.com/GlassworksHQ/glassworks), who shared Vitro, the renderer that native
-panes on the Android mirror are built on, and Kiln, the Glassworks web installer that can install the Glass Panes Android image.
+panes on the Android mirror are built on, and Kiln, the Glassworks web installer that can install the Lemon Glass Panes Android image.
 
 ## What you need
 
@@ -38,7 +39,7 @@ panes on the Android mirror are built on, and Kiln, the Glassworks web installer
 - A USB cable from the mirror's micro-USB port to your computer.
 - A Windows, Mac or Linux computer with about 20 GB free for the backup.
 - Your Wi-Fi name and password.
-- Home Assistant with the **Glass Panes** integration, **1.0.0 or newer**, from HACS. Older versions don't know about Linux mirrors
+- Home Assistant with the **Lemon Glass Panes** integration, **1.0.0 or newer**, from HACS. Older versions don't know about Linux mirrors
   and would offer this mirror the Android app's updates.
 
 ## Install
@@ -94,16 +95,17 @@ then cut the power and plug it back in.
 ### 5. First boot
 
 The first boot takes a few minutes. The mirror pulls its Wi-Fi and speaker firmware from its own Android partitions (so the lemon glass VPY image
-does not include Lululemon's files), sets itself up and restarts once. Then it shows Glass Panes and a six-digit code.
+does not include Lululemon's files), sets itself up and restarts once. Then it shows Lemon Glass Panes and a six-digit code.
 
 ## Pair it
 
-1. In Home Assistant, open **Glass Panes** in the sidebar, then the **Mirrors** tab, then **Add mirror**.
+1. In Home Assistant, open **Lemon Glass Panes** in the sidebar, then the **Mirrors** tab, then **Add mirror**.
 2. On the new mirror's card, press **Pair with a code** and type the code and the address the mirror shows (`<address>:8099`).
 3. The mirror loads your pane.
 
 After pairing, it works like the Android mirror: you pick panes, set the brightness and use presence, the speaker appears as a
-media player, and the Bluetooth proxy, voice and wake word are switches in Home Assistant (all off until you switch them on).
+media player, and the Bluetooth proxy, voice and wake word are switches in Home Assistant (all off until you switch them on). Setting
+them up: [Voice assistant, wake word and Bluetooth proxy](../voice-and-bluetooth.md).
 
 ## Updates
 
@@ -123,7 +125,7 @@ one before. You can also run the install command again at any time.
 | Turning the screen, a picture of the screen for Home Assistant | Yes |
 | Speaker as a Home Assistant media player | Yes |
 | Bluetooth proxy | Yes, switched on from Home Assistant |
-| Voice and wake word | Built, still being tried on real mirrors. The wake word needs one extra library: `sudo pip install --break-system-packages pymicro-wakeword` |
+| Voice and wake word | Built, still being tried on real mirrors. The wake word needs one extra library: `sudo pip install --break-system-packages pymicro-wakeword` ([setup](../voice-and-bluetooth.md)) |
 | Video | The page plays videos itself. Playback is not smooth on this board yet |
 | Touch | This board has no touch panel |
 
@@ -136,9 +138,48 @@ sudo systemctl restart gp-agent
 ```
 
 The values are `0`, `90`, `180` and `270`. If next and previous are only swapped, `sudo glass-panes set gesture_mirror on` flips them.
+More about swipes: [Swipe between panes](../swipes.md).
 
 Known issue: on one mirror the first page load after installing took several minutes. If this happens, open an issue with the
 output of `journalctl -u gp-kiosk -b --no-pager | tail -80`.
+
+## The bottom button
+
+The Mirror 1.1 has a button at the bottom. A tap, a double tap or a hold (2 seconds) can each switch the screen on or off, or
+reload the page. All three do nothing until you choose. Over SSH on the mirror:
+
+```
+sudo glass-panes set button_tap screen
+```
+
+```
+sudo systemctl restart gp-agent
+```
+
+The choices are `none`, `screen` and `reload`, for `button_tap`, `button_double` and `button_hold`. To use the button in Home
+Assistant automations instead (switch panes, lights, anything), make an automation with a **Webhook** trigger, then run
+`sudo glass-panes set button_webhook <webhook id>` and restart the agent. Each press arrives as `{"type": "button", "event": "tap"}`
+(or `double`, `hold`).
+
+Never hold the button for 5 seconds or more: that is the board's own power-off.
+
+## Settings you set by hand
+
+Most settings come from Home Assistant. These few are set over SSH on the mirror with `sudo glass-panes set <name> <value>`,
+followed by `sudo systemctl restart gp-agent`. A value is never printed back.
+
+| Name | Values | What it does |
+|---|---|---|
+| `button_tap`, `button_double`, `button_hold` | `none`, `screen`, `reload` | What the bottom button does (above) |
+| `button_webhook` | a webhook id | Sends button presses to a Home Assistant automation |
+| `presence_webhook` | a webhook id | Sends presence to a Home Assistant automation as well. Not needed: Home Assistant reads presence by itself |
+| `alive_webhook` | a webhook id | A "still running" report every minute, with the main diary lines, so an automation can tell a mirror that is off from an empty room |
+| `pairing` | `on`, `off` | `on` lets Home Assistant pair the mirror again (see below) |
+| `default_brightness` | 0 to 100 | The backlight level the mirror starts with |
+| `native_video` | `on`, `off` | Plays videos with mpv above the page instead of in the page. Switch it on only if it is smoother |
+| `presence_screen`, `away_brightness` | `on`/`off`, 0 to 100 | Screen follows presence. Usually set from Home Assistant |
+| `gesture_rot`, `gesture_mirror` | `0`, `90`, `180`, `270`; `on`/`off` | Which way the camera picture is turned for swipes (above) |
+| `key` | text | The mirror's control key. Pairing sets it; change it only if you know you need to |
 
 ## If something goes wrong
 
@@ -163,7 +204,7 @@ You do not need to flash anything. SSH into the mirror and run:
 sudo apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/git-nimrod/glass-panes/main/mirror-linux/get.sh | sudo sh
 ```
 
-It finds the newest Glass Panes kiosk release on GitHub, checks the download against the release's `SHA256SUMS`, and runs the
+It finds the newest Lemon Glass Panes kiosk release on GitHub, checks the download against the release's `SHA256SUMS`, and runs the
 installer, which:
 
 - checks it's on a Mirror 1.1 (it stops on anything else)
@@ -172,7 +213,7 @@ installer, which:
 - sets up two services, one for the screen and one for the small helper on port 8099 that Home Assistant talks to
 - switches off any other `kiosk.service` it finds, and remembers that so uninstalling switches it back on
 
-It doesn't touch the boot setup, the partitions or the Wi-Fi. At the end the mirror shows Glass Panes and a six-digit code.
+It doesn't touch the boot setup, the partitions or the Wi-Fi. At the end the mirror shows Lemon Glass Panes and a six-digit code.
 
 <details>
 <summary>Install without piping a script into sudo</summary>
@@ -210,7 +251,7 @@ On a Mac or Linux: `sudo ./flash-mirror.sh /dev/sdX --restore-from mirror11-emmc
 It checks the backup file isn't damaged before writing it, and reads it back afterwards. Press Ctrl+C on the console and power
 cycle. LemonadeMirror notes that restoring has not been tested end to end yet, so keep the backup.
 
-## Remove only Glass Panes
+## Remove only Lemon Glass Panes
 
 ```
 sudo sh /var/lib/glass-panes/installer/mirror-linux/install.sh --uninstall

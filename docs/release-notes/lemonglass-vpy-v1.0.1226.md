@@ -1,17 +1,17 @@
 ## lemon glass VPY v1.0.1226 (for the Mirror 1.1)
 
-This is the first ready-made image for the **Mirror 1.1** (FCC ID `VPYLBEE5HY1MW`, the NXP i.MX8M Mini board), under the **lemon glass** name the mirror community uses for its images. It's the community's [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror) Debian Linux with the Glass Panes kiosk already on it, so a freshly flashed mirror starts straight into Glass Panes and shows its pairing code.
+This is the first ready-made image for the **Mirror 1.1** (FCC ID `VPYLBEE5HY1MW`, the NXP i.MX8M Mini board), under the **lemon glass** name the mirror community uses for its images. It's the community's [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror) Debian Linux with the Lemon Glass Panes kiosk already on it, so a freshly flashed mirror starts straight into Lemon Glass Panes and shows its pairing code.
 
 > [!CAUTION]
 > Flashing erases the mirror's Android data (`boot_b` and `userdata`). The flasher offers a full backup of the mirror first: take it and keep it safe, because it's the only way back to stock Lululemon software. Getting the mirror ready to flash means opening the case, and the board is mains powered.
 
 > [!IMPORTANT]
-> This image is for the Mirror 1.1 only. The Lululemon Studio mirror (FCC ID `2AOSD-RLSYM1R0`) uses the lemon glass panes 2AO image instead. Check yours with [Which board do I have?](https://github.com/git-nimrod/glass-panes/blob/main/docs/mirror-app/hardware.md#which-board-do-i-have) You also need the Glass Panes integration **1.0.0 or newer** in Home Assistant.
+> This image is for the Mirror 1.1 only. The Lululemon Studio mirror (FCC ID `2AOSD-RLSYM1R0`) uses the lemon glass panes 2AO image instead. Check yours with [Which board do I have?](https://github.com/git-nimrod/glass-panes/blob/main/docs/mirror-app/hardware.md#which-board-do-i-have) You also need the Lemon Glass Panes integration **1.0.0 or newer** in Home Assistant.
 
 ### What's in it
 
 - LemonadeMirror's Debian 13 with its kernel and drivers: display, backlight, speakers, microphone, camera, Wi-Fi, Bluetooth and the bottom button.
-- The Glass Panes Linux kiosk 0.1.0: your panes full screen in Chromium, pairing with a code, presence from the camera (numbers only), swipes between panes, the speaker as a media player, the Screen media player, and voice, wake word and Bluetooth proxy (all off until you switch them on). Updates come from Home Assistant, signed by this project.
+- The Lemon Glass Panes Linux kiosk 0.1.0: your panes full screen in Chromium, pairing with a code, presence from the camera (numbers only), swipes between panes, the speaker as a media player, the Screen media player, and voice, wake word and Bluetooth proxy (all off until you switch them on). Updates come from Home Assistant, signed by this project.
 - The release key, so the mirror only installs kiosk updates signed by this project.
 
 What's never in it: Lululemon's files, Wi-Fi details, passwords, SSH host keys or a pairing. On first boot the mirror copies its Wi-Fi and speaker firmware from its own Android partitions, and the flasher writes your Wi-Fi and the `mirror` login's password into your copy only.
@@ -23,9 +23,9 @@ What's never in it: Lululemon's files, Wi-Fi details, passwords, SSH host keys o
    - **Windows:** double-click **`Flash Glass Panes Mirror 1.1.cmd`**. It downloads the image, checks it, offers the backup, and asks you to type **I HAVE A BACKUP** before it erases anything.
    - **macOS or Linux:** put `glass-panes-mirror11-rootfs.img.xz` and `glass-panes-mirror11-boot.img` in the extracted folder and run `sudo sh flash-mirror.sh /dev/sdX` (back up first with `--backup-to`).
 3. On the serial console, type the two commands the flasher prints, then power the mirror off and on. The first boot takes a few minutes.
-4. In Home Assistant: **Glass Panes > Mirrors > Add mirror**, then type the code and the address the mirror shows.
+4. In Home Assistant: **Lemon Glass Panes > Mirrors > Add mirror**, then type the code and the address the mirror shows.
 
-The full guide, with going back to stock, is [Installing Glass Panes on a Mirror 1.1](https://github.com/git-nimrod/glass-panes/blob/main/docs/mirror-linux/install.md). Already running LemonadeMirror? You don't need this image: one command over SSH adds the kiosk (see the guide).
+The full guide, with going back to stock, is [Installing Lemon Glass Panes on a Mirror 1.1](https://github.com/git-nimrod/glass-panes/blob/main/docs/mirror-linux/install.md) (also on [lemon.glass](https://lemon.glass/guides/#doc/vpy/install)). Already running LemonadeMirror? You don't need this image: one command over SSH adds the kiosk (see the guide).
 
 ### Check your download
 

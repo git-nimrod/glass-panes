@@ -185,14 +185,14 @@ class Agent:
         return out.stdout, ""
 
     def display_name(self) -> str:
-        """"Glass Panes <display>" from the page address (?display=), else "Glass Panes mirror": what phones list when casting."""
+        """"Lemon Glass Panes <display>" from the page address (?display=), else "Lemon Glass Panes mirror": what phones list when casting."""
         try:
             from urllib.parse import parse_qs
             d = (parse_qs(urlsplit(self.settings.get("url") or "").query).get("display") or [""])[0]
         except ValueError:
             d = ""
         d = "".join(c for c in d.replace("_", " ") if c.isalnum() or c in " -").strip()
-        return ("Glass Panes " + (d or "mirror"))[:60]
+        return ("Lemon Glass Panes " + (d or "mirror"))[:60]
 
     def _before_cast(self) -> None:
         """Something is cast: the speaker and a native video stop first (one sound card, one video decoder)."""

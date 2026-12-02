@@ -84,7 +84,7 @@ class PairLogic(
 
         /** Null when everything Home Assistant sent is acceptable; otherwise a short reason. */
         fun payloadProblem(url: String, token: String, key: String): String? {
-            if (!PLAYER.matches(url)) return "the page address is not a Glass Panes player address"
+            if (!PLAYER.matches(url)) return "the page address is not a Lemon Glass Panes player address"
             if (!TOKEN.matches(token)) return "the login is not in the expected form"
             if (!KEY.matches(key)) return "the control key is not in the expected form"
             return null

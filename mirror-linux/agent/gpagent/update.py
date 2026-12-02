@@ -81,11 +81,11 @@ def read_bundle(bundle: bytes) -> tuple[bytes, bytes] | str:
             members = tar.getmembers()
             names = sorted(m.name for m in members)
             if names != ["payload.sig", "payload.tar.gz"] or not all(m.isfile() for m in members):
-                return "that file is not a Glass Panes kiosk bundle"
+                return "that file is not a Lemon Glass Panes kiosk bundle"
             payload = tar.extractfile("payload.tar.gz").read()          # type: ignore[union-attr]
             sig = tar.extractfile("payload.sig").read()                 # type: ignore[union-attr]
     except (tarfile.TarError, OSError, KeyError):
-        return "that file is not a Glass Panes kiosk bundle"
+        return "that file is not a Lemon Glass Panes kiosk bundle"
     if len(sig) != 64:
         return "the bundle's signature is not an Ed25519 signature"
     return payload, sig
@@ -198,7 +198,7 @@ class Updater:
                 return self._fail(bundle)
             payload, sig = bundle
             if not verify_signature(self.key_file.read_bytes(), payload, sig):
-                return self._fail("the update is not signed with the Glass Panes release key")
+                return self._fail("the update is not signed with the Lemon Glass Panes release key")
             return self._unpack_and_switch(payload)
         finally:
             self._lock.release()

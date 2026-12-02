@@ -1,7 +1,7 @@
 GLASS PANES MIRROR INSTALLER
 ============================
 
-This puts Glass Panes on a Lululemon Studio mirror (the Qualcomm MSM8916 board,
+This puts Lemon Glass Panes on a Lululemon Studio mirror (the Qualcomm MSM8916 board,
 sticker MIR63A0-00-P1). It ERASES the mirror's own software, and there is no way back.
 
 You need: a Windows computer with internet, and a micro-USB DATA cable
@@ -24,7 +24,7 @@ You need: a Windows computer with internet, and a micro-USB DATA cable
 5. Type FLASH when it asks. Nothing is erased before that.
 
 6. When it finishes, the mirror shows a six-digit code. In Home Assistant:
-   Glass Panes (sidebar) > Mirrors > Add mirror > Pair with a code.
+   Lemon Glass Panes (sidebar) > Mirrors > Add mirror > Pair with a code.
 
 The full guide, with pictures and help for every step:
 https://github.com/git-nimrod/glass-panes/blob/main/docs/mirror-app/install-android-lululemon-studio.md

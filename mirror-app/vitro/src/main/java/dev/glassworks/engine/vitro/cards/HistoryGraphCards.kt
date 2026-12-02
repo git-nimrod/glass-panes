@@ -37,6 +37,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import dev.glassworks.engine.vitro.ui.setCssLetterSpacing
+import dev.glassworks.engine.vitro.ui.cssTypeface
 
 // ---------------------------------------------------------------------------------------------
 // The data: HA's computeHistory, mergeHistoryResults and the chart data modules
@@ -479,7 +480,7 @@ internal fun historyPath(entityIds: List<String>, startMs: Long): String {
 internal fun cssText(ctx: VitroCardContext, sizeCss: Float, color: Int, weight: Int = Inter.REGULAR) = TextView(ctx.context).apply {
     setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeCss * ctx.theme.fontScale)
     setTextColor(color)
-    typeface = VitroFonts.typeface(ctx.context, weight, sizeCss)
+    cssTypeface = VitroFonts.typeface(ctx.context, weight, sizeCss)
     includeFontPadding = false
 }
 
@@ -494,31 +495,112 @@ internal fun lineBox(ctx: VitroCardContext, tv: TextView, sizeCss: Float, lineHe
 }
 
 /**
- * The `h1.card-header` of the history and statistics cards: 24 px, `--ha-line-height-condensed`, `-0.012em`, under
- * 20 px of padding (the cards drop its bottom padding), and the link to the history panel as a 24 px chevron.
+ * The `h1.card-header` of the history, statistics and logbook cards: 24 px, `--ha-line-height-condensed`, `-0.012em`,
+ * under 20 px of padding (the cards drop its bottom padding), and the link to the history (or logbook) panel as a
+ * 24 px chevron, named [linkLabel]. The header is a flex row ([CardHeaderRow]), so a title too long for it wraps, as
+ * plain text in a flex item does. The chevron stays by the first line (the history and statistics cards stretch the
+ * row's items), or, with [centerLink] (the logbook's `align-items: center`), sits in the middle of every line.
  */
-private fun cardHeader(ctx: VitroCardContext, title: String, onLink: () -> Unit): View {
-    val row = LinearLayout(ctx.context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setPadding(ctx.px(16f), Math.round(20f * ctx.dp), ctx.px(16f), 0)
-    }
+internal fun cardHeader(
+    ctx: VitroCardContext,
+    title: String,
+    linkLabel: String = HaText.ui("ui.dialogs.more_info_control.history"),
+    centerLink: Boolean = false,
+    onLink: () -> Unit,
+): View {
     val tv = cssText(ctx, 24f, ctx.theme.primaryTextColor).apply {
         text = title
         setCssLetterSpacing(-0.012f)
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
     }
     lineBox(ctx, tv, 24f, 1.2f)
-    row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     val chevron = MdiIconView(ctx.context).apply {
         setIcon("mdi:chevron-right", ctx.theme.primaryTextColor)
-        // HA's aria-label and tooltip for the link: the panel's name.
-        contentDescription = HaText.ui("ui.dialogs.more_info_control.history")
+        // HA's aria-label and tooltip for the link.
+        contentDescription = linkLabel
         isClickable = true
         setOnClickListener { onLink() }
     }
-    row.addView(chevron, LinearLayout.LayoutParams(ctx.px(24f), ctx.px(24f)).apply { gravity = Gravity.CENTER_VERTICAL })
-    return row
+    return CardHeaderRow(ctx.context, tv, chevron, ctx.px(24f), centerLink).apply {
+        setPadding(ctx.px(16f), Math.round(20f * ctx.dp), ctx.px(16f), 0)
+    }
+}
+
+/**
+ * The header's flex row (`justify-content: space-between`): the title, a text flex item, is as wide as its text on one
+ * line (max-content) and shrinks to the room the [link] leaves, but never under its longest word (min-content), so a
+ * word too long for that room overflows the row, pushing the link past it, and is never broken. With room to spare,
+ * the link sits at the row's end. Vertically it's centered on the title's first line, or on the whole title with
+ * [centerLink].
+ */
+internal class CardHeaderRow(
+    context: android.content.Context,
+    private val title: TextView,
+    private val link: View,
+    private val linkSize: Int,
+    private val centerLink: Boolean,
+) : ViewGroup(context) {
+    init {
+        addView(title)
+        addView(link)
+    }
+
+    /** One line's height, and the title's widths on one line and of its longest word, px (by [title]'s text). */
+    private var measuredFor: CharSequence? = null
+    private var firstLine = 0
+    private var maxContent = 0
+    private var minContent = 0
+
+    private fun measureText() {
+        val text = title.text
+        if (measuredFor === text) return
+        measuredFor = text
+        val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        title.measure(unspecified, unspecified)
+        firstLine = title.measuredHeight
+        maxContent = title.measuredWidth
+        val plain = text.toString()
+        minContent = plain.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            .maxOfOrNull { ceil(title.paint.measureText(it).toDouble()).toInt() + title.paddingLeft + title.paddingRight } ?: 0
+    }
+
+    private var titleWidth = 0
+    private var linkInRow = true
+
+    /**
+     * The link's top in the title's first line box, px. The chevron (`ha-icon-next`, an `ha-svg-icon`) is an inline box
+     * with `vertical-align: middle` in the link's line, which is the title's: its middle sits half the font's x-height
+     * above the baseline. For HA's 24 px Roboto in a 28.8 px line that's 4.3 px down, where centering the 24 px icon in
+     * the line puts it at 2.4 px, a device pixel or two high.
+     */
+    private fun linkTopInLine(): Float {
+        val baseline = title.baseline.takeIf { it >= 0 } ?: return (firstLine - linkSize) / 2f
+        val x = android.graphics.Path().also { title.paint.getTextPath("x", 0, 1, 0f, 0f, it) }
+        val bounds = android.graphics.RectF().also { @Suppress("DEPRECATION") x.computeBounds(it, true) }
+        return baseline + bounds.top / 2f - linkSize / 2f
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        measureText()
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val inner = max(0, w - paddingLeft - paddingRight)
+        val room = inner - linkSize
+        linkInRow = maxContent <= room
+        titleWidth = if (linkInRow) maxContent else max(room, minContent)
+        title.measure(MeasureSpec.makeMeasureSpec(titleWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val exact = MeasureSpec.makeMeasureSpec(linkSize, MeasureSpec.EXACTLY)
+        link.measure(exact, exact)
+        setMeasuredDimension(w, paddingTop + max(title.measuredHeight, linkSize) + paddingBottom)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l
+        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
+        fun x(start: Int, width: Int) = if (rtl) w - start - width else start
+        title.layout(x(paddingLeft, titleWidth), paddingTop, x(paddingLeft, titleWidth) + titleWidth, paddingTop + title.measuredHeight)
+        val linkStart = if (linkInRow) w - paddingRight - linkSize else paddingLeft + titleWidth
+        val top = paddingTop + if (centerLink) (title.measuredHeight - linkSize) / 2 else Math.round(linkTopInLine())
+        link.layout(x(linkStart, linkSize), top, x(linkStart, linkSize) + linkSize, top + linkSize)
+    }
 }
 
 /** One legend entry: its color, name and (history graph) current value. */
@@ -529,7 +611,8 @@ class LegendItem(val id: String, val name: String, val color: Int, val value: St
  * (18 px), the name (12 px) and its value in the secondary color; 12 px above it. On a touch screen
  * ([VitroCardContext.touch], HA's `@media (pointer: coarse)`) the entries are 40 px high with no row gap and their
  * toggle gets 11 px before it, so a finger can hit it; the chip keeps its 24 px. Collapsed, it shows only the
- * entries that fit in two rows and a "More (N)" chip after them (`LegendFitController`); the chip expands it to every
+ * entries that fit in two rows (three in a list under 450 px) and a "More (N)" chip after them
+ * (`LegendFitController`); the chip expands it to every
  * entry and a "Less" chip. [expanded] starts from the card's `expand_legend`. Expanding or collapsing only lays the
  * legend out again: the chart keeps its paths, unless a fixed slot gives it a new height.
  */
@@ -545,10 +628,22 @@ class ChartLegendView(private val ctx: VitroCardContext) : ViewGroup(ctx.context
     var expanded: Boolean = false
         set(v) { if (field != v) { field = v; updateChip(); requestLayout() } }
 
+    /** Whether the legend keeps its 12 px top padding with no entries (HA's legend element with an empty list). */
+    var padWhenEmpty: Boolean = false
+        set(v) { if (field != v) { field = v; requestLayout() } }
+
     /** Called when the chip expands or collapses the legend, for a card that keeps the state across redraws. */
     var onExpandedChange: ((Boolean) -> Unit)? = null
 
     private val entries = ArrayList<View>()
+
+    /**
+     * Each entry's name, the width its `li` max-width leaves it (unbounded with one entry) and the room its toggle,
+     * sides and value take, all px: an entry also shrinks to the row (`li { overflow: hidden }` lets a flex item go
+     * under its content), and only its name gives way, since the value doesn't shrink (`flex-shrink: 0`).
+     */
+    private class Shrink(val label: TextView, val max: Int, val around: Int)
+    private val shrinks = ArrayList<Shrink>()
 
     /** The entries that fit in two rows with the chip after them, as the last measure found. */
     private var fit = 0
@@ -595,6 +690,7 @@ class ChartLegendView(private val ctx: VitroCardContext) : ViewGroup(ctx.context
         this.items = items
         removeAllViews()
         entries.clear()
+        shrinks.clear()
         val multiple = items.size > 1
         for (it in items) {
             val li = LinearLayout(ctx.context).apply {
@@ -617,14 +713,15 @@ class ChartLegendView(private val ctx: VitroCardContext) : ViewGroup(ctx.context
             }
             lineBox(ctx, label, 12f, 1.2f)
             val value = it.value?.takeIf { v -> v.isNotEmpty() }?.let { v -> cssText(ctx, 12f, ctx.theme.secondaryTextColor).apply { text = v; maxLines = 1 } }
-            if (multiple) {
-                // `li { max-width }` (300 px with a value, else 220) holds the whole entry: its 2 px sides, the 18 px
-                // toggle and 4 px (on touch, no sides and an 11 + 18 + 4 px toggle), and the value
-                // (`flex-shrink: 0`), so the name shrinks to what they leave.
-                val valuePx = value?.let { v -> Math.round(4f * ctx.dp) + ceil(v.paint.measureText(v.text.toString()).toDouble()).toInt() } ?: 0
-                val around = if (touch) 33f else 26f
-                label.maxWidth = max(0, Math.round(((if (it.value != null) 300f else 220f) - around) * ctx.dp) - valuePx)
-            }
+            // `li { max-width }` (300 px with a value, else 220, with more than one entry) holds the whole entry: its
+            // 2 px sides, the 18 px toggle and 4 px (on touch, no sides and an 11 + 18 + 4 px toggle), and the value
+            // (`flex-shrink: 0`), so the name shrinks to what they leave.
+            val valuePx = value?.let { v -> Math.round(4f * ctx.dp) + ceil(v.paint.measureText(v.text.toString()).toDouble()).toInt() } ?: 0
+            val aroundCss = if (touch) 33f else 26f
+            val around = Math.round(aroundCss * ctx.dp) + valuePx
+            val maxName = if (multiple) max(0, Math.round(((if (it.value != null) 300f else 220f) - aroundCss) * ctx.dp) - valuePx) else Int.MAX_VALUE
+            label.maxWidth = maxName
+            shrinks += Shrink(label, maxName, around)
             li.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             if (value != null) {
                 li.addView(value, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = Math.round(4f * ctx.dp) })
@@ -690,14 +787,20 @@ class ChartLegendView(private val ctx: VitroCardContext) : ViewGroup(ctx.context
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val itemSpec = MeasureSpec.makeMeasureSpec(itemH, MeasureSpec.EXACTLY)
         val entrySpec = MeasureSpec.makeMeasureSpec(entryH, MeasureSpec.EXACTLY)
+        for (sh in shrinks) {
+            val cap = max(0, min(sh.max, w - sh.around))
+            if (sh.label.maxWidth != cap) sh.label.maxWidth = cap
+        }
         for (e in entries) e.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), entrySpec)
         if (entries.isNotEmpty()) {
             // LegendFitController: the chip's width depends on how many entries it hides, which depends on its width;
             // the frontend settles that over its resize observer, here in a few rounds.
             val widths = FloatArray(entries.size) { entries[it].measuredWidth.toFloat() }
             var f = entries.size
+            // Three rows in a list under 450 px (a phone's or a narrow card's), else two.
+            val maxRows = if (w / ctx.dp < NARROW_WIDTH) NARROW_MAX_ROWS else MAX_ROWS
             repeat(4) {
-                val next = fitInRows(widths, chipWidth(chipText(f)), w.toFloat(), gap, MAX_ROWS)
+                val next = fitInRows(widths, chipWidth(chipText(f)), w.toFloat(), gap, maxRows)
                 if (next == f) return@repeat
                 f = next
             }
@@ -707,7 +810,7 @@ class ChartLegendView(private val ctx: VitroCardContext) : ViewGroup(ctx.context
         }
         val rowList = rows(w)
         // Each row is as high as its tallest item (`align-items: center`): a row of only the chip is 24 px.
-        val natural = if (rowList.isEmpty()) 0 else topPad + rowList.sumOf { r -> r.maxOf { it.measuredHeight } } + Math.round((rowList.size - 1) * rowGap)
+        val natural = if (rowList.isEmpty()) (if (padWhenEmpty) topPad else 0) else topPad + rowList.sumOf { r -> r.maxOf { it.measuredHeight } } + Math.round((rowList.size - 1) * rowGap)
         // A fixed slot caps the legend (`max-height: 60%`): the rows past it are cut off, as HA's scroll out of view.
         setMeasuredDimension(w, if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(heightMeasureSpec) else natural)
     }
@@ -726,10 +829,11 @@ class ChartLegendView(private val ctx: VitroCardContext) : ViewGroup(ctx.context
             }
         }
         var y = topPad.toFloat()
-        for (row in rows(r - l)) {
+        val w = r - l
+        for (row in rows(w)) {
             val total = row.sumOf { it.measuredWidth } + gap * (row.size - 1)
             val rowH = row.maxOf { it.measuredHeight }
-            var x = ((r - l) - total) / 2f
+            var x = (w - total) / 2f
             for (c in row) {
                 val top = Math.round(y + (rowH - c.measuredHeight) / 2f)
                 c.layout(Math.round(x), top, Math.round(x) + c.measuredWidth, top + c.measuredHeight)
@@ -742,6 +846,10 @@ class ChartLegendView(private val ctx: VitroCardContext) : ViewGroup(ctx.context
     companion object {
         /** `MAX_ROWS` of `legend-fit-controller.ts`. */
         const val MAX_ROWS = 2
+
+        /** `NARROW_MAX_ROWS`: the rows a list narrower than [NARROW_WIDTH] (CSS px) fits. */
+        const val NARROW_MAX_ROWS = 3
+        const val NARROW_WIDTH = 450f
 
         /** The chip label's size: HA's small button text. */
         const val CHIP_TEXT = 12.25f
@@ -806,19 +914,60 @@ class ChartLine(
 
 private fun theme(ctx: VitroCardContext) = ctx.theme
 
-/** The time labels under a chart, after ECharts' overlap hiding (higher level first, then in order). */
-private fun timeLabels(ticks: List<ECharts.TimeTick>, xOf: (Long) -> Double, minutes: Double, y: Float, color: Int): List<ChartScene.Text> {
-    class L(val tick: ECharts.TimeTick, val text: String, val bold: Boolean, val x: Double, val w: Float)
+/**
+ * The time labels under a chart, after ECharts' overlap hiding (`hideOverlap`: higher level first, then in order).
+ *
+ * ECharts 6 lays an axis' labels out twice when the grid's outer bounds move it (`layOutGridByOuterBounds`): an
+ * estimate over the grid as configured, [estimateXOf], then the final layout over the grid that fits the labels,
+ * [xOf]. The final pass takes the labels the estimate hid first (`suggestIgnore`), then the rest by level, so where
+ * two labels overlap in both passes, the one the estimate dropped is the one drawn: a month's first day loses to the
+ * next tick (`AxisBuilder.updateAxisLabelChangableProps`, `labelLayoutHelper.hideOverlap`). Null when the grid doesn't
+ * move, where the estimate stands.
+ */
+internal fun timeLabels(
+    ticks: List<ECharts.TimeTick>, xOf: (Long) -> Double, minutes: Double, y: Float, color: Int,
+    estimateXOf: ((Long) -> Double)? = null,
+): List<ChartScene.Text> = timeLabelTexts(timeLabelLayout(ticks, xOf, minutes, estimateXOf), y, color)
+
+/** The texts of time labels [timeLabelLayout] placed, centered on [y]. */
+internal fun timeLabelTexts(labels: List<TimeLabel>, y: Float, color: Int): List<ChartScene.Text> = labels.map {
+    ChartScene.Text(it.text, it.x.toFloat(), y, Paint.Align.CENTER, color, it.bold)
+}
+
+/** A time label ECharts draws: its tick, text, text width (CSS px, unrounded) and center. */
+internal class TimeLabel(val tick: ECharts.TimeTick, val text: String, val bold: Boolean, val w: Float) {
+    var x = 0.0
+    /** Its box: the text plus axisLabel's textMargin, 3 px on each side. */
+    val left get() = x - w / 2 - ChartText.LABEL_PAD_X
+    val right get() = x + w / 2 + ChartText.LABEL_PAD_X
+}
+
+/** [timeLabels]' labels, in order along the axis. */
+internal fun timeLabelLayout(
+    ticks: List<ECharts.TimeTick>, xOf: (Long) -> Double, minutes: Double, estimateXOf: ((Long) -> Double)? = null,
+): List<TimeLabel> {
     val labels = ticks.filter { !it.notNice }.map {
         val (text, bold) = HaChartFormat.timeLabel(it.value, minutes)
-        L(it, text, bold, xOf(it.value), ChartView.measure(text, 12f, bold))
+        TimeLabel(it, text, bold, ChartView.width(text, 12f, bold))
     }
-    val shown = ArrayList<L>()
-    for (l in labels.sortedWith(compareByDescending<L> { it.tick.level })) {
-        val overlaps = shown.any { o -> l.x - l.w / 2 < o.x + o.w / 2 - 0.05 && o.x - o.w / 2 < l.x + l.w / 2 - 0.05 }
-        if (!overlaps) shown += l
+    // labelIntersect with a 0.05 px touch threshold on each box.
+    fun hideOverlap(order: List<TimeLabel>): Set<TimeLabel> {
+        val shown = LinkedHashSet<TimeLabel>()
+        for (l in order) {
+            val overlaps = shown.any { o -> l.left + 0.05 <= o.right - 0.05 && o.left + 0.05 <= l.right - 0.05 }
+            if (!overlaps) shown += l
+        }
+        return shown
     }
-    return shown.sortedBy { it.x }.map { ChartScene.Text(it.text, it.x.toFloat(), y, Paint.Align.CENTER, color, it.bold) }
+    val byLevel = compareByDescending<TimeLabel> { it.tick.level }
+    for (l in labels) l.x = (estimateXOf ?: xOf)(l.tick.value)
+    var shown = hideOverlap(labels.sortedWith(byLevel))
+    if (estimateXOf != null) {
+        val estimated = shown
+        for (l in labels) l.x = xOf(l.tick.value)
+        shown = hideOverlap(labels.sortedWith(compareBy<TimeLabel> { it in estimated }.then(byLevel)))
+    }
+    return shown.sortedBy { it.x }
 }
 
 /** `boundaryFilter`: the points inside [lo]..[hi] and the nearest one on each side, for the value axis' data extent. */
@@ -881,17 +1030,37 @@ object HaLineChart {
         return Triple(scale, labels, width)
     }
 
+    /**
+     * `statistics-chart` with statistics but no series to draw (the rows carry none of the `stat_types` asked for):
+     * both axes are blank, so ECharts draws no ticks, labels or split lines, only the value axis' line on the grid as
+     * configured (15/1/1/0, nothing to contain) and its name nameGap (2 px) above it.
+     */
+    fun blankStatisticsScene(unit: String?, widthCss: Float, heightCss: Float, ctx: VitroCardContext): ChartScene {
+        val t = theme(ctx)
+        val s = ChartScene()
+        val grid = RectF(1f, 15f, widthCss - 1f, heightCss)
+        val x = ECharts.subPixel(grid.left.toDouble(), 1f)
+        s.stroke(ChartScene.Stroke(Path().apply { moveTo(x, grid.top); lineTo(x, grid.bottom) }, t.dividerColor, 1f, null))
+        if (!unit.isNullOrBlank()) {
+            s.text(ChartScene.Text(unit, grid.left, grid.top - 2f - ChartText.NAME_H / 2, Paint.Align.LEFT, t.primaryTextColor, false))
+        }
+        return s
+    }
+
     /** The chart for [widthCss] x [heightCss] (its spec's height unless a fixed slot sizes it). */
     fun scene(spec: LineChartSpec, widthCss: Float, ctx: VitroCardContext, heightCss: Float = spec.heightCss): ChartScene {
         val t = theme(ctx)
         val s = ChartScene()
         val (scale, labels, yWidth) = yAxis(spec)
         val hasName = !spec.unit.isNullOrBlank()
-        val left: Float
+        var left: Float
         val top: Float
-        val bottom: Float
-        val right: Float
+        var bottom: Float
+        var right: Float
         val labelMargin: Float
+        // A bound past the data turns the axis over (scaleRawExtentInfo's `tggAxInv`): its end, and with it the name,
+        // is at the bottom.
+        val inverse = scale.inverse
         // The widest value label's box, which the outer bounds keep inside the chart's left edge.
         val widest = (labels.maxOfOrNull { ChartView.width(it) } ?: 0f) + ChartText.LABEL_PAD_X
         if (spec.containLabel) {
@@ -903,34 +1072,94 @@ object HaLineChart {
         } else {
             labelMargin = 5f
             left = max(max(spec.paddingYAxis, yWidth), widest + labelMargin)
-            top = max(15f, ChartText.LABEL_H / 2 + if (hasName) ChartText.NAME_H - ChartText.NAME_OVERLAP else 0f)
+            top = max(15f, ChartText.LABEL_H / 2 + if (hasName && !inverse) ChartText.NAME_H - ChartText.NAME_OVERLAP else 0f)
             bottom = max(20f, 8f + ChartText.X_LABEL_H)
             right = 1f
         }
-        val grid = RectF(left, top, widthCss - right, max(top, heightCss - bottom))
         val span = (spec.xMax - spec.xMin).toDouble().coerceAtLeast(1.0)
+        val ticks = ECharts.timeTicks(spec.xMin, spec.xMax, minInterval = spec.minInterval)
+        val labelMinutes = spec.labelMinutes ?: floor(span / 60000.0)
+        // The grid as configured, before the outer bounds fit it to the labels: `statistics-chart`'s 15/1/1/0 and
+        // `state-history-chart-line`'s 15/yWidth/1/20. The time labels' first layout pass runs over it.
+        val rawLeft = if (spec.containLabel) 1f else max(spec.paddingYAxis, yWidth)
+        val rawRight = 1f
+        val rawWidth = (widthCss - rawRight) - rawLeft
+        fun rawXOf(ms: Double) = rawLeft + (ms - spec.xMin) / span * rawWidth
+        // A time label past the outer bounds (the chart's edges; `statistics-chart`'s grid as configured) shrinks the
+        // grid on that side by its overflow over its share of the axis, so that it fits once the grid is narrower
+        // (layOutGridByOuterBounds' fillMarginOnOneDimension and applyProportion).
+        val outerLeft = if (spec.containLabel) rawLeft else 0f
+        val outerRight = if (spec.containLabel) widthCss - rawRight else widthCss
+        var marginLeft = 0.0
+        var marginRight = 0.0
+        for (l in timeLabelLayout(ticks, { rawXOf(it.toDouble()) }, labelMinutes)) {
+            val p = (l.tick.value - spec.xMin) / span
+            var over1 = outerLeft - l.left
+            var over2 = l.right - outerRight
+            if (over1 > 0 && 1 - p > 1e-4) over1 /= (1 - p)
+            if (over2 > 0 && p > 1e-4) over2 /= p
+            marginLeft = max(marginLeft, over1)
+            marginRight = max(marginRight, over2)
+        }
+        left = max(left, rawLeft + marginLeft.toFloat())
+        right = max(right, rawRight + marginRight.toFloat())
+        // An inverse axis' name sits nameGap (2 px) below the grid, left-aligned at the axis. Where it would overlap a
+        // time label, ECharts moves it on down past that label (resolveAxisNameOverlap), and the history graph's outer
+        // bounds then take the grid's bottom up to keep it inside; `statistics-chart` contains only the labels, and
+        // its grid never moves a name (`defaultNameMoveOverlap = !containLabel`, Grid.js).
+        // The outer bounds take the name where the estimate pass put it, off the labels the grid as configured draws;
+        // the name drawn moves off the labels drawn, which a label the estimate drew and the final pass hid doesn't.
+        val movesName = inverse && hasName && !spec.containLabel
+        val nameMoved = 8f + ChartText.X_LABEL_H - ChartText.NAME_OVERLAP
+        fun nameHits(labels: List<TimeLabel>, axisLeft: Float): Boolean {
+            val nameRight = axisLeft + ChartView.width(spec.unit!!)
+            return labels.any { l -> axisLeft + 0.05 <= l.right - 0.05 && l.left + 0.05 <= nameRight - 0.05 }
+        }
+        var nameTop = 2f
+        if (movesName) {
+            val estimateTop = if (nameHits(timeLabelLayout(ticks, { rawXOf(it.toDouble()) }, labelMinutes), rawLeft)) nameMoved else 2f
+            bottom = max(bottom, estimateTop + ChartText.NAME_H)
+        }
+        val grid = RectF(left, top, widthCss - right, max(top, heightCss - bottom))
+        val rawTop = 15f
+        val rawBottom = if (spec.containLabel) 0f else 20f
+        val gridMoved = left != rawLeft || right != rawRight || top != rawTop || bottom != rawBottom
         fun xOf(ms: Double) = grid.left + (ms - spec.xMin) / span * grid.width()
         val vSpan = (scale.max - scale.min).takeIf { it != 0.0 } ?: 1.0
-        fun yOf(v: Double) = grid.bottom - (v - scale.min) / vSpan * grid.height()
+        fun yOf(v: Double) = if (inverse) grid.top + (v - scale.min) / vSpan * grid.height() else grid.bottom - (v - scale.min) / vSpan * grid.height()
         val divider = t.dividerColor
+        // Split lines, axis ticks and the axis line are 1 px lines ECharts snaps to the half pixel (subPixelOptimizeLine).
+        fun snap(p: Double) = ECharts.subPixel(p, 1f)
 
         // Split lines: horizontal at the value ticks, vertical at the time ticks (extent ends included).
         val grids = Path()
-        for (v in scale.ticks) { val y = yOf(v).toFloat(); grids.moveTo(grid.left, y); grids.lineTo(grid.right, y) }
-        val ticks = ECharts.timeTicks(spec.xMin, spec.xMax, minInterval = spec.minInterval)
-        for (tk in ticks) { val x = xOf(tk.value.toDouble()).toFloat(); grids.moveTo(x, grid.top); grids.lineTo(x, grid.bottom) }
+        for (v in scale.ticks) { val y = snap(yOf(v)); grids.moveTo(grid.left, y); grids.lineTo(grid.right, y) }
+        for (tk in ticks) { val x = snap(xOf(tk.value.toDouble())); grids.moveTo(x, grid.top); grids.lineTo(x, grid.bottom) }
         s.stroke(ChartScene.Stroke(grids, divider, 1f, null))
-        // Axis ticks, 5 px outward: the value axis' on the left, the time axis' below.
+        // fixMinMaxLabelShow: the first and the last value label give way to their neighbour when the two overlap.
+        val hidden = HashSet<Int>()
+        val n = scale.ticks.size
+        fun close(a: Int, b: Int) = kotlin.math.abs(yOf(scale.ticks[a]) - yOf(scale.ticks[b])) < ChartText.LABEL_H - 0.2
+        if (n >= 2 && close(0, 1)) hidden += 0
+        if (n >= 2 && close(n - 1, n - 2)) hidden += n - 1
+        val estimate: ((Long) -> Double)? = if (gridMoved) { ms -> rawXOf(ms.toDouble()) } else null
+        val timeShown = timeLabelLayout(ticks, { xOf(it.toDouble()) }, labelMinutes, estimate)
+        if (movesName && nameHits(timeShown, grid.left)) nameTop = nameMoved
+        // Axis ticks, 5 px outward: the value axis' on the left, the time axis' below. Only under a label drawn: ECharts
+        // hides the tick of every label its overlap rules hid (syncLabelIgnoreToMajorTicks), the extent's ends included.
         val tickPath = Path()
-        for (v in scale.ticks) { val y = yOf(v).toFloat(); tickPath.moveTo(grid.left - 5f, y); tickPath.lineTo(grid.left, y) }
-        for (tk in ticks) { val x = xOf(tk.value.toDouble()).toFloat(); tickPath.moveTo(x, grid.bottom); tickPath.lineTo(x, grid.bottom + 5f) }
+        scale.ticks.forEachIndexed { i, v -> if (i !in hidden) { val y = snap(yOf(v)); tickPath.moveTo(grid.left - 5f, y); tickPath.lineTo(grid.left, y) } }
+        for (l in timeShown) { val x = snap(xOf(l.tick.value.toDouble())); tickPath.moveTo(x, grid.bottom); tickPath.lineTo(x, grid.bottom + 5f) }
         s.stroke(ChartScene.Stroke(tickPath, divider, 1f, null))
         if (spec.containLabel) {
-            s.stroke(ChartScene.Stroke(Path().apply { moveTo(grid.left, grid.top); lineTo(grid.left, grid.bottom) }, divider, 1f, null))
+            val x = snap(grid.left.toDouble())
+            s.stroke(ChartScene.Stroke(Path().apply { moveTo(x, grid.top); lineTo(x, grid.bottom) }, divider, 1f, null))
         }
 
-        // The series, clipped to the grid: bands (area between two lines) under their lines, in series order.
+        // The series, clipped to the grid as ECharts clips a line series (createGridClipPath): bands (area between two
+        // lines) under their lines, in series order.
         for (l in spec.lines) {
+            val clip = ECharts.lineClip(grid, l.width)
             val xs = DoubleArray(l.xs.size) { xOf(l.xs[it]) }
             val ys = DoubleArray(l.ys.size) { if (l.ys[it].isNaN()) Double.NaN else yOf(l.ys[it]) }
             val (px, py) = if (l.step) ECharts.stepEnd(xs, ys) else xs to ys
@@ -950,7 +1179,7 @@ object HaLineChart {
                     ECharts.polyline(bx.copyOfRange(from, i), by.copyOfRange(from, i), b.smooth, area, 1f, reverse = true, continuePath = true)
                     area.close()
                 }
-                s.fill(ChartScene.Fill(area, l.areaColor, grid))
+                s.fill(ChartScene.Fill(area, l.areaColor, clip))
             }
             if (l.areaToOrigin) {
                 // getValueStart: the axis' start when it's all positive, its end when all negative, else zero.
@@ -968,27 +1197,30 @@ object HaLineChart {
                     area.lineTo(px[from].toFloat(), origin)
                     area.close()
                 }
-                s.fill(ChartScene.Fill(area, l.areaColor, grid))
+                s.fill(ChartScene.Fill(area, l.areaColor, clip))
             }
             if (l.width > 0f) {
                 val path = Path()
                 ECharts.polyline(px, py, l.smooth, path, 1f)
-                s.stroke(ChartScene.Stroke(path, l.color, l.width, grid))
+                s.stroke(ChartScene.Stroke(path, l.color, l.width, clip))
             }
         }
 
         // Labels: values right-aligned [labelMargin] left of the axis, times centered 8 px below it.
         val text = t.primaryTextColor
         scale.ticks.forEachIndexed { i, v ->
-            s.text(ChartScene.Text(labels[i], grid.left - labelMargin, yOf(v).toFloat(), Paint.Align.RIGHT, text, false))
+            if (i !in hidden) s.text(ChartScene.Text(labels[i], grid.left - labelMargin, yOf(v).toFloat(), Paint.Align.RIGHT, text, false))
         }
         if (hasName) {
-            // The name sits on top of the top label (ECharts moves it off the label it would overlap).
-            val nameY = grid.top - ChartText.LABEL_H / 2 + ChartText.NAME_OVERLAP - ChartText.NAME_H / 2
+            // The name sits on top of the top label (ECharts moves it off the label it would overlap), or under an
+            // inverse axis' bottom. `statistics-chart`'s grid contains its labels and moves no name: there the name's
+            // box ends nameGap (2 px) above the grid, over the top label's box.
+            val nameY = if (inverse) grid.bottom + nameTop + ChartText.NAME_H / 2
+                else if (spec.containLabel) grid.top - 2f - ChartText.NAME_H / 2
+                else grid.top - ChartText.LABEL_H / 2 + ChartText.NAME_OVERLAP - ChartText.NAME_H / 2
             s.text(ChartScene.Text(spec.unit!!, grid.left, nameY, Paint.Align.LEFT, text, false))
         }
-        val minutes = spec.labelMinutes ?: floor(span / 60000.0)
-        for (lbl in timeLabels(ticks, { xOf(it.toDouble()) }, minutes, grid.bottom + 8f + ChartText.X_LABEL_H / 2, text)) s.text(lbl)
+        for (lbl in timeLabelTexts(timeShown, grid.bottom + 8f + ChartText.X_LABEL_H / 2, text)) s.text(lbl)
         return s
     }
 }
@@ -1014,9 +1246,29 @@ object HaTimelineChart {
         val h = height(rows.size)
         // ECharts' outer bounds: the widest name's box (5 px left of the grid, cut at labelW) stays inside the chart.
         val widest = if (showNames) rows.maxOfOrNull { r -> min(ChartView.width(names[r.entityId] ?: r.name), labelW) } ?: 0f else 0f
-        val left = if (showNames) max(labelW, widest + ChartText.LABEL_PAD_X + 5f) else labelW
-        val grid = RectF(left, 10f, widthCss - 1f, h - GRID_BOTTOM)
         val span = (end - start).toDouble().coerceAtLeast(1.0)
+        val ticks = ECharts.timeTicks(start, end)
+        val minutes = floor(span / 60000.0)
+        // A time label the estimate (the grid as configured: labelWidth to 1 px from the end) draws past the chart's
+        // edges takes the grid in on that side by its overflow over its share of the axis (fillMarginOnOneDimension and
+        // applyProportion), as in the line chart: a label the final pass hides still counts if the estimate drew it.
+        val rawRight = 1f
+        fun rawXOf(ms: Double) = labelW + (ms - start) / span * ((widthCss - rawRight) - labelW)
+        var marginLeft = 0.0
+        var marginRight = 0.0
+        for (l in timeLabelLayout(ticks, { rawXOf(it.toDouble()) }, minutes)) {
+            val p = (l.tick.value - start) / span
+            var over1 = -l.left
+            var over2 = l.right - widthCss
+            if (over1 > 0 && 1 - p > 1e-4) over1 /= (1 - p)
+            if (over2 > 0 && p > 1e-4) over2 /= p
+            marginLeft = max(marginLeft, over1)
+            marginRight = max(marginRight, over2)
+        }
+        val nameLeft = if (showNames) max(labelW, widest + ChartText.LABEL_PAD_X + 5f) else labelW
+        val left = max(nameLeft, labelW + marginLeft.toFloat())
+        val right = rawRight + marginRight.toFloat()
+        val grid = RectF(left, 10f, widthCss - right, h - GRID_BOTTOM)
         fun xOf(ms: Double) = grid.left + (ms - start) / span * grid.width()
         val band = grid.height() / rows.size.coerceAtLeast(1)
         // Frames are as wide as one device pixel of the chart, snapped to the clock (downSampleTimelineSegments).
@@ -1041,11 +1293,15 @@ object HaTimelineChart {
             }
             if (showNames) s.text(ChartScene.Text(names[row.entityId] ?: row.name, grid.left - 5f, cy, Paint.Align.RIGHT, t.primaryTextColor, false, maxWidth = labelW))
         }
-        val ticks = ECharts.timeTicks(start, end)
+        // The grid moves off its configured `labelWidth` and right edge when a name's or a label's box doesn't fit: two
+        // label passes then.
+        val estimate: ((Long) -> Double)? = if (left != labelW || right != rawRight) { ms -> rawXOf(ms.toDouble()) } else null
+        val shown = timeLabelLayout(ticks, { xOf(it.toDouble()) }, minutes, estimate)
+        // A tick only under a label drawn (syncLabelIgnoreToMajorTicks), so none at the extent's ends.
         val tickPath = Path()
-        for (tk in ticks) { val x = xOf(tk.value.toDouble()).toFloat(); tickPath.moveTo(x, grid.bottom); tickPath.lineTo(x, grid.bottom + 5f) }
+        for (l in shown) { val x = ECharts.subPixel(xOf(l.tick.value.toDouble()), 1f); tickPath.moveTo(x, grid.bottom); tickPath.lineTo(x, grid.bottom + 5f) }
         s.stroke(ChartScene.Stroke(tickPath, t.dividerColor, 1f, null))
-        for (lbl in timeLabels(ticks, { xOf(it.toDouble()) }, floor(span / 60000.0), grid.bottom + 8f + ChartText.X_LABEL_H / 2, t.primaryTextColor)) s.text(lbl)
+        for (lbl in timeLabelTexts(shown, grid.bottom + 8f + ChartText.X_LABEL_H / 2, t.primaryTextColor)) s.text(lbl)
         return s
     }
 
@@ -1212,9 +1468,12 @@ object HaTimelineChart {
 class HistoryGraphCardView(ctx: VitroCardContext, private val config: CardConfig) : CardSurface(ctx) {
     private val entities = config.entities().filter { it.isEntity }
     private val entityIds = entities.map { it.entity }
-    /** The configured names, read when drawn: a name-picker `name` follows the registries and states. */
+    /**
+     * The configured names, read when drawn: a name-picker `name` follows the registries and states. An empty one is
+     * left out, as HA's charts take `names[id] || states.name`.
+     */
     private val names: Map<String, String>
-        get() = entities.mapNotNull { e -> e.nameFor(ctx.store[e.entity])?.let { e.entity to it } }.toMap()
+        get() = entities.mapNotNull { e -> e.nameFor(ctx.store[e.entity])?.takeIf { it.isNotEmpty() }?.let { e.entity to it } }.toMap()
     private val colors: Map<String, Int> = entities.mapNotNull { e ->
         (config.raw.optJSONArray("entities")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.firstOrNull { it.optString("entity") == e.entity } })
             ?.optString("color")?.takeIf { it.isNotEmpty() }?.let { c -> dev.glassworks.engine.vitro.theme.ThemeResolver.parseColor(c) }?.let { e.entity to it }
@@ -1259,6 +1518,10 @@ class HistoryGraphCardView(ctx: VitroCardContext, private val config: CardConfig
     /** A render skipped while the card was hidden (a cached view): done when it shows again. */
     private var renderPending = false
 
+    /** Each entity's state (and when it was last updated) that the legends were last drawn with. */
+    private val legendStates = HashMap<String, Pair<String, Any?>?>()
+    private var legendRedrawPending = false
+
     /** `expand_legend`: the legends start expanded. */
     private val expandLegend = config.raw.optBoolean("expand_legend", false)
 
@@ -1297,12 +1560,27 @@ class HistoryGraphCardView(ctx: VitroCardContext, private val config: CardConfig
         content.addView(charts, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         col.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(col, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // The legend shows each entity's current state (`state-history-chart-line`, from `hass.states`): an entity HA
-        // removes has none, and its value leaves the legend at once. The history itself stays until the stream says.
+        // The legend shows each entity's current state (`state-history-chart-line`, from `hass.states`): a new state
+        // shows there at once, before the history stream brings it (an entity gone unavailable reads "Unavailable"),
+        // and an entity HA removes has none, so its value leaves the legend. The history itself stays until the stream
+        // says. One redraw for a burst of changes.
         for (id in entityIds.distinct()) {
-            observe(id) { s -> if (s == null && ctx.store.isMissing(id) && history != null && !awaitingStats) render() }
+            observe(id) { s ->
+                if (history == null || awaitingStats) return@observe
+                val shownState = legendStates[id]
+                val now = s?.let { it.state to it.lastUpdated }
+                if (now == shownState && !(s == null && ctx.store.isMissing(id))) return@observe
+                if (!legendRedrawPending) {
+                    legendRedrawPending = true
+                    ctx.main.post {
+                        legendRedrawPending = false
+                        if (history != null && !awaitingStats && failure == null) render()
+                    }
+                }
+            }
         }
     }
+
 
     /** `_redrawGraph`: once a minute the window follows the clock, from the history already held. */
     private val redraw: Runnable = object : Runnable {
@@ -1479,6 +1757,7 @@ class HistoryGraphCardView(ctx: VitroCardContext, private val config: CardConfig
         // The names once per render: the shared axis is sized with the names it draws.
         val names = this.names
         val lineSpecs = history.line.map { u -> lineSpec(u, start, end, names) }
+        for (id in entityIds) legendStates[id] = ctx.store[id]?.let { it.state to it.lastUpdated }
         // The charts share the widest y axis (paddingYAxis).
         val padding = max(
             lineSpecs.maxOfOrNull { HaLineChart.yAxis(it.first).third } ?: 0f,
@@ -1557,8 +1836,9 @@ class HistoryGraphCardView(ctx: VitroCardContext, private val config: CardConfig
             config.raw.optDouble("min_y_axis").takeIf { !it.isNaN() }, config.raw.optDouble("max_y_axis").takeIf { !it.isNaN() },
             config.raw.optBoolean("fit_y_data", false))
 
-    /** The charts' width (CSS px): the card's less its border and the content's 16 px sides. */
-    private fun chartWidthCss(): Double = (width.takeIf { it > 0 }?.let { it / ctx.dp - 2.0 - 32.0 }) ?: 466.0
+    /** The charts' width (CSS px): the card's less its border, as GeckoView draws it, and the content's 16 px sides. */
+    private fun chartWidthCss(): Double =
+        (width.takeIf { it > 0 }?.let { (it - 2 * drawnBorderPx) / ctx.dp.toDouble() - 32.0 }) ?: 466.0
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -1844,12 +2124,13 @@ class StatisticsGraphCardView(ctx: VitroCardContext, private val config: CardCon
     private var preparedWidth = Float.NaN
 
     /**
-     * The chart's width (CSS px): its own once laid out and shown, else the card's less its border and 16 px sides.
+     * The chart's width (CSS px) as HA lays it out in GeckoView: its own once laid out and shown, else the card's less
+     * its border ([CardSurface.borderPx], GeckoView's) and 16 px sides.
      * A hidden chart ("No statistics found.") keeps the width of its last layout, which a resize since has outdated.
      */
     private fun chartWidthCss(): Float? =
         chart.width.takeIf { it > 0 && chart.visibility != GONE }?.let { it / ctx.dp }
-            ?: width.takeIf { it > 0 }?.let { (it - paddingLeft - paddingRight) / ctx.dp - 32f }
+            ?: width.takeIf { it > 0 }?.let { (it - 2 * drawnBorderPx) / ctx.dp - 32f }
 
     /** `_getDefaultHeight`: half the chart's width, at least 200, at most `--chart-max-height` (350). */
     private fun defaultChartHeight(widthCss: Float): Float = min(max(widthCss / 2f, 200f), 350f)
@@ -1870,6 +2151,19 @@ class StatisticsGraphCardView(ctx: VitroCardContext, private val config: CardCon
         if (w != oldw && lastInput != null) post { prepare() }
     }
 
+    /**
+     * hui-statistics-graph-card's `_computeNames`: an entity HA has a state for is `formatEntityName(stateObj, name)`,
+     * else its id (an empty name too); any other statistic its plain `name`, its metadata name, or its id.
+     */
+    private fun seriesName(id: String, meta: JSONObject?): String {
+        val s = ctx.store[id]
+        val row = config.entities().firstOrNull { it.entity == id }
+        if (s != null) return (row?.nameFor(s) ?: s.displayName).ifEmpty { id }
+        return row?.takeIf { it.nameSpec == null }?.name?.ifEmpty { null }
+            ?: meta?.takeIf { !it.isNull("name") }?.optString("name", "")?.ifEmpty { null }
+            ?: id
+    }
+
     /** What the chart needs from the card and the entities now, read on the main thread for [prepare]. */
     private fun render(result: JSONObject, metadata: Map<String, JSONObject>, cardUnit: String?) {
         val unit = cardUnit ?: ids.mapNotNull { displayUnit(it, metadata[it]) }.distinct().singleOrNull()
@@ -1878,7 +2172,7 @@ class StatisticsGraphCardView(ctx: VitroCardContext, private val config: CardCon
             result = result,
             statTypes = statTypes,
             hideLegend = hideLegend,
-            names = ids.associateWith { id -> config.entities().firstOrNull { it.entity == id }?.nameFor(ctx.store[id]) ?: ctx.store[id]?.displayName ?: id },
+            names = ids.associateWith { id -> seriesName(id, metadata[id]) },
             current = ids.associateWith { id -> ctx.store[id]?.state?.toDoubleOrNull()?.takeIf { it.isFinite() } },
             statUnits = ids.associateWith { id -> displayUnit(id, metadata[id]) },
             unit = unit,
@@ -1913,9 +2207,11 @@ class StatisticsGraphCardView(ctx: VitroCardContext, private val config: CardCon
     }
 
     private fun apply(out: StatisticsChartData.Prepared) {
-        if (out.lines.isEmpty()) {
-            // A successful answer with nothing in the window: HA's "No statistics found." in place of the chart.
+        val input = lastInput
+        if (out.lines.isEmpty() && (input == null || input.ids.none { input.result.has(it) })) {
+            // A successful answer with no statistic in it: HA's "No statistics found." in place of the chart.
             legend.setItems(emptyList())
+            legend.padWhenEmpty = false
             chart.setScene { ChartScene() }
             chart.visibility = GONE
             info.text = HaText.ui("ui.components.statistics_charts.no_statistics_found")
@@ -1925,6 +2221,17 @@ class StatisticsGraphCardView(ctx: VitroCardContext, private val config: CardCon
         chart.visibility = VISIBLE
         info.visibility = GONE
         legend.setItems(out.legend)
+        if (out.lines.isEmpty()) {
+            // Statistics whose rows hold none of the types asked for: HA draws the chart anyway, with blank axes and
+            // its legend's empty list (still 12 px of padding unless `hide_legend`).
+            legend.padWhenEmpty = !hideLegend
+            val unit = input?.unit
+            chart.heightCss = defaultChartHeight(preparedWidth)
+            chart.setSizedScene { w, h -> HaLineChart.blankStatisticsScene(unit, w, h, ctx) }
+            chart.requestLayout()
+            return
+        }
+        legend.padWhenEmpty = false
         val spec = out.spec(defaultChartHeight(preparedWidth))
         chart.heightCss = spec.heightCss
         chart.setSizedScene { w, h -> HaLineChart.scene(spec, w, ctx, h) }
@@ -1932,18 +2239,24 @@ class StatisticsGraphCardView(ctx: VitroCardContext, private val config: CardCon
     }
 
     companion object {
-        private val VALID_TYPES = setOf("mean", "min", "max", "sum", "state", "change")
 
         fun statisticIds(config: CardConfig): List<String> {
             val fromList = config.entities().filter { it.isEntity }.map { it.entity }
             return (fromList.ifEmpty { listOfNotNull(config.entity) }).distinct()
         }
 
-        /** `stat_types`: a string or a list; HA's default asks for all six. */
-        fun readStatTypes(raw: Any?): List<String> {
-            if (raw is String) return listOf(raw).filter { it in VALID_TYPES }.ifEmpty { DEFAULT_TYPES }
-            val arr = raw as? JSONArray ?: return DEFAULT_TYPES
-            return (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { t -> t in VALID_TYPES } }.ifEmpty { DEFAULT_TYPES }
+        /**
+         * `stat_types` as `hui-statistics-graph-card` reads it: a string is a list of one, a list is taken as it is
+         * (an empty one asks the recorder for no types, since `[]` is truthy), and anything falsy asks for all six.
+         * Like HA, a type the recorder doesn't know is passed on, and the recorder refuses the call.
+         */
+        fun readStatTypes(raw: Any?): List<String> = when (raw) {
+            // HA tests for a string before falsiness, so even "" is a one-item list.
+            is String -> listOf(raw)
+            is JSONArray -> (0 until raw.length()).mapNotNull { raw.opt(it) as? String }
+            null, JSONObject.NULL, false -> DEFAULT_TYPES
+            is Number -> if (raw.toDouble() == 0.0 || raw.toDouble().isNaN()) DEFAULT_TYPES else emptyList()
+            else -> emptyList()
         }
 
         private val DEFAULT_TYPES = listOf("change", "state", "sum", "min", "max", "mean")

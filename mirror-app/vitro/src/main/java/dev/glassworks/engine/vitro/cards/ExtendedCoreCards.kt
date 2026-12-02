@@ -23,7 +23,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.accessibility.AccessibilityNodeInfo
@@ -53,7 +52,9 @@ import dev.glassworks.engine.vitro.ui.MdiIconView
 import dev.glassworks.engine.vitro.ui.MdiIcons
 import dev.glassworks.engine.vitro.ui.VitroAccess
 import dev.glassworks.engine.vitro.ui.VitroCardContext
+import dev.glassworks.engine.vitro.ui.ActionGestures
 import dev.glassworks.engine.vitro.ui.bindHoldAction
+import dev.glassworks.engine.vitro.ui.bindDoubleTapAction
 import dev.glassworks.engine.vitro.theme.ThemeResolver
 import dev.glassworks.ui.Inter
 import dev.glassworks.engine.vitro.ui.VitroFonts
@@ -71,12 +72,13 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import dev.glassworks.engine.vitro.ui.setCssLetterSpacing
+import dev.glassworks.engine.vitro.ui.cssTypeface
 
 private fun extLabel(ctx: VitroCardContext, sp: Float, color: Int, weight: Int = Inter.REGULAR) =
     TextView(ctx.context).apply {
         textSize = sp
         setTextColor(color)
-        typeface = VitroFonts.typeface(ctx.context, weight, sp)
+        cssTypeface = VitroFonts.typeface(ctx.context, weight, sp)
         includeFontPadding = false
     }
 
@@ -174,6 +176,7 @@ class EntityCardView(ctx: VitroCardContext, private val config: CardConfig) : Ca
         isClickable = true
         setOnClickListener { ctx.performAction(ActionConfig.parse(config.raw.optJSONObject("tap_action"), "more-info"), eid) }
         bindHoldAction(ActionConfig.parse(config.raw.optJSONObject("hold_action"), "more-info"), eid)
+        bindDoubleTapAction(ActionConfig.doubleTap(config.raw), eid)
         enablePressFeedback()
         // hui-entity-card (and the sensor card, its subclass): hui-warning instead of the card while the entity doesn't exist.
         if (eid != null) observe(eid) { s -> if (!showEntityNotFound(eid, s)) update(s) } else render(null)
@@ -324,8 +327,11 @@ class LightCardView(ctx: VitroCardContext, private val config: CardConfig) : Car
         val tap = ActionConfig.parse(config.raw.optJSONObject("tap_action"), "toggle")
         if (eid != null) {
             dial.onToggle = { ctx.performAction(tap, eid) }
-            // The same button's hold: `hold_action`, more-info unless configured.
-            dial.bindHoldAction(ctx, ActionConfig.parse(config.raw.optJSONObject("hold_action"), "more-info"), eid)
+            // The same button's hold (`hold_action`, more-info unless configured) and double tap, timed by the dial as
+            // HA's action handler times them: the dial reads its own touch, for the brightness ring around it.
+            val hold = ActionConfig.parse(config.raw.optJSONObject("hold_action"), "more-info")
+            dial.onHold = if (hold.action == "none") null else ({ ctx.performAction(hold, eid) })
+            dial.onDoubleTap = ActionConfig.doubleTap(config.raw)?.let { d -> { ctx.performAction(d, eid) } }
             dial.onBrightness = { pct -> setBrightness(eid, pct) }
             dial.onDragging = { pct ->
                 showDragBrightness(pct)
@@ -370,6 +376,9 @@ class LightCardView(ctx: VitroCardContext, private val config: CardConfig) : Car
             // Every line of a wrapped name on HA's 1.6 line height.
             lineBox(ctx, nameView, 16.8f, 1.6f)
         }
+        // `name: ""`: #info holds the brightness alone, no line for the name.
+        val nameShown = if (name.isEmpty()) GONE else VISIBLE
+        if (nameView.visibility != nameShown) nameView.visibility = nameShown
         val on = s?.state == "on"
         val unavailable = s?.state == "unavailable"
         val pct = s?.brightnessPct
@@ -475,11 +484,35 @@ internal class BrightnessDialView(
      */
     private var sentFraction: Float? = null
     private var touchMode = TOUCH_NONE
-    /** Whether the press on the light button became a hold ([performLongClick]), so its release isn't also a tap. */
+    /**
+     * Whether the press on the light button is held (HA's hold time, [ActionGestures.HOLD_MS]): its release runs the
+     * hold and isn't also a tap.
+     */
     private var held = false
-    private val holdCheck = Runnable { if (touchMode == TOUCH_TOGGLE) held = performLongClick() }
+
+    /** The press on the light button moved past HA's touch slop or off the button: its release runs nothing. */
+    private var toggleCancelled = false
+    private var toggleDownX = 0f
+    private var toggleDownY = 0f
+    private val holdCheck = Runnable {
+        if (touchMode == TOUCH_TOGGLE && onHold != null) {
+            held = true
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
 
     var onToggle: (() -> Unit)? = null
+
+    /** The light button's hold, run on release as HA runs it (and by TalkBack's long press); null with none. */
+    var onHold: (() -> Unit)? = null
+        set(value) {
+            field = value
+            setOnLongClickListener(value?.let { run -> OnLongClickListener { if (enabled) run(); true } })
+            isLongClickable = value != null
+        }
+
+    /** The light button's double tap: with one, a tap waits for a second ([ActionGestures.tapped]). */
+    var onDoubleTap: (() -> Unit)? = null
     var onBrightness: ((Int) -> Unit)? = null
 
     /**
@@ -586,8 +619,11 @@ internal class BrightnessDialView(
                 if (touchMode == TOUCH_NONE) return false
                 parent?.requestDisallowInterceptTouchEvent(true)
                 held = false
-                // The light button's hold, timed as Android times a long press (its listener runs hold_action).
-                if (touchMode == TOUCH_TOGGLE) postDelayed(holdCheck, ViewConfiguration.getLongPressTimeout().toLong())
+                toggleCancelled = false
+                toggleDownX = event.x
+                toggleDownY = event.y
+                // The light button's hold, timed as HA times it (its release runs it).
+                if (touchMode == TOUCH_TOGGLE) postDelayed(holdCheck, ActionGestures.HOLD_MS)
                 if (touchMode == TOUCH_DRAG) {
                     dragFraction = fractionAt(event.x, event.y)
                     onDragging?.invoke(dragPercent())
@@ -599,8 +635,14 @@ internal class BrightnessDialView(
                 dragFraction = fractionAt(event.x, event.y)
                 onDragging?.invoke(dragPercent())
                 invalidate()
-            } else if (touchMode == TOUCH_TOGGLE && d > r * 0.6f) {
+            } else if (touchMode == TOUCH_TOGGLE &&
+                (d > r * 0.6f || hypot(event.x - toggleDownX, event.y - toggleDownY) > ActionGestures.TOUCH_SLOP_PX * resources.displayMetrics.density)
+            ) {
+                // HA's action handler on the button: a finger that moves past its slop (or off the button) is a drag,
+                // held or not, and its release runs nothing.
                 removeCallbacks(holdCheck)
+                held = false
+                toggleCancelled = true
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(holdCheck)
@@ -614,8 +656,13 @@ internal class BrightnessDialView(
                         // TalkBack reads the brightness the drag left, as it does a SeekBar's.
                         VitroAccess.valueChanged(this)
                     }
-                    // One path for a tap, a keyboard and TalkBack: performClick toggles.
-                    TOUCH_TOGGLE -> if (!held && d <= r * 0.6f) performClick()
+                    // A hold runs on release. One path for a tap, a keyboard and TalkBack: performClick toggles; with a
+                    // double tap, a touch's tap waits for a second one first.
+                    TOUCH_TOGGLE -> when {
+                        toggleCancelled -> Unit
+                        held -> if (enabled) onHold?.invoke()
+                        d <= r * 0.6f -> ActionGestures.tapped(this, onDoubleTap?.let { dt -> { if (enabled) dt() } }) { performClick() }
+                    }
                 }
                 dragFraction = null
                 touchMode = TOUCH_NONE
@@ -865,10 +912,18 @@ class AlarmPanelCardView(ctx: VitroCardContext, private val config: CardConfig) 
     private fun render(s: EntityState?) {
         // HA's hui-alarm-panel-card: formatEntityName, the device and entity names when no `name` is set.
         titleView.text = config.name(s) ?: s?.displayName ?: "Alarm"
+        // `.card-header { display: flex; justify-content: space-between }`: an empty name leaves no text in the header,
+        // so the state chip is its only item and sits at its start.
+        val named = titleView.text.isNotEmpty()
+        if ((titleView.visibility == VISIBLE) != named) {
+            titleView.visibility = if (named) VISIBLE else GONE
+            // Through setLayoutParams: a start margin changed in place isn't resolved into the left margin LinearLayout reads.
+            chip.layoutParams = (chip.layoutParams as LinearLayout.LayoutParams).apply { marginStart = if (named) ctx.px(8f) else 0 }
+        }
         val state = s?.state ?: "unknown"
         chipLabel.text = s?.let { HaDisplay.stateLabel(it) }?.takeIf { it != state } ?: stateLabel(state)
         chipIcon.setIcon(stateIcon(state), 0xFFFFFFFF.toInt())
-        chip.background = pillBackground(stateColor(state), 16f * ctx.dp)
+        chip.background = pillBackground(chipColor(ctx, s), 16f * ctx.dp)
         val codeFormat = s?.attributes?.get("code_format")?.toString()
         val needsCode = codeFormat != null
         val textFormat = codeFormat == "text"
@@ -988,13 +1043,14 @@ class AlarmPanelCardView(ctx: VitroCardContext, private val config: CardConfig) 
             else -> state.replace('_', ' ').replaceFirstChar { it.titlecase(Locale.ROOT) }
         }
 
-        /** HA's `--state-alarm_control_panel-*-color`: armed green, changing orange, triggered red, else inactive. */
-        fun stateColor(state: String): Int = when {
-            state.startsWith("armed") -> 0xFF4CAF50.toInt()
-            state == "pending" || state == "arming" || state == "disarming" -> 0xFFFF9800.toInt()
-            state == "triggered" -> 0xFFF44336.toInt()
-            else -> 0xFF9E9E9E.toInt()
-        }
+        /**
+         * The state chip's fill, `--alarm-state-color`: `stateColorCss(stateObj)` ([HaStateColor.of]: the theme's or
+         * HA's `--state-alarm_control_panel-<state>-color`, `--state-unavailable-color` while unavailable, which HA
+         * declares as `--disabled-text-color`), else the card's own `--state-inactive-color` (parity case
+         * m-alarm-panel-alarm-control-panel-unavailable, #1016).
+         */
+        fun chipColor(ctx: VitroCardContext, s: EntityState?): Int =
+            s?.let { HaStateColor.of(ctx, it) } ?: HaStateColor.property(ctx, "state-inactive-color") ?: ctx.theme.stateInactiveColor
 
         /** HA's alarm_control_panel state icons. */
         fun stateIcon(state: String): String = when (state) {
@@ -1075,9 +1131,14 @@ class TodoListCardView(ctx: VitroCardContext, private val config: CardConfig) : 
      */
     init {
         val col = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL }
-        titleView.setPadding(ctx.px(16f), ctx.px(20f), ctx.px(16f), 0)
+        // ha-card's `h1.card-header` (its `.header`): 24 px on a 1.2 line box, -0.012em, 20 / 16 / 24 around it; the
+        // card's `.has-header` drops only ha-card's own top padding (parity cases s-todo-list-title-living-room,
+        // s-shopping-list-title-living-room, #1044).
+        titleView.setPadding(ctx.px(16f), ctx.px(20f), ctx.px(16f), ctx.px(24f))
         titleView.visibility = if (config.title != null) VISIBLE else GONE
         titleView.text = config.title.orEmpty()
+        titleView.setCssLetterSpacing(-0.012f)
+        if (config.title != null) lineBox(ctx, titleView, 24f, 1.2f)
         col.addView(titleView, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         addRow = LinearLayout(ctx.context).apply {
@@ -1089,7 +1150,7 @@ class TodoListCardView(ctx: VitroCardContext, private val config: CardConfig) : 
         input.apply {
             hint = HaText.ui("ui.panel.lovelace.cards.todo-list.add_item")
             textSize = 14f
-            typeface = VitroFonts.typeface(ctx.context, Inter.REGULAR, 14f)
+            cssTypeface = VitroFonts.typeface(ctx.context, Inter.REGULAR, 14f)
             setTextColor(ctx.theme.primaryTextColor)
             setHintTextColor(ctx.theme.secondaryTextColor)
             isSingleLine = true
@@ -1149,7 +1210,9 @@ class TodoListCardView(ctx: VitroCardContext, private val config: CardConfig) : 
     }
 
     /** A section header's height: the h2's 11.6 px margins around its 21 px line (22.4 px from HA 2026.12). */
-    private fun headerPx(): Int = ((if (modern) 45.64f else 44.2f) * ctx.dp).roundToInt()
+    private fun headerPx(): Int = (headerCss() * ctx.dp).roundToInt()
+
+    private fun headerCss(): Float = if (modern) 45.64f else 44.2f
 
     /**
      * A section header (44.2 px: the 14 px / 500 title on a 21 px line, 11.6 px above and below) and its menu, which
@@ -1344,6 +1407,76 @@ class TodoListCardView(ctx: VitroCardContext, private val config: CardConfig) : 
             val px = if (h.getChildAt(1).visibility == VISIBLE) maxOf(ctx.px(48f), headerPx()) else headerPx()
             (h.layoutParams as? LinearLayout.LayoutParams)?.takeIf { it.height != px }?.let { it.height = px; h.layoutParams = it }
         }
+        snapList()
+    }
+
+    /** The rows [renderItems] put in each box, CSS px each ([rowHeightCss]), for [snapList]. */
+    private var activeRowsCss = FloatArray(0)
+    private var doneRowsCss = FloatArray(0)
+
+    /**
+     * GeckoView lays the list out at fractional offsets and snaps each box's edges to device px, so a box is
+     * `round(bottom) - round(top)` tall: 81.6 px rows (122.4 device px at 1.5) come out 122 and 123 in turn, not 122
+     * each, which put the last rows up to 3 device px above HA's. Gives each header, row and the divider its snapped
+     * height (and the divider its margins) from one fractional cursor down the card. A box with another line in it
+     * ("+ 2 more", "No unchecked items") ends the walk: the boxes after it go back to their own rounded heights, which an
+     * earlier walk over a list without that line may have snapped otherwise.
+     */
+    private fun snapList() {
+        val d = ctx.dp
+        // The title's 28.8 px line box and 20 + 24 px around it, the add row's 16 + 56 + 8, the list's top padding.
+        var y = ((if (titleView.visibility == VISIBLE) 72.8f else 0f) +
+            (if (addRow.visibility == VISIBLE) 80f else 0f) + (if (modern) 8f else 16f)) * d
+        fun box(v: View, hPx: Float) {
+            val px = Math.round(y + hPx) - Math.round(y)
+            y += hPx
+            (v.layoutParams as? LinearLayout.LayoutParams)?.takeIf { it.height != px }?.let { it.height = px; v.layoutParams = it }
+        }
+        fun header(h: android.view.ViewGroup) {
+            if (h.visibility != VISIBLE) return
+            box(h, if (h.getChildAt(1).visibility == VISIBLE) maxOf(48f, headerCss()) * d else headerCss() * d)
+        }
+        fun rows(b: LinearLayout, css: FloatArray): Boolean {
+            if (b.visibility != VISIBLE) return true
+            if (b.childCount != css.size) return false
+            for (i in css.indices) box(b.getChildAt(i), css[i] * d)
+            return true
+        }
+        header(activeHeader)
+        if (!rows(activeBox, activeRowsCss)) {
+            roundedCompletedSection()
+            return
+        }
+        if (completedDivider.visibility != VISIBLE) return
+        val lp = completedDivider.layoutParams as LinearLayout.LayoutParams
+        val above = Math.round(y)
+        y += 10f * d
+        val top = Math.round(y)
+        val h = Math.round(y + d) - top
+        y += d
+        val below = Math.round(y + 10f * d) - Math.round(y)
+        y += 10f * d
+        if (lp.topMargin != top - above || lp.height != h || lp.bottomMargin != below) {
+            lp.topMargin = top - above; lp.height = h; lp.bottomMargin = below
+            completedDivider.layoutParams = lp
+        }
+        header(completedHeader)
+        rows(completedBox, doneRowsCss)
+    }
+
+    /** The divider's and the completed header's own rounded sizes, as [snapList] leaves them when its walk ends early. */
+    private fun roundedCompletedSection() {
+        val lp = completedDivider.layoutParams as LinearLayout.LayoutParams
+        val h = ctx.px(1f).coerceAtLeast(1)
+        val m = ctx.px(10f)
+        if (lp.topMargin != m || lp.height != h || lp.bottomMargin != m) {
+            lp.topMargin = m; lp.height = h; lp.bottomMargin = m
+            completedDivider.layoutParams = lp
+        }
+        val px = if (completedHeader.getChildAt(1).visibility == VISIBLE) maxOf(ctx.px(48f), headerPx()) else headerPx()
+        (completedHeader.layoutParams as? LinearLayout.LayoutParams)?.takeIf { it.height != px }?.let {
+            it.height = px; completedHeader.layoutParams = it
+        }
     }
 
     private fun renderItems() {
@@ -1353,6 +1486,7 @@ class TodoListCardView(ctx: VitroCardContext, private val config: CardConfig) : 
         val done = items.filter { it.completed }
         val shown = if (maxItems > 0) active.take(maxItems) else active
         shown.forEach { activeBox.addView(itemRow(it), LinearLayout.LayoutParams(MATCH_PARENT, rowHeight(it))) }
+        activeRowsCss = FloatArray(shown.size) { rowHeightCss(shown[it]) }
         val hidden = active.size - shown.size
         if (hidden > 0) {
             activeBox.addView(extLabel(ctx, 12f, ctx.theme.secondaryTextColor).apply {
@@ -1374,6 +1508,8 @@ class TodoListCardView(ctx: VitroCardContext, private val config: CardConfig) : 
         if (showCompleted) {
             done.forEach { completedBox.addView(itemRow(it), LinearLayout.LayoutParams(MATCH_PARENT, rowHeight(it))) }
         }
+        doneRowsCss = FloatArray(done.size) { rowHeightCss(done[it]) }
+        snapList()
     }
 
     /** ha-check-list-item: 20 px in, a 20 px square checkbox, 8 px, then the summary (struck through when done). */
@@ -1443,12 +1579,16 @@ class TodoListCardView(ctx: VitroCardContext, private val config: CardConfig) : 
     /** A line of [sizePx] text: 21 px before HA 2026.12; from it, the row's 1.6 line height (22.4 and 19.2 px). */
     private fun linePx(sizePx: Float): Int = if (modern) (sizePx * 1.6f * ctx.dp).roundToInt() else ctx.px(21f)
 
-    private fun rowHeight(item: TodoItem): Int {
+    private fun rowHeight(item: TodoItem): Int =
+        if (modern) (rowHeightCss(item) * ctx.dp).roundToInt() else ctx.px(rowHeightCss(item))
+
+    /** A row's height in CSS px. */
+    private fun rowHeightCss(item: TodoItem): Float {
         val extra = (if (item.due != null) 1 else 0) + (if (item.description != null) 1 else 0)
-        if (!modern) return if (isMultiline(item)) ctx.px(16f + 21f * (1 + extra)) else ctx.px(40f)
+        if (!modern) return if (isMultiline(item)) 16f + 21f * (1 + extra) else 40f
         // `ha-row-item`: 12 px above and below; a multiline row's column has 8 px more on each side.
         val lines = 14f * 1.6f + extra * 12f * 1.6f
-        return ((24f + lines + (if (isMultiline(item)) 16f else 0f)) * ctx.dp).roundToInt()
+        return 24f + lines + (if (isMultiline(item)) 16f else 0f)
     }
 
     /**
@@ -1481,6 +1621,12 @@ class TodoListCardView(ctx: VitroCardContext, private val config: CardConfig) : 
     /** Test hooks: whether the add row shows, and the active box's rows (items plus any "+ N more" line). */
     internal val addRowVisible: Boolean get() = addRow.visibility == VISIBLE
     internal val activeRowCount: Int get() = activeBox.childCount
+
+    /** Test hook: the divider's top margin, height and bottom margin, and the completed header's height, px. */
+    internal val completedSectionPx: List<Int> get() {
+        val lp = completedDivider.layoutParams as LinearLayout.LayoutParams
+        return listOf(lp.topMargin, lp.height, lp.bottomMargin, completedHeader.layoutParams.height)
+    }
     internal fun setItemsForTest(list: List<TodoItem>) {
         items = list
         renderItems()
@@ -1670,7 +1816,8 @@ class AreaCardView(ctx: VitroCardContext, private val config: CardConfig) : Card
 
     private fun render() {
         val area = HaDisplay.areas[areaId]
-        nameView.text = config.name(null) ?: area?.name ?: areaName(config)
+        // hui-area-card: `this._config.name || computeAreaName(area)`, so an empty name is the area's.
+        nameView.text = config.name(null)?.ifEmpty { null } ?: area?.name ?: areaName(config)
         val icon = area?.icon
         tileIcon.setIcon(icon ?: "mdi:texture-box", tileColor)
         headerIcon.visibility = if (icon != null) VISIBLE else GONE
@@ -1802,7 +1949,7 @@ class AreaCardView(ctx: VitroCardContext, private val config: CardConfig) : Card
 
         /** The card's `name`, else the area id in words (`living_room` → `Living room`), until HA's registry is in. */
         fun areaName(config: CardConfig): String =
-            config.name(null) ?: config.raw.optString("area", "").ifEmpty { "Area" }
+            config.name(null)?.ifEmpty { null } ?: config.raw.optString("area", "").ifEmpty { "Area" }
                 .replace('_', ' ').replaceFirstChar { it.titlecase(Locale.ROOT) }
 
         internal fun median(values: List<Double>): Double {
@@ -1917,22 +2064,12 @@ class PictureElementsCardView(ctx: VitroCardContext, private val config: CardCon
         val tap = ActionConfig.parse(el.raw.optJSONObject("tap_action"), defaultTap)
         val hold = ActionConfig.parse(el.raw.optJSONObject("hold_action"), "more-info")
         view.isClickable = true
-        // hui-warning-element, drawn while the entity doesn't exist, has no action handler: no tap or hold acts then
-        // (double tap isn't one Vitro draws natively), and both act again once the entity is back.
+        // hui-warning-element, drawn while the entity doesn't exist, has no action handler: no tap, hold or double tap
+        // acts then, and they act again once the entity is back.
         fun missing() = el.entity?.let { ctx.store[it] == null && ctx.store.isMissing(it) } == true
         view.setOnClickListener { if (!missing()) ctx.performAction(tap, el.entity) }
-        if (hold.action == "none") {
-            view.setOnLongClickListener(null)
-            view.isLongClickable = false
-        } else {
-            view.setOnLongClickListener { v ->
-                if (!missing()) {
-                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                    ctx.performAction(hold, el.entity)
-                }
-                true
-            }
-        }
+        view.bindHoldAction(ctx, hold, el.entity) { !missing() }
+        view.bindDoubleTapAction(ctx, ActionConfig.doubleTap(el.raw), el.entity) { !missing() }
     }
 
     private fun overlayColor(alpha: Float) = CardSurface.withAlpha(ctx.theme.cardBackgroundColor, alpha)
@@ -2228,6 +2365,22 @@ data class LogbookEntry(
  * the value, what caused it and the time); several entities' rows name the entity. A row opens the entity's
  * More-Info.
  */
+/**
+ * hui-logbook-card's `_showMoreUrl`: the logbook panel from the start of yesterday (local time), back to the dashboard,
+ * for [entityIds]: `/logbook?start_date=…&back=1&entity_id=a,b`, its parameters encoded as `URLSearchParams` does.
+ */
+internal fun logbookPath(entityIds: List<String>, nowMs: Long): String {
+    fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+    val cal = java.util.Calendar.getInstance().apply {
+        timeInMillis = nowMs
+        add(java.util.Calendar.DAY_OF_MONTH, -1)
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }
+    val entity = if (entityIds.isEmpty()) "" else "&entity_id=" + enc(entityIds.joinToString(","))
+    return "/logbook?start_date=" + enc(HaGraph.isoString(cal.timeInMillis)) + "&back=1" + entity
+}
+
 class LogbookCardView(ctx: VitroCardContext, private val config: CardConfig) : CardSurface(ctx) {
     private val list = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL }
     private val ids: List<String> = config.entities().filter { it.isEntity }.map { it.entity }
@@ -2260,10 +2413,11 @@ class LogbookCardView(ctx: VitroCardContext, private val config: CardConfig) : C
     init {
         val col = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL }
         config.title?.let { t ->
-            // hui-card's header: 24 px, 24 / 16 / 16 around it.
-            col.addView(extLabel(ctx, 24f, ctx.theme.primaryTextColor).apply {
-                text = t
-                setPadding(ctx.px(16f), ctx.px(24f), ctx.px(16f), ctx.px(16f))
+            // hui-logbook-card's `h1.card-header`: ha-card's header with no bottom padding, and a chevron that opens
+            // the logbook panel for the card's entities from yesterday (`_showMoreUrl`): parity case
+            // s-logbook-title-living-room, #1044.
+            col.addView(cardHeader(ctx, t, dev.glassworks.engine.vitro.data.HaText.ui("ui.dialogs.more_info_control.show_more"), centerLink = true) {
+                ctx.navigate(logbookPath(ids, ctx.now()))
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         // `.content { padding: 16px 0 }` (no top padding under a title), the list scrolling in what's left.
@@ -2396,6 +2550,10 @@ class LogbookCardView(ctx: VitroCardContext, private val config: CardConfig) : C
         val unavailable = e.state == "unavailable"
         val color = when {
             unavailable -> Color.TRANSPARENT
+            // `_renderNode` reads the glyph HA made with the entity's state object when it processed the entry: for an
+            // entity HA doesn't have, there is none, and no dot is drawn (the rail keeps its gap). Like HA, the rows
+            // keep the dots they were drawn with when the entity appears or goes later (t-logbook-removed-to-added).
+            e.entityId != null && ctx.store[e.entityId] == null && ctx.store.isMissing(e.entityId) -> Color.TRANSPARENT
             e.entityId != null && e.state != null -> HaTimelineChart.stateColor(ctx, e.entityId, e.state).takeIf { it != Color.TRANSPARENT }
                 ?: ctx.theme.secondaryTextColor
             category(e) == "automation" -> ThemeResolver.parseColor(ctx.theme.vars["light-blue-color"]) ?: 0xFF03A9F4.toInt()

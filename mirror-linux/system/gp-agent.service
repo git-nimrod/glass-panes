@@ -1,6 +1,6 @@
 # Glass Panes agent: the control server on port 8099 and the page watchdog.
 [Unit]
-Description=Glass Panes agent (mirror control server)
+Description=Lemon Glass Panes agent (mirror control server)
 # Not ordered after LemonadeMirror's screen-off.service: on a tested mirror that ordering kept the agent from starting at boot.
 # screen-off.service may set the light to 0 after we start, so the agent sets its own light again during the first minute.
 After=network.target

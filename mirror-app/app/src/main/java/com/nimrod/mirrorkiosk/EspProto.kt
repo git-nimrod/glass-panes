@@ -241,7 +241,7 @@ object EspProto {
             .string(3, d.mac)
             .string(4, d.version)
             .string(6, "Lululemon Studio Mirror (Android 6)")
-            .string(12, "Glass Panes")
+            .string(12, "Lemon Glass Panes")
             .string(13, d.friendlyName)
             .uint(15, d.btFlags)
             .uint(17, d.voiceFlags)

@@ -193,7 +193,7 @@ def version_body() -> str:
 
 
 def initial_body(name: str, app_version: str) -> str:
-    return json.dumps({"displayName": name, "appName": "Glass Panes", "appVersion": app_version})
+    return json.dumps({"displayName": name, "appName": "Lemon Glass Panes", "appVersion": app_version})
 
 
 def playback_update(now_ms: int, state: int, time_s: float, duration_s: float, speed: float) -> str:

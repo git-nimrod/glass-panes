@@ -4,12 +4,18 @@ The display's `select` already lets an automation choose a pane by its id. These
 dashboards, voice assistants and scenes: each one is named after the pane (so it follows a rename), and its entity id is
 fixed when it is created. The built-in panes' buttons start disabled so a fresh install does not add a screenful of
 entities; switch them on in the entity settings. Buttons for panes you make yourself start enabled.
+
+Each display with a mirror also gets one mirror button (mirror app 0.13.0, the Linux kiosk): **Forget ESPHome key**, for a mirror whose
+ESPHome entry was deleted and added again, or that moved to another Home Assistant.
 """
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -18,7 +24,9 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN, SIGNAL_DISPLAY_ADDED, SIGNAL_DISPLAY_REMOVED, SIGNAL_DISPLAY_UPDATED, SIGNAL_PANES_CHANGED
+from . import mirror_lib
 from .manager import Manager
+from .mirror_entities import MirrorControl, async_setup_controls, unique_id as mirror_unique_id
 
 
 def button_unique_id(display_id: str, pane_id: str) -> str:
@@ -28,6 +36,7 @@ def button_unique_id(display_id: str, pane_id: str) -> str:
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
+    await async_setup_controls(hass, entry, async_add_entities, "button", ForgetEsphomeKey.suffix, ForgetEsphomeKey)
     manager: Manager = hass.data[DOMAIN]["manager"]
     made: set[str] = set()                        # unique ids of the buttons added so far
 
@@ -48,6 +57,8 @@ async def async_setup_entry(
         """Remove the buttons of panes that no longer exist (the entity removes itself when its registry entry goes)."""
         registry = er.async_get(hass)
         live = {button_unique_id(d, p) for d in manager.display_store.displays for p in manager.pane_ids()}
+        # the mirror buttons look after themselves (mirror_entities.async_setup_controls)
+        live |= {mirror_unique_id(d, s) for d in manager.display_store.displays for s in MIRROR_BUTTON_SUFFIXES}
         for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
             if reg.domain == "button" and reg.unique_id.startswith(f"{DOMAIN}_") and reg.unique_id not in live:
                 registry.async_remove(reg.entity_id)
@@ -92,7 +103,7 @@ class PaneButton(ButtonEntity):
         if record:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, self._display_id)}, name=f"Glass Panes {record['name']}",
-                manufacturer="Glass Panes", model="Display",
+                manufacturer="Lemon Glass Panes", model="Display",
             )
 
     @property
@@ -112,3 +123,29 @@ class PaneButton(ButtonEntity):
         problem = await self._manager.set_display_pane(self._display_id, self._pane_id)
         if problem:
             raise ServiceValidationError(problem)
+
+
+class ForgetEsphomeKey(MirrorControl, ButtonEntity):
+    """Make the mirror forget the encryption key Home Assistant's ESPHome integration handed it. Then the next Home Assistant that
+    connects hands over a new one. Use it when adding the mirror in the ESPHome integration again fails with an encryption key error
+    (its entry was deleted and added again, or the mirror moved to another Home Assistant). Any kiosk with the esphome capability."""
+
+    suffix = "forget_esphome_key"
+    _attr_name = "Forget ESPHome key"
+    _attr_icon = "mdi:key-remove"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or (mirror_lib.can(self._status, "esphome") and isinstance((self._status.get("esphome") or {}).get("encrypted"), bool)))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        has_key = ((self._status or {}).get("esphome") or {}).get("encrypted")
+        return {"has_key": has_key} if isinstance(has_key, bool) else {}
+
+    async def async_press(self) -> None:
+        await self._command(lambda: self._manager.mirror_esphome_forget_key(self._display_id))
+
+
+MIRROR_BUTTON_SUFFIXES = (ForgetEsphomeKey.suffix,)

@@ -99,7 +99,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name="glass-panes-panel",
-        sidebar_title="Glass Panes",
+        sidebar_title="Lemon Glass Panes",
         sidebar_icon="mdi:monitor-dashboard",
         # the version in the address makes a browser fetch the new panel after each update, whatever it has stored
         module_url=f"/{DOMAIN}/panel/glass-panes-panel.js?v={(await async_get_integration(hass, DOMAIN)).version}",
@@ -107,7 +107,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    LOGGER.info("Glass Panes loaded; player at /%s/player/index.html (entry %s)", DOMAIN, entry.entry_id)
+    LOGGER.info("Lemon Glass Panes loaded; player at /%s/player/index.html (entry %s)", DOMAIN, entry.entry_id)
     return True
 
 
@@ -123,7 +123,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         unregister = hass.data.get(DOMAIN, {}).pop("unregister_llm_api", None)
         if unregister is not None:
             unregister()
-        LOGGER.info("Glass Panes unloaded (entry %s)", entry.entry_id)
+        LOGGER.info("Lemon Glass Panes unloaded (entry %s)", entry.entry_id)
     return unloaded
 
 
@@ -150,4 +150,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
             LOGGER.exception("Could not remove the login of display %s", display_id)
     if revoked:
         await store.async_save()
-    LOGGER.info("Glass Panes removed (entry %s): %d display login(s) revoked; panes, displays and uploads kept", entry.entry_id, revoked)
+    LOGGER.info("Lemon Glass Panes removed (entry %s): %d display login(s) revoked; panes, displays and uploads kept", entry.entry_id, revoked)

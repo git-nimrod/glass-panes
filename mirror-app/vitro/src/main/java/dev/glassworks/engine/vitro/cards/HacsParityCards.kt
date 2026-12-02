@@ -44,6 +44,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import dev.glassworks.engine.vitro.ui.setCssLetterSpacing
+import dev.glassworks.engine.vitro.ui.cssTypeface
 
 // Tier 2 HACS parity wave: the rest of the Mushroom suite, mini-media-player, auto-entities, the seamless stack
 // containers (stack-in-card, vertical-stack-in-card, layout-card). Every card here
@@ -56,12 +57,12 @@ private const val LOCKED_GREEN = 0xFF4CAF50.toInt()
 private const val ALERT_RED = 0xFFF44336.toInt()
 private const val PENDING_ORANGE = 0xFFFF9800.toInt()
 
-private fun label(ctx: VitroCardContext, sp: Float, color: Int, weight: Int = Inter.REGULAR): TextView =
-    TextView(ctx.context).apply {
+private fun label(ctx: VitroCardContext, sp: Float, color: Int, weight: Int = Inter.REGULAR, cut: Boolean = false): TextView =
+    (if (cut) CutNameText(ctx.context) else TextView(ctx.context)).apply {
         val scaled = ctx.scaledSp(sp)
         textSize = scaled
         setTextColor(color)
-        typeface = VitroFonts.typeface(ctx.context, weight, scaled)
+        cssTypeface = VitroFonts.typeface(ctx.context, weight, scaled)
         includeFontPadding = false
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
@@ -93,6 +94,104 @@ private fun iconOr(name: String, fallback: String): String = if (MdiIcons.has(na
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
+ * Mushroom 5.3.0's `computeAppearance` (`utils/appearance.ts`): `layout ?? (vertical ? "vertical" : "default")`,
+ * `fill_container ?? false`, and the two infos and the icon type `||` their defaults (`hide_name`, `hide_state`,
+ * `hide_icon`, `use_entity_picture` / `use_media_artwork`). A JSON null is nullish, as in JavaScript.
+ */
+internal data class MushroomAppearance(
+    val layout: String,
+    val fillContainer: Boolean,
+    val primaryInfo: String,
+    val secondaryInfo: String,
+    val iconType: String,
+) {
+    /** `mushroom-card`'s `no-info`: neither info line. */
+    val noInfo: Boolean get() = primaryInfo == "none" && secondaryInfo == "none"
+
+    /** `mushroom-card`'s `no-content`: no info and no icon, so the state item isn't drawn at all. */
+    val noContent: Boolean get() = noInfo && iconType == "none"
+
+    /** The infos as Mushroom draws them by default: the name over the state. */
+    val defaultInfos: Boolean get() = primaryInfo == "name" && secondaryInfo == "state"
+
+    companion object {
+        /** JavaScript truthiness of a config value: null, false, 0 and "" are false. */
+        private fun truthy(v: Any?): Boolean = when (v) {
+            null, JSONObject.NULL, false -> false
+            is String -> v.isNotEmpty()
+            is Number -> v.toDouble() != 0.0 && !v.toDouble().isNaN()
+            else -> true
+        }
+
+        fun of(raw: JSONObject): MushroomAppearance {
+            fun nullish(k: String) = !raw.has(k) || raw.isNull(k)
+            fun text(k: String): String? = raw.opt(k)?.takeIf { truthy(it) }?.toString()
+            return MushroomAppearance(
+                layout = if (nullish("layout")) (if (truthy(raw.opt("vertical"))) "vertical" else "default") else raw.opt("layout").toString(),
+                fillContainer = !nullish("fill_container") && truthy(raw.opt("fill_container")),
+                primaryInfo = text("primary_info") ?: if (truthy(raw.opt("hide_name"))) "none" else "name",
+                secondaryInfo = text("secondary_info") ?: if (truthy(raw.opt("hide_state"))) "none" else "state",
+                iconType = text("icon_type") ?: when {
+                    truthy(raw.opt("hide_icon")) -> "none"
+                    truthy(raw.opt("use_entity_picture")) || truthy(raw.opt("use_media_artwork")) -> "entity-picture"
+                    else -> "icon"
+                },
+            )
+        }
+    }
+}
+
+/** Mushroom's color names (`utils/colors.ts` COLORS) and their `--default-<name>` (`--rgb-<name>` unless a theme sets `--mush-rgb-<name>`). */
+private val MUSHROOM_RGB_DEFAULTS = mapOf(
+    "red" to Color.rgb(244, 67, 54), "pink" to Color.rgb(233, 30, 99), "purple" to Color.rgb(146, 107, 199),
+    "deep-purple" to Color.rgb(110, 65, 171), "indigo" to Color.rgb(63, 81, 181), "blue" to Color.rgb(33, 150, 243),
+    "light-blue" to Color.rgb(3, 169, 244), "cyan" to Color.rgb(0, 188, 212), "teal" to Color.rgb(0, 150, 136),
+    "green" to Color.rgb(76, 175, 80), "light-green" to Color.rgb(139, 195, 74), "lime" to Color.rgb(205, 220, 57),
+    "yellow" to Color.rgb(255, 235, 59), "amber" to Color.rgb(255, 193, 7), "orange" to Color.rgb(255, 152, 0),
+    "deep-orange" to Color.rgb(255, 111, 34), "brown" to Color.rgb(121, 85, 72), "light-grey" to Color.rgb(189, 189, 189),
+    "grey" to Color.rgb(158, 158, 158), "dark-grey" to Color.rgb(96, 96, 96), "blue-grey" to Color.rgb(96, 125, 139),
+    "black" to Color.rgb(0, 0, 0), "white" to Color.rgb(255, 255, 255),
+)
+
+/**
+ * The color Mushroom's `computeRgbColor` (`utils/colors.ts`) gives [value], as `rgb(<it>)`: `primary` and `accent` the
+ * theme's, one of its names `--rgb-<name>` (a theme's `--mush-rgb-<name>` first), a `#hex` its channels, and three
+ * channels (`255, 0, 0`) as they are. Anything else makes `rgb(...)` invalid CSS, which the browser drops: null, and
+ * the caller draws what an invalid custom property leaves (the inherited text color, no fill).
+ */
+internal fun mushroomRgbColor(ctx: VitroCardContext, value: String): Int? {
+    val v = value.trim()
+    when (v) {
+        "primary" -> return ctx.theme.primaryColor
+        "accent" -> return ctx.theme.accentColor
+        "disabled" -> return mushroomDisabledColor(ctx)
+    }
+    MUSHROOM_RGB_DEFAULTS[v]?.let { return mushroomRgbVar(ctx, "mush-rgb-$v", it) }
+    if (v.startsWith("#")) {
+        val hex = v.substring(1)
+        if (!hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) return null
+        val full = when (hex.length) {
+            3, 4 -> hex.take(3).map { "$it$it" }.joinToString("")
+            6, 8 -> hex.take(6)
+            else -> return null
+        }
+        return (0xFF000000.toInt() or full.toInt(16))
+    }
+    val parts = v.split(',').map { it.trim().toIntOrNull() }
+    if (parts.size == 3 && parts.all { it != null && it in 0..255 }) return Color.rgb(parts[0]!!, parts[1]!!, parts[2]!!)
+    return null
+}
+
+/** `--mush-rgb-<name>` from the card scope or the theme when it's three channels, else [default]. */
+private fun mushroomRgbVar(ctx: VitroCardContext, name: String, default: Int): Int {
+    for (raw in listOf(ctx.cardVars[name], ctx.theme.vars[name])) {
+        val parts = raw?.split(',')?.map { it.trim().toIntOrNull() }
+        if (parts != null && parts.size == 3 && parts.all { it != null && it in 0..255 }) return Color.rgb(parts[0]!!, parts[1]!!, parts[2]!!)
+    }
+    return default
+}
+
+/**
  * The Mushroom card shell every control card shares, at Mushroom's sizes: `--spacing` (10 px) around a 36 px
  * (`--icon-size`) tinted shape, the primary (14 px / 500 on a 20 px line) and secondary (12 px on 16 px, also in
  * the primary text color) lines, and a row of 42 px (`--control-height`) rounded buttons under them. With
@@ -118,24 +217,41 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
         scaleType = ImageView.ScaleType.CENTER_CROP
         visibility = GONE
     }
-    protected val primary = label(ctx, 14f, ctx.theme.primaryTextColor, Inter.MEDIUM).apply {
+    // mushroom-state-info's spans (`overflow: hidden; text-overflow: ellipsis`): where not even the first letter fits
+    // before the ellipsis, GeckoView draws the first letters cut at the span's box, not a lone "…" ([CutNameText]). A
+    // vertical card's centered lines are the card's width, never that narrow, and keep Android's ellipsis.
+    private val cutInfo = MushroomAppearance.of(config.raw).layout != "vertical"
+    protected val primary = label(ctx, 14f, ctx.theme.primaryTextColor, Inter.MEDIUM, cut = cutInfo).apply {
         gravity = Gravity.CENTER_VERTICAL; setCssLetterSpacing(0.1f / 14f)
     }
-    protected val secondary = label(ctx, 12f, ctx.theme.primaryTextColor).apply {
+    protected val secondary = label(ctx, 12f, ctx.theme.primaryTextColor, cut = cutInfo).apply {
         gravity = Gravity.CENTER_VERTICAL; setCssLetterSpacing(0.4f / 12f)
     }
     /** mushroom-badge-icon: a 16 px disc with a white 12 px icon on the shape's top right ([setBadge]). */
     protected val badge = FrameLayout(ctx.context).apply { visibility = GONE }
     private val badgeIcon = MdiIconView(ctx.context).also { badge.addView(it, FrameLayout.LayoutParams(ctx.px(12f), ctx.px(12f), Gravity.CENTER)) }
+    /** Mushroom's `computeAppearance` of the config: the layout, the two infos and the icon type. */
+    internal val appearance = MushroomAppearance.of(config.raw)
     /** `layout: horizontal`: the controls share the info's row. */
-    protected val horizontal = config.raw.optString("layout") == "horizontal"
-    /** `--control-height`: 42 px, or the icon's 36 px beside the info. */
-    private val controlHeight = if (horizontal) 36f else 42f
+    protected val horizontal = appearance.layout == "horizontal"
+    /** `layout: vertical` (or `vertical: true`): the state item stacks the icon over centered info. */
+    protected val vertical = appearance.layout == "vertical"
+    /**
+     * `--control-height`: 42 px, or the icon's 36 px beside the info, and in a card with no content (`no-content`, no
+     * icon and no info), whose actions alone fill it with `--spacing` all around.
+     */
+    private val controlHeight = if (horizontal || appearance.noContent) 36f else 42f
     /** The control rows, stacked under the header. */
     protected val controls = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL }
-    private val hideName = config.raw.optBoolean("hide_name", false)
-    private val hideState = config.raw.optBoolean("hide_state", false)
+    private val hideName = appearance.primaryInfo == "none"
+    private val hideState = appearance.secondaryInfo == "none"
     private var pictureUrl: String? = null
+    /** The state text the card last gave [setSecondary], for an info other than the default ([applyInfos]). */
+    private var stateText: String = ""
+    /** The state the card last drew ([renderShell]). */
+    private var shownState: EntityState? = null
+    /** mushroom-card's host, which holds everything the card draws, placed against the card's edge in [measureCard]. */
+    private lateinit var container: View
 
     init {
         // Beside the info (horizontal), the card is one padded row. Under it, as mushroom-card lays it out: the state
@@ -143,7 +259,11 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
         // around 42 px controls.
         val column = LinearLayout(ctx.context).apply {
             orientation = LinearLayout.VERTICAL
-            if (horizontal) setPadding(ctx.px(10f), ctx.px(10f), ctx.px(10f), ctx.px(10f))
+            // Beside the controls, or with no content: the content centered in mushroom-card's box ([measureCard]).
+            if (horizontal || appearance.noContent) gravity = Gravity.CENTER_VERTICAL
+            // Beside the controls (horizontal): the state item's 10 px above and below. Its sides are the state item's
+            // own padding and the actions' end padding (below), as in Mushroom.
+            if (horizontal) setPadding(0, ctx.px(10f), 0, ctx.px(10f))
             // Beside the controls (horizontal), the badge's overflow lands in this padding instead.
             clipChildren = false
             clipToPadding = false
@@ -156,18 +276,25 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
             // 20 / 16 px lines at Mushroom's sizes, growing when card_mod sets a larger font.
             primary.minHeight = ctx.px(20f)
             secondary.minHeight = ctx.px(16f)
+            // `.container.vertical .info { text-align: center }`.
+            if (vertical) {
+                primary.gravity = Gravity.CENTER
+                secondary.gravity = Gravity.CENTER
+            }
             addView(primary, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(secondary, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         // mushroom-state-item: the shape and the info. With `layout: horizontal` it and the actions are flex: 1
-        // halves of the row, so a long title truncates at the middle as in HA.
+        // halves of the row, so a long title truncates at the middle as in HA. `layout: vertical` stacks the shape
+        // over the info (`.container.vertical { flex-direction: column }`), both centered, `--spacing` apart.
         val stateItem = LinearLayout(ctx.context).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             clipChildren = false
             // Its own end padding (horizontal) mustn't cut the badge either.
             clipToPadding = false
-            gravity = Gravity.CENTER_VERTICAL
-            if (!config.raw.optBoolean("hide_icon", false)) {
+            gravity = if (vertical) Gravity.CENTER else Gravity.CENTER_VERTICAL
+            // `icon_type: none`: mushroom-state-item draws no icon box.
+            if (appearance.iconType != "none") {
                 // The shape, and Mushroom's badge on its top right (16 px, 3 px past the shape's edge).
                 addView(FrameLayout(ctx.context).apply {
                     clipChildren = false
@@ -176,11 +303,18 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
                     addView(badge, FrameLayout.LayoutParams(ctx.px(16f), ctx.px(16f), Gravity.TOP or Gravity.END).apply {
                         topMargin = -ctx.px(3f); rightMargin = -ctx.px(3f)
                     })
-                }, LinearLayout.LayoutParams(ctx.px(36f), ctx.px(36f)).apply { marginEnd = ctx.px(10f) })
+                }, LinearLayout.LayoutParams(ctx.px(36f), ctx.px(36f)).apply {
+                    // The gap to the info, which a card with no info doesn't have.
+                    if (!appearance.noInfo) { if (vertical) bottomMargin = ctx.px(10f) else marginEnd = ctx.px(10f) }
+                })
             }
-            addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            // The state item keeps its own 10 px end padding inside its half (HA: a 129 px info box in a 400 px card).
-            if (horizontal) setPadding(0, 0, ctx.px(10f), 0)
+            // Neither info line: mushroom-state-item draws no info box.
+            if (!appearance.noInfo) {
+                addView(texts, if (vertical) LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT) else LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            }
+            // mushroom-state-item's container keeps its 10 px (`--spacing`) on both sides inside its half (HA: a 129 px
+            // info box in a 400 px card).
+            if (horizontal) setPadding(ctx.px(10f), 0, ctx.px(10f), 0)
         }
         val header = LinearLayout(ctx.context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -189,15 +323,26 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
             // as the card's padding holds it in Mushroom, not cut at the state item's edge.
             clipChildren = false
             clipToPadding = false
-            addView(stateItem, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            // `.container.horizontal.no-info > mushroom-state-item { flex: none }`: the icon alone, the actions take the rest.
+            addView(stateItem, if (horizontal && appearance.noInfo) LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+                else LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             // The state item's own 10 px end padding is the gap: a slider starts right after it (mushroom-light-horizontal).
-            if (horizontal) addView(controls, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            // mushroom-card's `.container.horizontal > *` are `flex: 1` (a 0 basis) and the actions keep their 10 px end
+            // padding (`--control-spacing`) in a border box, so the halves split what that padding leaves: the state
+            // item is (width - 10) / 2 wide and the slider starts 5 px left of the middle. A margin, which the weights
+            // share out after, is that padding here.
+            if (horizontal) addView(controls, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = ctx.px(10f) })
         }
         if (hideName) primary.visibility = GONE
         if (hideState) secondary.visibility = GONE
         if (horizontal) {
             column.addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(column, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_VERTICAL))
+            addView(column, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        } else if (appearance.noContent) {
+            // `.container.no-content`: the state item isn't drawn, and the actions sit `--spacing` in on every side.
+            controls.setPadding(ctx.px(10f), ctx.px(10f), ctx.px(10f), ctx.px(10f))
+            column.addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(column, LayoutParams(MATCH_PARENT, MATCH_PARENT))
         } else {
             header.setPadding(ctx.px(10f), ctx.px(10f), ctx.px(10f), ctx.px(10f))
             column.addView(header, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -205,6 +350,7 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
             column.addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(column, LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
+        container = column
 
         // Standard Mushroom `--mush-icon-border-radius`: circular by default, rounded square when a px/dp value is set.
         val iconRadius = mushIconRadiusPx(ctx)
@@ -217,6 +363,7 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
         isClickable = true
         setOnClickListener { ctx.performAction(ActionConfig.parse(config.raw.optJSONObject("tap_action")), eid) }
         bindHoldAction(cardHoldAction(config.raw, eid), eid)
+        bindDoubleTapAction(ActionConfig.doubleTap(config.raw), eid)
         applyHaRipple(this, ctx.theme.cardBorderRadiusDp * ctx.dp, ctx.theme.dark)
         config.raw.optJSONObject("icon_tap_action")?.let { ActionConfig.parse(it) }?.let { iconTap ->
             shape.isClickable = true
@@ -224,14 +371,32 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
         }
     }
 
+    override fun measureCard(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // mushroom-card's `:host { margin: calc(-1 * var(--ha-card-border-width, 1px)) }` takes the variable, while
+        // GeckoView draws the card's border floored to whole device px (1.5 -> 1 at density 1.5). The host then runs
+        // half a px past each edge of the card, and GeckoView snaps its boxes' edges to the nearest px (half up): from
+        // 0 to one px past the far edges. Its content is a px wider and taller than the card's: the info a px wider
+        // (where an ellipsis falls), the icon and the controls of a two-row card a px lower, and a card whose height
+        // is its content's (in a stack) a px shorter (device parity run, every Mushroom card at every width). The
+        // same rule as the tile's `ha-tile-container`.
+        val over = drawnBorderPx - ctx.theme.cardBorderWidthDp * ctx.dp
+        val near = floor(over + 0.5f).toInt()
+        val far = -floor(-over + 0.5f).toInt()
+        val lp = container.layoutParams as MarginLayoutParams
+        if (lp.topMargin != near || lp.leftMargin != near || lp.bottomMargin != far || lp.rightMargin != far) {
+            lp.setMargins(near, near, far, far)
+        }
+        super.measureCard(widthMeasureSpec, heightMeasureSpec)
+    }
+
     override fun onCardModApplied(mod: dev.glassworks.engine.vitro.theme.CardModStyle) {
         val sp = mod.fontSizeSp ?: return
         val scaled = ctx.scaledSp(sp)
         primary.textSize = scaled
-        primary.typeface = VitroFonts.typeface(ctx.context, Inter.MEDIUM, scaled)
+        primary.cssTypeface = VitroFonts.typeface(ctx.context, Inter.MEDIUM, scaled)
         val sub = ctx.scaledSp((sp * 0.75f).coerceAtLeast(12f))
         secondary.textSize = sub
-        secondary.typeface = VitroFonts.typeface(ctx.context, Inter.REGULAR, sub)
+        secondary.cssTypeface = VitroFonts.typeface(ctx.context, Inter.REGULAR, sub)
     }
 
     /** Subscribes to the card's entity (or renders once without one). Call last in the subclass `init`. */
@@ -245,9 +410,9 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
     /** True while the card draws Mushroom's `renderNotFound` ([renderNotFound]). */
     private var notFound = false
 
-    // `mushroom-state-item disabled`: nothing acts while the entity is missing, a tap or hold TalkBack sends included.
-    override fun performClick(): Boolean = if (notFound) false else super.performClick()
-    override fun performLongClick(): Boolean = if (notFound) false else super.performLongClick()
+    // `mushroom-state-item disabled`: nothing acts while the entity is missing, a tap, hold or double tap TalkBack or
+    // a touch's handler sends included.
+    override val actionsBlocked: Boolean get() = notFound || super.actionsBlocked
 
     /**
      * The card's and its icon's tap and hold as the card set them up (its own defaults included, such as the
@@ -312,7 +477,12 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
             return
         }
         renderNotFound(false)
+        shownState = s
         primary.text = config.name(s) ?: s?.displayName ?: eid ?: ""
+        // mushroom-state-info's `<span class="primary">` with no text (`name: ""`) is an empty block: no line, so the
+        // state sits alone beside the shape, as with `hide_name`.
+        primary.visibility = if (hideName || primary.text.isEmpty()) GONE else VISIBLE
+        // A card without the default infos ([applyInfos]) puts its state where they say, once [render] has given it.
         // Each render draws the badge afresh, as Mushroom's template does: none unless the card sets one (the climate
         // card's action), so a "?" from an unavailable state goes when the entity comes back.
         setBadge(null, 0)
@@ -339,6 +509,16 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
             }
             setColor(CardSurface.withAlpha(tint, if (active) 0.2f else 0.08f))
         }
+    }
+
+    /**
+     * The shape's colors set inline (`--icon-color: rgb(c)`, `--shape-color: rgba(c, 0.2)`), as a card's `icon_color`
+     * does over the shape's own state colors. Null is a color CSS can't read: the icon takes the card's text color
+     * and the shape no fill.
+     */
+    protected fun setShapeColor(color: Int?) {
+        shapeIcon.tintColor = color ?: ctx.theme.primaryTextColor
+        (shape.background as? GradientDrawable)?.setColor(if (color == null) Color.TRANSPARENT else CardSurface.withAlpha(color, 0.2f))
     }
 
     /** Shows [url] (an `entity_picture`) in the shape instead of the icon, or the icon again when null. */
@@ -368,7 +548,50 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
     }
 
     protected fun setSecondary(text: String) {
-        secondary.text = text
+        stateText = text
+        if (appearance.defaultInfos) secondary.text = text else applyInfos()
+    }
+
+    /** The name [renderShell] drew: the card's `name`, else the entity's. */
+    private fun nameText(s: EntityState?): String = config.name(s) ?: s?.displayName ?: eid ?: ""
+
+    /**
+     * Mushroom's `renderStateInfo` with `primary_info` and `secondary_info` other than name over state
+     * (`utils/info.ts` computeInfoDisplay): each line is the name, the state (a timestamp state, or a button's or a
+     * scene's, as a relative time), `last-changed` or `last-updated` as a capitalized relative time (kept current as
+     * `ha-relative-time` does), or nothing (`none`). The primary span is always there, an empty one taking no line;
+     * the secondary only with text.
+     */
+    private fun applyInfos() {
+        val s = shownState
+        showInfo(primary, appearance.primaryInfo, s)
+        showInfo(secondary, appearance.secondaryInfo, s)
+    }
+
+    private fun showInfo(view: TextView, info: String, s: EntityState?) {
+        val relative = when (info) {
+            // Mushroom's `state` info: a timestamp sensor's, a button's or a scene's state relative, as its other cards draw it.
+            "state" -> dev.glassworks.engine.vitro.ui.TimestampText.MUSHROOM
+            "last-changed" -> lastChangedRelative
+            "last-updated" -> lastUpdatedRelative
+            else -> noRelative
+        }
+        val otherwise = when (info) {
+            "name" -> nameText(s)
+            "state" -> stateText
+            else -> ""
+        }
+        dev.glassworks.engine.vitro.ui.TimestampText.show(view, s, otherwise, ctx.now, { ctx.store[it] }, ctx.main, relative)
+        view.visibility = if (info == "none" || view.text.isNullOrEmpty()) GONE else VISIBLE
+    }
+
+    // One instance each, so a line's ticker carries on from one state to the next (TimestampText.show).
+    private val noRelative: (EntityState, Long) -> String? = { _, _ -> null }
+    private val lastChangedRelative: (EntityState, Long) -> String? = { st, now ->
+        HaRelativeTime.format((st.lastChanged * 1000).toLong(), now, capitalize = true)
+    }
+    private val lastUpdatedRelative: (EntityState, Long) -> String? = { st, now ->
+        HaRelativeTime.format((st.lastUpdated * 1000).toLong(), now, capitalize = true)
     }
 
     /** Shows Mushroom's badge on the shape: [icon] (white) on a [color] disc; null hides it. */
@@ -403,7 +626,7 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
         }
 
     /** A new horizontal control row in [controls]. */
-    protected fun controlRow(): LinearLayout = LinearLayout(ctx.context).apply {
+    protected fun controlRow(): LinearLayout = GapRow(ctx.context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL or (if (horizontal) Gravity.END else Gravity.START)
         controls.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -451,7 +674,10 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
     protected fun addCell(row: LinearLayout, button: View, weight: Float = 1f, fill: Boolean = false) {
         val lp = if (horizontal && !fill) LinearLayout.LayoutParams(ctx.px(controlHeight * weight), ctx.px(controlHeight))
         else LinearLayout.LayoutParams(0, ctx.px(controlHeight), weight)
-        row.addView(button, lp.apply { if (row.childCount > 0) marginStart = ctx.px(10f) })
+        // mushroom-button-group's `margin-right: var(--spacing)` on all but the last button Mushroom renders: a button
+        // Vitro hides for this state (the alarm's arm buttons while it's armed) leaves no gap behind ([GapRow]).
+        if (row is GapRow) row.gapBefore[button] = ctx.px(10f)
+        row.addView(button, lp.apply { if (row !is GapRow && row.childCount > 0) marginStart = ctx.px(10f) })
     }
 
     protected fun call(domain: String, service: String, extra: (JSONObject) -> Unit = {}) {
@@ -463,6 +689,77 @@ abstract class MushroomShellCardView(ctx: VitroCardContext, protected val config
     protected fun collapseWhen(off: Boolean) {
         val collapse = config.raw.optBoolean("collapsible_controls", false) && off
         controls.visibility = if (collapse) GONE else VISIBLE
+    }
+}
+
+/**
+ * mushroom-input-number's `.container`: a row of − (the first child), the value (the second) and + (the third),
+ * `justify-content: center` with the value `flex: 1 0 [valueBasis]`. A flex item's automatic minimum size keeps the
+ * value's box at least as wide as its text, so it's the wider of the two. With room, the value's box takes what the
+ * buttons leave; without (a 150 px card's range), the three overflow both sides equally and the box clips them. The
+ * buttons are as tall as the content box.
+ */
+internal class MushroomInputNumberLayout(context: Context, private val valueBasis: Int) : ViewGroup(context) {
+    // `overflow: hidden` clips at the box's edge, not inside its 6 px padding: an overflowing − and + show to the edge
+    // (device run: m-mushroom-climate-climate-heat-cool at 150 px, the glyphs cut at the box as GeckoView cuts them).
+    init { clipToPadding = false }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) 0 else MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        val inner = (h - paddingTop - paddingBottom).coerceAtLeast(0)
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            val hs = if (i == 1) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY)
+            c.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), hs)
+        }
+        setMeasuredDimension(resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec))
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (childCount < 3) return
+        val minus = getChildAt(0)
+        val value = getChildAt(1)
+        val plus = getChildAt(2)
+        val inner = right - left - paddingLeft - paddingRight
+        // `min-width: auto`: the value's box never narrower than its text.
+        val base = maxOf(valueBasis, value.measuredWidth)
+        val free = inner - minus.measuredWidth - base - plus.measuredWidth
+        // Overflowing, the items start half the overflow before the content box (a browser snaps it half up).
+        var x = paddingLeft + if (free >= 0) 0 else Math.floorDiv(free + 1, 2)
+        val box = base + maxOf(free, 0)
+        val innerH = bottom - top - paddingTop - paddingBottom
+        minus.layout(x, paddingTop, x + minus.measuredWidth, paddingTop + minus.measuredHeight)
+        x += minus.measuredWidth
+        val tx = x + Math.floorDiv(box - value.measuredWidth + 1, 2)
+        val ty = paddingTop + Math.floorDiv(innerH - value.measuredHeight + 1, 2)
+        value.layout(tx, ty, tx + value.measuredWidth, ty + value.measuredHeight)
+        x += box
+        plus.layout(x, paddingTop, x + plus.measuredWidth, paddingTop + plus.measuredHeight)
+    }
+}
+
+/**
+ * A row of Mushroom controls whose gaps are CSS's: a button registered in [gapBefore] keeps its gap only after another
+ * button the row shows, as `mushroom-button-group` spaces the buttons Mushroom renders and no others.
+ */
+internal class GapRow(context: Context) : LinearLayout(context) {
+    val gapBefore = java.util.WeakHashMap<View, Int>()
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        var shown = false
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (c.visibility == GONE) continue
+            gapBefore[c]?.let { gap ->
+                val lp = c.layoutParams as MarginLayoutParams
+                val want = if (shown) gap else 0
+                // Through setLayoutParams, which resolves the start margin to a side again.
+                if (lp.marginStart != want) c.layoutParams = lp.apply { marginStart = want }
+            }
+            shown = true
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }
 
@@ -742,7 +1039,9 @@ class MushroomVacuumCardView(ctx: VitroCardContext, config: CardConfig) : Mushro
         val cleaning = s?.state == "cleaning"
         startPauseIcon.setIcon(if (cleaning) "mdi:pause" else "mdi:play", ctx.theme.primaryTextColor)
         startPause?.contentDescription = if (cleaning) "Pause" else "Start"
-        controls.visibility = if (s == null || s.isUnavailable) GONE else VISIBLE
+        // Mushroom's `isCommandsControlVisible`: no `commands`, no actions block at all. Shown empty, its 12 px bottom
+        // padding took the height the state item centers in, and cut the state line ("Docked") at the card's edge.
+        controls.visibility = if (commands.isEmpty() || s == null || s.isUnavailable) GONE else VISIBLE
     }
 
     private companion object {
@@ -1023,10 +1322,9 @@ class MushroomLightCardView(ctx: VitroCardContext, config: CardConfig) : Mushroo
                 call("light", "turn_on") { it.put("color_temp_kelvin", (min + frac * (max - min)).roundToInt()) }
             }
             "color_control" -> call("light", "turn_on") { it.put("hs_color", JSONArray().put((frac * 360f).roundToInt()).put(100)) }
-            else -> {
-                val pct = (frac * 100f).roundToInt()
-                if (pct == 0) call("light", "turn_off") else call("light", "turn_on") { it.put("brightness_pct", pct) }
-            }
+            // mushroom-light-brightness-control's slider runs from 1 to 100 (`min=1`, mushroom-slider's
+            // `percentageToValue`, rounded to its step of 1): it never turns the light off.
+            else -> call("light", "turn_on") { it.put("brightness_pct", BRIGHTNESS.toValue(frac).roundToInt()) }
         }
     }
 
@@ -1066,7 +1364,9 @@ class MushroomLightCardView(ctx: VitroCardContext, config: CardConfig) : Mushroo
             else -> {
                 slider.trackGradient = null
                 slider.setAccentColor(color)
-                slider.setValue(if (on && brightness != null) (brightness / 255.0).toFloat() else 0f, active = on)
+                // Mushroom's `getBrightness` (a percent, at least 1) on its 1–100 slider: 5 % fills 4/99 of the track.
+                val pct = brightness?.let { maxOf(Math.round(it * 100 / 255).toDouble(), 1.0) }
+                slider.setValue(if (on && pct != null) BRIGHTNESS.toFraction(pct) else 0f, active = on)
             }
         }
         controls.visibility = if (available.isEmpty()) GONE else VISIBLE
@@ -1079,7 +1379,18 @@ class MushroomLightCardView(ctx: VitroCardContext, config: CardConfig) : Mushroo
         val ORANGE = 0xFFFF9800.toInt()
         val COLOR_MODES = setOf("hs", "rgb", "rgbw", "rgbww", "xy")
         val CONTROL_ICONS = mapOf("brightness_control" to "mdi:brightness-4", "color_temp_control" to "mdi:thermometer", "color_control" to "mdi:palette")
+        /** The brightness control's `mushroom-slider`: `min=1`, the default `max` of 100. */
+        val BRIGHTNESS = MushroomSliderRange(1.0, 100.0)
     }
+}
+
+/**
+ * `mushroom-slider`'s range: `valueToPercentage` ((value - min) / (max - min), the share of the track filled) and
+ * `percentageToValue` (back from where the track was let go).
+ */
+internal data class MushroomSliderRange(val min: Double, val max: Double) {
+    fun toFraction(value: Double): Float = ((value - min) / (max - min)).toFloat()
+    fun toValue(fraction: Float): Double = (max - min) * fraction + min
 }
 
 /**
@@ -1309,37 +1620,32 @@ class MushroomClimateCardView(ctx: VitroCardContext, config: CardConfig) : Mushr
      */
     private val lowValue = label(ctx, 14f, HEAT, 700).apply { gravity = Gravity.CENTER }
     private val highValue = label(ctx, 14f, COOL, 700).apply { gravity = Gravity.CENTER }
-    private val rangeControl = android.widget.HorizontalScrollView(ctx.context).apply {
-        // Mushroom's `.actions` scroll sideways (`overflow-x: auto`) when the inputs can't shrink further: a narrow
-        // horizontal card keeps both values whole and lets the row scroll, as Mushroom does.
-        isHorizontalScrollBarEnabled = false
-        isFillViewport = true
-        addView(LinearLayout(ctx.context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(inputNumber(lowValue, HEAT, "Decrease lower target temperature", "Increase lower target temperature") {
-                stepRange(ClimateHandle.LOW, it)
-            }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-            addView(inputNumber(highValue, COOL, "Decrease upper target temperature", "Increase upper target temperature") {
-                stepRange(ClimateHandle.HIGH, it)
-            }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = ctx.px(10f) })
-        }, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+    // mushroom-button-group (`fill`): the two inputs are `width: 0; flex: 1 1 126px`, so they share the row equally
+    // however narrow it is (their minimum width is 0, so the row never scrolls), each cutting what it can't hold.
+    private val rangeControl = LinearLayout(ctx.context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        addView(inputNumber(lowValue, HEAT, "Decrease lower target temperature", "Increase lower target temperature") {
+            stepRange(ClimateHandle.LOW, it)
+        }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        addView(inputNumber(highValue, COOL, "Decrease upper target temperature", "Increase upper target temperature") {
+            stepRange(ClimateHandle.HIGH, it)
+        }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = ctx.px(10f) })
     }
 
     /**
      * One mushroom-input-number around [value]: 6 px in, − and + as their icons with 4 px on the outer side, the value
-     * between them at least 20 px wide (`flex-basis: 20px`, no shrinking), in [tint] (else the text color) on its 5 %
-     * wash. It shrinks to that and no further.
+     * between them (`flex: 1 0 20px`), in [tint] (else the text color) on its 5 % wash ([MushroomInputNumberLayout]).
      */
     private fun inputNumber(value: TextView, tint: Int?, minusLabel: String, plusLabel: String, onStep: (Int) -> Unit) =
-        LinearLayout(ctx.context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        MushroomInputNumberLayout(ctx.context, ctx.px(20f)).apply {
             val pad = ctx.px(6f)
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
                 cornerRadius = ctx.px(12f).toFloat()
                 setColor(CardSurface.withAlpha(tint ?: ctx.theme.primaryTextColor, 0.05f))
             }
+            // `.container { overflow: hidden }` with the control's radius.
+            clipToOutline = true
             fun stepper(icon: String, description: String, dir: Int) = FrameLayout(ctx.context).apply {
                 isClickable = true
                 contentDescription = description
@@ -1350,11 +1656,11 @@ class MushroomClimateCardView(ctx: VitroCardContext, config: CardConfig) : Mushr
                 setOnClickListener { onStep(dir) }
                 applyHaRipple(this, ctx.px(12f).toFloat(), ctx.theme.dark)
             }
-            addView(stepper("mdi:minus", minusLabel, -1), LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
-            value.minWidth = ctx.px(20f)
-            addView(value, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(stepper("mdi:plus", plusLabel, +1), LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
-            minimumWidth = 2 * pad + 2 * (ctx.px(4f) + controlIconPx) + ctx.px(20f)
+            addView(stepper("mdi:minus", minusLabel, -1))
+            // The value's text runs past its box when it's wider, centered on it: never ellipsized.
+            value.ellipsize = null
+            addView(value)
+            addView(stepper("mdi:plus", plusLabel, +1))
         }
 
     private val modeRow = LinearLayout(ctx.context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1509,26 +1815,37 @@ class MushroomClimateCardView(ctx: VitroCardContext, config: CardConfig) : Mushr
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Native `custom:mushroom-select-card` for `select` and `input_select`: the current option in a dropdown pill;
- * picking another calls `select_option` on the entity's own domain.
+ * Native `custom:mushroom-select-card` for `select` and `input_select`, after Mushroom 5.3.0's `select-card.ts`: the
+ * current option in a dropdown pill (`ha-control-select-menu`); picking another calls `select_option` on the entity's
+ * own domain. Every option the card reads is drawn: the layouts (default, `horizontal` with the dropdown taking the
+ * row's other half, `vertical`), the infos and the icon type ([MushroomAppearance]), `icon_color` (the shape, as
+ * `computeRgbColor` gives it) and `fill_container`, which only fills a slot taller than the card, as Vitro's cards do.
  */
 class MushroomSelectCardView(ctx: VitroCardContext, config: CardConfig) : MushroomShellCardView(ctx, config) {
+    /**
+     * `icon_color`, when it's set (`if (iconColor)`): its `computeRgbColor`, or null for a value `rgb(...)` can't
+     * read, which leaves the icon the card's text color on no fill (an invalid custom property).
+     */
+    private val iconColorSet = config.raw.opt("icon_color").let { it is String && it.isNotEmpty() }
+    private val iconColor: Int? = if (iconColorSet) mushroomRgbColor(ctx, config.raw.optString("icon_color")) else null
     // ha-control-select-menu: --control-select-menu-background-color (the disabled color) at 20%, the value 14 px
     // regular 20 px in, a 20 px arrow 10 px from the end, both in the text color.
-    private val current = label(ctx, 14f, ctx.theme.primaryTextColor)
-    private val dropdown = LinearLayout(ctx.context).apply {
+    // The fill draws over the value and the arrow, as HA's `.select-anchor:before` does ([HaSelectMenuBox]).
+    // ha-control-select-menu's value (`overflow: hidden; text-overflow: ellipsis`): in a narrow horizontal card, where no
+    // letter fits before the ellipsis, GeckoView cuts the first letters at the box ("Ec"), not a lone "…" ([CutNameText]).
+    private val current = label(ctx, 14f, ctx.theme.primaryTextColor, cut = true).apply { setCssLetterSpacing(HaSelectMenuBox.VALUE_LETTER_SPACING_EM) }
+    private val dropdown = HaSelectMenuBox(ctx.context, GradientDrawable().apply {
+        cornerRadius = ctx.px(12f).toFloat()
+        val menuColor = dev.glassworks.engine.vitro.theme.ThemeResolver.parseColor(
+            ctx.theme.vars["disabled-color"]?.let { dev.glassworks.engine.vitro.theme.ThemeResolver.resolveValue(it, ctx.theme.vars, 0) },
+        ) ?: if (ctx.theme.dark) 0xFF464646.toInt() else 0xFFBDBDBD.toInt()
+        setColor(CardSurface.withAlpha(menuColor, 0.2f))
+    }).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         isClickable = true
         contentDescription = "Choose option"
         setPadding(ctx.px(20f), 0, ctx.px(10f), 0)
-        val menuColor = dev.glassworks.engine.vitro.theme.ThemeResolver.parseColor(
-            ctx.theme.vars["disabled-color"]?.let { dev.glassworks.engine.vitro.theme.ThemeResolver.resolveValue(it, ctx.theme.vars, 0) },
-        ) ?: if (ctx.theme.dark) 0xFF464646.toInt() else 0xFFBDBDBD.toInt()
-        background = GradientDrawable().apply {
-            cornerRadius = ctx.px(12f).toFloat()
-            setColor(CardSurface.withAlpha(menuColor, 0.2f))
-        }
     }
 
     init {
@@ -1536,9 +1853,14 @@ class MushroomSelectCardView(ctx: VitroCardContext, config: CardConfig) : Mushro
         dropdown.addView(MdiIconView(ctx.context).apply { setIcon("mdi:menu-down", ctx.theme.primaryTextColor) },
             LinearLayout.LayoutParams(ctx.px(20f), ctx.px(20f)))
         dropdown.setOnClickListener { showMenu() }
-        addCell(controlRow(), dropdown)
+        // mushroom-select-option-control is `flex: 1`: beside the info (horizontal) it takes the row, not a button's square.
+        addCell(controlRow(), dropdown, fill = true)
         start()
     }
+
+    /** `formatEntityState(entity, option)`: the option's label as HA translates it, else the option itself. */
+    private fun optionLabel(s: EntityState, option: String): String =
+        HaDisplay.stateLabel(s.copy(state = option)) ?: option
 
     /** The entity's `options`. */
     fun options(): List<String> =
@@ -1554,9 +1876,10 @@ class MushroomSelectCardView(ctx: VitroCardContext, config: CardConfig) : Mushro
     private fun showMenu() {
         val opts = options()
         if (opts.isEmpty()) return
+        val s = eid?.let { ctx.store[it] }
         runCatching {
             PopupMenu(ctx.context, dropdown).apply {
-                opts.forEachIndexed { i, o -> menu.add(0, i, i, o) }
+                opts.forEachIndexed { i, o -> menu.add(0, i, i, s?.let { optionLabel(it, o) } ?: o) }
                 setOnMenuItemClickListener { item -> choose(opts[item.itemId]); true }
             }.show()
         }
@@ -1564,12 +1887,22 @@ class MushroomSelectCardView(ctx: VitroCardContext, config: CardConfig) : Mushro
 
     override fun render(s: EntityState?) {
         // `--rgb-state-entity`: Mushroom's blue. The state shows under the name as well as in the dropdown.
-        setShape(MdiIcons.resolveIconName(null, s).takeIf { s != null } ?: "mdi:format-list-bulleted", BLUE, s != null && !s.isUnavailable)
+        val icon = MdiIcons.resolveIconName(null, s).takeIf { s != null } ?: "mdi:format-list-bulleted"
+        setShape(icon, BLUE, s != null && !s.isUnavailable)
+        // `icon_color` styles mushroom-shape-icon inline, over its own `disabled` look: the icon in the color, its disc
+        // at 20 %. A color `rgb(...)` can't read drops both: the icon inherits the text color, and the disc is clear.
+        if (iconColorSet) setShapeColor(iconColor)
+        // `icon_type: entity-picture`: the entity's picture (`entity_picture_local`, else `entity_picture`) in a
+        // mushroom-shape-avatar instead of the icon, when it has one.
+        if (appearance.iconType == "entity-picture") {
+            setShapePicture(s?.let { (it.attributes["entity_picture_local"] as? String)?.ifEmpty { null } ?: (it.attributes["entity_picture"] as? String)?.ifEmpty { null } })
+        }
         // renderStateInfo: HA's formatEntityState ("Unavailable", an option's label).
         setSecondary(s?.formattedState() ?: "…")
         // mushroom-select-option-control is always drawn (hasControls is true); an option that isn't in the list
         // (unavailable, unknown) leaves the box empty.
-        current.text = s?.state?.takeIf { st -> (s.attributes["options"] as? List<*>)?.any { it?.toString() == st } == true }.orEmpty()
+        current.text = s?.state?.takeIf { st -> (s.attributes["options"] as? List<*>)?.any { it?.toString() == st } == true }
+            ?.let { optionLabel(s, it) }.orEmpty()
         controls.visibility = if (s == null) GONE else VISIBLE
     }
 
@@ -1741,7 +2074,8 @@ class MiniMediaPlayerCardView(ctx: VitroCardContext, private val config: CardCon
         val fg = if (backdropShown) Color.WHITE else ctx.theme.primaryTextColor
         val fgSoft = if (backdropShown) CardSurface.withAlpha(Color.WHITE, 0.8f) else ctx.theme.secondaryTextColor
 
-        val name = config.name(s) ?: s?.friendlyName ?: eid.orEmpty()
+        // mini-media-player: `this.config.name || this.player.name`.
+        val name = config.name(s)?.ifEmpty { null } ?: s?.friendlyName ?: eid.orEmpty()
         nameView.text = name
         nameView.setTextColor(fg)
         val title = (attrs["media_title"] as? String)?.takeIf { it.isNotBlank() }
@@ -2706,7 +3040,7 @@ class MushroomTitleCardView(private val ctx: VitroCardContext, private val confi
         val tv = TextView(ctx.context).apply {
             val scaled = ctx.scaledSp(line.sizeDp)
             textSize = scaled
-            typeface = VitroFonts.typeface(ctx.context, line.weight, scaled)
+            cssTypeface = VitroFonts.typeface(ctx.context, line.weight, scaled)
             includeFontPadding = false
             setTextColor(line.color)
             gravity = gravityX
@@ -2795,22 +3129,4 @@ class MushroomTitleCardView(private val ctx: VitroCardContext, private val confi
             }
         }
     }
-}
-
-/**
- * A Home Assistant time (`2026-11-29T16:16:09.123456+00:00`, or with `Z`) as epoch milliseconds, or null. Glass Panes change: the
- * mirror runs Android 6, which has no java.time (API 26+), so OffsetDateTime.parse failed there and a playing track's bar never moved.
- */
-internal fun haTimeMs(raw: String): Long? {
-    val m = Regex("""^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$""").find(raw.trim()) ?: return null
-    val g = m.groupValues
-    val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
-        clear(); set(g[1].toInt(), g[2].toInt() - 1, g[3].toInt(), g[4].toInt(), g[5].toInt(), g[6].toInt())
-    }
-    val ms = g[7].take(3).padEnd(3, '0').ifEmpty { "000" }.toInt()
-    val off = g[8].takeIf { it.isNotEmpty() && it != "Z" }?.let { o ->
-        val d = o.substring(1).replace(":", ""); val mins = d.take(2).toInt() * 60 + d.drop(2).toInt()
-        (if (o[0] == '-') -1 else 1) * mins * 60_000L
-    } ?: 0L
-    return cal.timeInMillis + ms - off
 }

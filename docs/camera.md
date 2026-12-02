@@ -1,11 +1,11 @@
-# The mirror's camera: what Glass Panes does with it
+# The mirror's camera: what Lemon Glass Panes does with it
 
-A Lululemon Studio mirror has a camera above the glass. Glass Panes uses it for two things: noticing that someone is at the mirror
+A Lululemon Studio mirror has a camera above the glass. Lemon Glass Panes uses it for two things: noticing that someone is at the mirror
 (**presence**) and **swiping between panes**. Both work from changes in light only. This page describes what happens
 to the camera's pictures.
 
-**Summary:** Glass Panes gives no one a view through the mirror's camera, including you, Home Assistant and other devices on
-your network. The pictures stay in the mirror's memory, they are never saved, and Glass Panes has no function that shows or sends one.
+**Summary:** Lemon Glass Panes gives no one a view through the mirror's camera, including you, Home Assistant and other devices on
+your network. The pictures stay in the mirror's memory, they are never saved, and Lemon Glass Panes has no function that shows or sends one.
 
 ## What happens to a picture
 
@@ -50,24 +50,26 @@ Pictures stay in memory as above; the numbers are kept only until the app restar
   is *showing*, drawn from its own screen, the way a screenshot is. It never includes the camera. It is made only when you ask and
   kept nowhere.
 - **The Camera widget** on a pane: it shows one of *your Home Assistant cameras* (a doorbell, a garden camera) on the mirror. It has
-  nothing to do with the mirror's own camera, and Glass Panes never offers the mirror's camera as one.
+  nothing to do with the mirror's own camera, and Lemon Glass Panes never offers the mirror's camera as one.
 
 ## Switching it off
 
-- Switch **Presence detection** off for a mirror (its switch in Home Assistant, or on the mirror's Settings page in Glass Panes) and
+- Switch **Presence detection** off for a mirror (its switch in Home Assistant, or on the mirror's Settings page in Lemon Glass Panes) and
   the app closes the camera. **Someone there** then stays off, and swipes stop.
 - **Swipe between panes** is off until you switch it on, and it needs presence on.
-- To stop the camera seeing anything, cover it. Glass Panes works without presence; panes still switch from your
+- To stop the camera seeing anything, cover it. Lemon Glass Panes works without presence; panes still switch from your
   automations.
 
 ## The microphone
 
 The microphone is only used while **Voice** is switched on (off by default), and a sign shows on the mirror whenever it listens. The
-mirror's microphone test (`/mic/test`) reports how loud it was, as numbers, and records nothing.
+mirror's microphone test (`/mic/test`) reports how loud it was, as numbers, and records nothing. More in [Voice assistant, wake word and Bluetooth proxy](voice-and-bluetooth.md#privacy).
+
+More on the microphone, Bluetooth and what reaches the internet: [Privacy](privacy.md).
 
 ## Checking it yourself
 
-Glass Panes is open source. The code for everything on this page is in these files:
+Lemon Glass Panes is open source. The code for everything on this page is in these files:
 
 - The Android mirror app: `mirror-app/app/src/main/java/com/nimrod/mirrorkiosk/Presence.kt`, `MotionFeatures.kt` and `Gestures.kt`.
 - The Mirror 1.1 kiosk: `mirror-linux/agent/gpagent/presence.py` and `gestures.py`.

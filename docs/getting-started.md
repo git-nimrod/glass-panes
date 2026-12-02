@@ -1,6 +1,6 @@
 # Getting started
 
-This guide installs Glass Panes, builds a first pane and puts it on a screen. Steps 1 to 6 work with any web browser as the screen; step 7 covers the Lululemon Studio mirror.
+This guide installs Lemon Glass Panes, builds a first pane and puts it on a screen. Steps 1 to 6 work with any web browser as the screen; step 7 covers the Lululemon Studio mirror.
 
 You need:
 - Home Assistant (the project is tested on 2026.10).
@@ -10,9 +10,9 @@ You need:
 
 1. In HACS, open the three-dot menu (top right) and choose **Custom repositories**.
 2. Paste `https://github.com/git-nimrod/glass-panes`, set the type to **Integration**, and click **Add**.
-3. Find **Glass Panes** in HACS and click **Download**. Then restart Home Assistant (**Settings > System > Restart**).
-4. Go to **Settings > Devices & services > Add integration**, search for "Glass Panes", and click **Submit**. You can add it only once.
-5. Open **Glass Panes** in the sidebar. Only administrators see it. If it is missing, reload the browser page and check that you are signed in as an administrator.
+3. Find **Lemon Glass Panes** in HACS and click **Download**. Then restart Home Assistant (**Settings > System > Restart**).
+4. Go to **Settings > Devices & services > Add integration**, search for "Lemon Glass Panes", and click **Submit**. You can add it only once.
+5. Open **Lemon Glass Panes** in the sidebar. Only administrators see it. If it is missing, reload the browser page and check that you are signed in as an administrator.
 
 ## 2. The builder's layout
 
@@ -21,13 +21,13 @@ You need:
 - The light / dark button in the top bar changes the builder's own colours only.
 - **Mirror view** draws the pane as it looks behind glass, marks the edges of the real screen, and warns you when a widget sits outside the safe zone.
 
-![The builder: your panes on the left, and a preview of the selected pane (a showcase of clocks, a radar map, the moon, tiles and rings) in the middle](images/builder-panes.png)
+![The builder: your panes on the left, and a preview of the selected pane (big clock, sports scores, headlines and a radar map) in the middle](images/builder-panes.png)
 
 ## 3. Make a pane
 
-1. Go to **Panes > +** and enter a name. Glass Panes makes the pane's id from the name. The id never changes, so you can rename the pane later.
+1. Go to **Panes > +** and enter a name. Lemon Glass Panes makes the pane's id from the name. The id never changes, so you can rename the pane later.
 2. Press **Edit**. The editor opens next to the canvas.
-3. Search for one of your entities (for example a weather entity, a calendar or a sensor). Glass Panes suggests a widget for it. Click the widget to place it on the canvas.
+3. Search for one of your entities (for example a weather entity, a calendar or a sensor). Lemon Glass Panes suggests a widget for it. Click the widget to place it on the canvas.
 4. For widgets that need no entity (clock, date, text, picture, video, divider, message), open the **Facets** drawer.
 
    ![Edit mode: the moon widget selected on the canvas, with its looks and settings on the right](images/builder-edit.png)
@@ -38,7 +38,11 @@ You need:
    The align and distribute buttons line up a selection. Undo and redo are in the top bar.
 6. Press **Save**. The builder warns about widgets that may be hard to read (low contrast, or text too small to read across a room). A warning does not block saving.
 
-**Pictures and videos:** select a picture or video widget and choose **Upload** in the panel on the right. You can pick a file from a computer, or a photo or file from a phone. Glass Panes stores uploads in protected storage, not a public folder. Limits: pictures up to 25 MB, videos up to 100 MB, no SVG files.
+**Home Assistant dashboards:** choose **Start from > A dashboard** when you make a pane, or add **Home Assistant dashboard** from **Facets**. See [Show a Home Assistant dashboard on the mirror](dashboards.md).
+
+**Live cameras:** search for a camera entity and place the **camera** widget. It plays live only while it is on screen and, by default, while someone is at the mirror. See [Live cameras on a pane](cameras.md).
+
+**Pictures and videos:** select a picture or video widget and choose **Upload** in the panel on the right. You can pick a file from a computer, or a photo or file from a phone. Lemon Glass Panes stores uploads in protected storage, not a public folder. Limits: pictures up to 25 MB, videos up to 100 MB, no SVG files.
 
 ### Themes, fonts and looks
 
@@ -54,7 +58,7 @@ You need:
 
 ![The Mirrors tab: the mirror's pane picker, its time zone, pairing, its sign-in, and a button for its settings](images/builder-displays.png)
 
-A new mirror running the Glass Panes app (0.12.0 or newer) or the Linux kiosk shows a six-digit code and its address.
+A new mirror running the Lemon Glass Panes app (0.12.0 or newer) or the Linux kiosk shows a six-digit code and its address. To get the software onto a mirror first, follow the install guide for your board in the [README](../README.md#set-up-a-mirror) or on [lemon.glass](https://lemon.glass/guides/), which also covers the mirror's hardware and other projects.
 
 1. Go to **Mirrors > Add mirror**.
 2. Type the code and the address, and enter a name (for example "Hall mirror").
@@ -65,7 +69,7 @@ The mirror's card shows its connection: **Connected**, **Signed in with a link**
 **Mirror app older than 0.12, or a browser (no code on the screen):**
 1. Under the pairing form, press **No code on the mirror?**
 2. Enter a name and press **Add and make the link**.
-3. Copy the sign-in link and token. The builder shows them once, and Glass Panes does not store the token.
+3. Copy the sign-in link and token. The builder shows them once, and Lemon Glass Panes does not store the token.
 4. Send them to the mirror with `adb`, as in [installing the app, step 7a](mirror-app/install-app-lululemon-studio.md#7a-get-your-player-address-from-glass-panes), or open the link in the browser.
 
 The display's **id** is its name in lowercase with underscores: "Hall mirror" becomes `hall_mirror`. The card shows it in grey under the name, as part of `select.glass_panes_hall_mirror`. The **Open this display's player** link on the card contains the exact id.
@@ -126,15 +130,26 @@ With this recipe the mirror shows plain glass until someone stands in front of i
 3. Leave widgets that should always show (for example a small clock) on **Always**. Pure black is see-through on the mirror, so with every widget off the mirror shows plain glass.
 4. To change how long the mirror counts someone as there after the last movement, open the mirror's **Settings** page and set **Stays on after they leave** under **Presence**.
 
-To switch whole panes instead, open the mirror's **Settings** page and use **When someone walks up** under **Presence**: pick a pane for when someone walks up and one for when they leave. Glass Panes saves this as a normal Home Assistant automation that you can edit later.
+To switch whole panes instead, open the mirror's **Settings** page and use **When someone walks up** under **Presence**: pick a pane for when someone walks up and one for when they leave. Lemon Glass Panes saves this as a normal Home Assistant automation that you can edit later.
 
 To change the backlight with presence, use the blueprint:
 1. Open **Settings > Automations & scenes > Blueprints > Import Blueprint** and paste `https://github.com/git-nimrod/glass-panes/blob/main/blueprints/automation/glass_panes/presence_brightness.yaml`.
 2. Create an automation from it. Pick the mirror's **Someone there** sensor and its **Brightness** number, the two brightness levels, and how long to wait before dimming. Someone walking back up cancels the wait.
 
-With Mirror app 1.0.0 or the Linux kiosk, **Light up when someone walks up** on the Settings page does the same job on the mirror itself, without a round trip through Home Assistant. Use one or the other, not both.
+With Mirror app 1.0.0 or the Linux kiosk, **Light up when someone walks up** does the same job on the mirror itself, without a round trip through Home Assistant. Use one or the other, not both. See "Screen follows presence" below.
 
 To make the backlight follow the room's light instead, import `https://github.com/git-nimrod/glass-panes/blob/main/blueprints/automation/glass_panes/light_sensor_brightness.yaml` the same way. Pick a sensor that reports light in lux, the mirror's **Brightness** number, the light levels for a dark and a bright room, and the lowest and highest brightness. It changes the brightness at most once per wait (30 seconds by default) and ignores small changes. Use only one of the two blueprints per display: both set the same number.
+
+#### Screen follows presence (Mirror app 1.0.0, the Linux kiosk)
+
+The mirror can light its own screen the moment its camera sees someone, and dim it again after they leave. It needs presence detection on.
+
+1. Open **Lemon Glass Panes** in the sidebar, press **Settings** and pick the mirror.
+2. Under **Screen**, switch on **Light up when someone walks up**.
+3. Set **Brightness while nobody is there** (0 is as dark as the panel goes; on the tested 2AO mirror Android keeps about 4 %).
+4. Under **Presence**, **Stays on after they leave** sets how long it waits before dimming. **Fade in when the light comes on** under **Screen** sets how gently the light comes up.
+
+In Home Assistant these are `switch.glass_panes_<display>_screen_follows_presence` and `number.glass_panes_<display>_away_brightness`. The **Brightness** number stays at the level you asked for; the **Brightness now** sensor shows what the screen really shows. If you use the presence brightness blueprint above for this mirror, switch that automation off.
 
 ### Entities Home Assistant creates for a mirror
 
@@ -148,35 +163,38 @@ After a display is connected to a mirror, Home Assistant adds these entities to 
 | `switch.glass_panes_<display>_screen` | The screen on or off (mirror app 0.13.0 and later) | Off is fully black on mirror-android-2 and later, and the mirror stays on the network. On images older than mirror-android-3, run `adb shell dpm set-active-admin com.nimrod.mirrorkiosk/.ScreenAdmin` once before the first "off". Unavailable with an older app. |
 | `select.glass_panes_<display>_screen_mode` | **Manual**, **Auto (quiet hours)**, **Always on**, **Always off** | Starts on Manual. See "Quiet hours" below. |
 | `time.glass_panes_<display>_screen_quiet_hours_start` / `..._end` | When quiet hours start and end | Used only in Auto. Home Assistant's time zone. Default 23:00 to 07:00. The same time for both means no quiet hours. |
-| `switch.glass_panes_<display>_bluetooth_proxy` | The mirror as a Bluetooth proxy (mirror app 0.13.0 and later) | Off by default. See "Voice and Bluetooth proxy" below. |
-| `switch.glass_panes_<display>_voice` | The mirror as a voice assistant (mirror app 0.13.0 and later) | Off by default. Its `voice_state` attribute shows what it is waiting for. |
+| `switch.glass_panes_<display>_bluetooth_proxy` | The mirror as a Bluetooth proxy (mirror app 0.13.0 and later) | Off by default. See [Voice and Bluetooth](voice-and-bluetooth.md). |
+| `switch.glass_panes_<display>_voice` | The mirror as a voice assistant (mirror app 0.13.0 and later) | Off by default. Its `voice_state` attribute shows what it is waiting for ([what each value means](voice-and-bluetooth.md#voice_state-values)). |
 | `switch.glass_panes_<display>_wake_word` | Listen for a wake word on the mirror (mirror app 0.13.0 and later) | Off by default. Needs Voice on. |
+| `switch.glass_panes_<display>_esphome_lock` | Accept ESPHome connections only from the paired Home Assistant (mirror app 0.13.0 and later) | On by default. A setting, under **Configuration**. See [Voice and Bluetooth](voice-and-bluetooth.md#home-assistant-cannot-connect-on-port-6053). |
+| `media_player.glass_panes_<display>_speaker` | The mirror's speaker (mirror app 0.11.0 and later) | Sound only; Music Assistant can use it. See [Play music through the mirror](mirror-app/audio.md). |
+| `media_player.glass_panes_<display>_screen` | A video, picture or song full screen over the pane (mirror app 1.0.0 and later) | See [Show videos and pictures on the mirror](screen-player.md). |
+| `select.glass_panes_<display>_presence_sensitivity` | How big a change in light counts as someone: **Up close only**, **Near**, **Normal**, **Across the room**, **Anything it sees** | Same as **Notice people** under **Presence** on the Settings page. |
+| `select.glass_panes_<display>_presence_stays_on_for` | How long **Someone there** stays on after the last movement: 30 seconds to 5 minutes | Same as **Stays on after they leave** on the Settings page. |
+| `select.glass_panes_<display>_update_style` | How often the pane redraws: **Live**, **Calm**, **Still (e-ink)** | See [Keep the mirror running smoothly](performance.md). |
+| `select.glass_panes_<display>_fade_in` | How gently the pane fades in when the light comes on: **Off** to **3 seconds** | |
+| `switch.glass_panes_<display>_screen_follows_presence`, `number.glass_panes_<display>_away_brightness`, `sensor.glass_panes_<display>_brightness_now` | The mirror lights its own screen when it sees someone (mirror app 1.0.0, the Linux kiosk) | See "Screen follows presence" above. |
+| `update.glass_panes_<display>_mirror_app` | A new mirror app or Linux kiosk release, installed when you press **Install** | Installing by itself needs the lemon glass panes 2AO image (or mirror-android-3), or the Linux kiosk. See [Update the mirror app](mirror-app/update-app.md). |
+| `binary_sensor.glass_panes_<display>_page_loaded`, `sensor.glass_panes_<display>_memory_available`, `..._mirror_app_memory`, `..._mirror_app_running_for`, `..._mirror_app_version` | Diagnostic readings: whether the pane page loaded, memory, how long the app has run, its version | Under **Diagnostic** on the device. See [Keep the mirror running smoothly](performance.md). |
+| `switch.glass_panes_<display>_swipe_between_panes` | Swipe between panes (mirror app 1.0.0 and later) | Off by default. Needs presence detection on. See [Swipe between panes](swipes.md). |
+| `button.glass_panes_<display>_forget_esphome_key` | Make the mirror forget its ESPHome encryption key (mirror app 0.13.0 and later) | Under **Configuration**. For when adding the mirror in ESPHome again fails with a key error. See [Voice and Bluetooth](voice-and-bluetooth.md#home-assistant-says-invalid-encryption-key). |
 
 These entities need mirror app 0.10.3 or newer, unless the table says otherwise. They appear when a display has a mirror address and disappear when it is removed. For a few seconds after Home Assistant starts they show an unknown value.
 
 #### Voice and Bluetooth proxy (mirror app 0.13.0)
 
-The mirror can be a Bluetooth proxy (for BLE sensors and presence) and a voice assistant with its own microphone and speaker. Both are off until you switch them on, and the mirror runs nothing for them while they are off.
-
-1. Open **Settings > Devices & services > Glass Panes**, then the display's device. Switch on **Bluetooth proxy**, **Voice**, or both.
-2. Within a minute, **Settings > Devices & services** shows a **Discovered** card: **ESPHome, glass-panes-xxxxxx**. Click **Add**, then **Submit**. If the card does not appear, click **Add integration**, pick **ESPHome**, and type the mirror's address and port `6053`. Home Assistant creates the encryption key and sends it to the mirror; you do not enter one.
-3. Bluetooth: the mirror's advertisements now show in Home Assistant's Bluetooth integration. Wi-Fi and Bluetooth share one radio and antenna on this mirror, so the proxy listens about a quarter of the time. Pairing a fast Bluetooth device such as a keyboard or game controller directly to the mirror can slow its Wi-Fi.
-4. Voice: wait until the **Voice** switch's `voice_state` attribute says `ready` (open the switch, then **Attributes**). The mirror then appears as an Assist device. Open the new ESPHome device and pick its **Assistant** (pipeline), as for any voice satellite.
-5. Wake word: switch on **Wake word** on the Glass Panes device. On the ESPHome device, **Wake word** picks the phrase: "Okay Nabu" (default), "Hey Jarvis" or "Hey Mycroft". The mirror listens locally and sends nothing until it hears the word.
-6. Without the wake word, Home Assistant can start a conversation with `assist_satellite.start_conversation` on the mirror's Assist entity, for example from an automation when someone walks up.
-
-While the microphone listens for the wake word, a small dot shows in the mirror's top-right corner. A **Listening…** sign shows at the top while speech goes to Home Assistant. Android needs the microphone and location permissions granted once: see [the mirror app API](mirror-app/api.md) (section 3) for the two `adb` commands.
+The mirror can be a voice assistant with its own microphone and speaker, listen for a wake word, and act as a Bluetooth proxy. All three are off until you switch them on. Setup, what the mirror shows while it listens, privacy and troubleshooting are in [Voice assistant, wake word and Bluetooth proxy](voice-and-bluetooth.md).
 
 #### Quiet hours (screen off at night)
 
-1. Open **Settings > Devices & services > Glass Panes**, then the display's device.
+1. Open **Settings > Devices & services > Lemon Glass Panes**, then the display's device.
 2. Set **Screen quiet hours start** and **Screen quiet hours end** (for example 23:00 and 07:00).
 3. Set **Screen mode** to **Auto (quiet hours)**. The mirror's Settings page calls this **Off in quiet hours**.
 
 How each mode behaves:
 - **Auto:** the screen turns off when quiet hours start and on when they end. In between, you can turn the **Screen** switch on; Auto changes it again at the next start or end.
-- **Always on** and **Always off:** Glass Panes puts the screen back within 30 seconds if the mirror restarts or something else switches it, and the Screen switch refuses the other state until you pick Manual or Auto.
-- **Manual** (default): Glass Panes does not switch the screen.
+- **Always on** and **Always off:** Lemon Glass Panes puts the screen back within 30 seconds if the mirror restarts or something else switches it, and the Screen switch refuses the other state until you pick Manual or Auto.
+- **Manual** (default): Lemon Glass Panes does not switch the screen.
 
 To switch the screen on another signal (nobody home, a bedtime scene), leave the mode on Manual and switch **Screen** from your own automation.
 
@@ -207,7 +225,7 @@ You need a Windows computer with Google's `platform-tools` (`adb` and `fastboot`
 .\install-mirror.ps1 -ImageDir C:\lemonglass-panes-2ao-v1.0.1226 -WifiSsid "Your network"
 ```
 
-The installer checks the download, makes the mirror trust your computer's adb key, flashes the mirror, joins your Wi-Fi and shows a six-digit code. The first boot takes about 5 minutes. Then pair the mirror in Glass Panes: **Mirrors > Add mirror > Pair with a code**. The guide also covers the Windows USB driver and installing by hand on Linux.
+The installer checks the download, makes the mirror trust your computer's adb key, flashes the mirror, joins your Wi-Fi and shows a six-digit code. The first boot takes about 5 minutes. Then pair the mirror in Lemon Glass Panes: **Mirrors > Add mirror > Pair with a code**. The guide also covers the Windows USB driver and installing by hand on Linux.
 
 **Older images only (1 and 2):** follow **Part 2: install the app** ([full guide](mirror-app/install-app-lululemon-studio.md)). Download `mirror-kiosk-v<version>.apk` from a release tagged `app-v...`, then run:
 
@@ -224,7 +242,7 @@ Other screens with a browser (a tablet, a wall panel) can open the display's sig
 
 ### The mirror's Settings page
 
-1. Open **Glass Panes** in the sidebar and press the **Settings** button in the top bar. The **Settings…** button on a mirror's card opens the same page. With several displays, choose one at the top of the page.
+1. Open **Lemon Glass Panes** in the sidebar and press the **Settings** button in the top bar. The **Settings…** button on a mirror's card opens the same page. With several displays, choose one at the top of the page.
 2. A paired mirror is already connected. For a mirror that is not connected, the page shows the connection form: press **Connect by address and key (advanced)…** and type the mirror's address: the host, plus the port if it is not 8099 (for example `mirror.local:8099`). Add the mirror's key only if you set one on the mirror. Press **Save**. The field accepts only a host and port (no `user:password@`, no path).
 
 The page has these sections:
@@ -234,16 +252,16 @@ The page has these sections:
 | Status | Whether the page is loaded, which pane is showing, and whether someone is there |
 | **Screen** | Screen on, Screen mode, quiet hours, brightness, fade in, and **Light up when someone walks up** (Mirror app 1.0.0) |
 | **Presence** | Notice people, how close, how long it stays on, the walk-up automation, and **Also use a sensor** |
-| **Gestures** | Swipe between panes, the panes to swipe through, **Set up gestures** (the mirror's screen leads you through ten swipes each way) and **Tuning** (Mirror app 1.0.0) |
-| **Update style** | Live, Calm or Still (e-ink): how often the pane redraws |
-| **Speaker** | What the mirror is playing, volume, Pause, Resume and Stop |
+| **Gestures** | Swipe between panes, the panes to swipe through, **Set up gestures** (the mirror's screen leads you through ten swipes each way) and **Tuning** (Mirror app 1.0.0). See [Swipe between panes](swipes.md) |
+| **Update style** | Live, Calm or Still (e-ink): how often the pane redraws. See [Keep the mirror running smoothly](performance.md) |
+| **Speaker** | What the mirror is playing, volume, Pause, Resume and Stop. See [Play music through the mirror](mirror-app/audio.md) |
 | **Voice and Bluetooth** | Voice assistant, Wake word and Bluetooth proxy switches |
-| Diagnostics | Memory, app version and how long the app has been running |
+| Diagnostics | Memory, app version and how long the app has been running. See [Keep the mirror running smoothly](performance.md) |
 | Advanced | Exact presence numbers, **Measure what presence costs…** and the connection |
 
 **Measure what presence costs…** asks first, then turns presence off for about 20 seconds, compares the mirror's memory before and after, and turns presence back on. It shows the numbers the mirror reported and when they were read.
 
-Home Assistant talks to the mirror, not your browser, so Home Assistant must be able to reach the mirror's address. Glass Panes saves the key but never shows it again. To change it, press **Change connection...** and type a new one.
+Home Assistant talks to the mirror, not your browser, so Home Assistant must be able to reach the mirror's address. Lemon Glass Panes saves the key but never shows it again. To change it, press **Change connection...** and type a new one.
 
 ## 8. Agents and automations
 
@@ -252,11 +270,11 @@ Every builder action is also available as a service, with the same checks. An AI
 ## Updating, backups and removing
 
 - **Update:** when HACS shows a new release, click **Download**. Restart Home Assistant if the release notes say Python changed. Your panes, uploads and logins are kept. If the builder still shows the old version, reload the page.
-- **Backups:** Glass Panes keeps its data in Home Assistant's storage (`config/.storage/` files named `glass_panes.*`) and its uploads in Glass Panes' media storage. A normal Home Assistant backup includes both. You can also export individual panes as files.
-- **Removing:** go to **Settings > Devices & services > Glass Panes**, open the three-dot menu, and choose **Delete**. Then you can remove it in HACS.
-  - Deleting the integration **revokes every display login**. Home Assistant deletes the "Glass Panes: ..." users, their tokens stop working, and signed-in displays go blank.
+- **Backups:** Lemon Glass Panes keeps its data in Home Assistant's storage (`config/.storage/` files named `glass_panes.*`) and its uploads in Lemon Glass Panes' media storage. A normal Home Assistant backup includes both. You can also export individual panes as files.
+- **Removing:** go to **Settings > Devices & services > Lemon Glass Panes**, open the three-dot menu, and choose **Delete**. Then you can remove it in HACS.
+  - Deleting the integration **revokes every display login**. Home Assistant deletes the "Lemon Glass Panes: ..." users, their tokens stop working, and signed-in displays go blank.
   - Home Assistant removes the pane `select` and button entities.
-  - Your **panes, display list, bindings and uploaded pictures and videos are kept** (in `config/.storage/` and Glass Panes' media storage). If you add the integration again, they come back; pair each display again, or press **Set up a sign-in link…** on it.
+  - Your **panes, display list, bindings and uploaded pictures and videos are kept** (in `config/.storage/` and Lemon Glass Panes' media storage). If you add the integration again, they come back; pair each display again, or press **Set up a sign-in link…** on it.
   - To delete everything, stop Home Assistant and delete the `glass_panes.*` files and the uploaded media.
 
 For problems, see [troubleshooting.md](troubleshooting.md).

@@ -163,7 +163,7 @@ def apk_problem(path: str, expected_sha256: str, expected_size: int | None = Non
     if not certs:
         return "the app file has no signing certificate Home Assistant can read"
     if cert not in certs:
-        return "the app file is not signed with the Glass Panes release key"
+        return "the app file is not signed with the Lemon Glass Panes release key"
     return None
 
 
@@ -187,11 +187,11 @@ def bundle_problem(path: str, expected_sha256: str, expected_size: int | None = 
         with tarfile.open(path, mode="r:") as tar:
             members = tar.getmembers()
             if sorted(m.name for m in members) != ["payload.sig", "payload.tar.gz"] or not all(m.isfile() for m in members):
-                return "the kiosk file is not a Glass Panes kiosk bundle"
+                return "the kiosk file is not a Lemon Glass Panes kiosk bundle"
             payload = tar.extractfile("payload.tar.gz").read()          # type: ignore[union-attr]
             sig = tar.extractfile("payload.sig").read()                 # type: ignore[union-attr]
     except (tarfile.TarError, OSError, KeyError):
-        return "the kiosk file is not a Glass Panes kiosk bundle"
+        return "the kiosk file is not a Lemon Glass Panes kiosk bundle"
     if public_key:
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -203,7 +203,7 @@ def bundle_problem(path: str, expected_sha256: str, expected_size: int | None = 
                 return "the pinned Linux release key is not an Ed25519 key"
             key.verify(sig, payload)
         except (InvalidSignature, ValueError):
-            return "the kiosk file is not signed with the Glass Panes release key"
+            return "the kiosk file is not signed with the Lemon Glass Panes release key"
     return None
 
 

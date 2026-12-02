@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Glass Panes pane",
+  "title": "Lemon Glass Panes pane",
   "description": "One pane: a fixed 1080x1920 portrait canvas of positioned widgets. Layout only. No entity IDs here; those live in a bindings file.",
   "type": "object",
   "required": ["schema_version", "id", "name", "canvas", "widgets"],

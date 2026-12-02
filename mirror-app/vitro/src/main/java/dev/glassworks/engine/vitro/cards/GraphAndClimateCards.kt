@@ -28,6 +28,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
@@ -64,6 +65,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import dev.glassworks.engine.vitro.ui.cssTypeface
 
 /** HA's `hold_action` for a card: the configured one, else `more-info` when there's an entity to show. */
 private fun holdFor(raw: JSONObject, entityId: String?): ActionConfig =
@@ -76,7 +78,7 @@ private fun label(ctx: VitroCardContext, sp: Float, color: Int, weight: Int = In
     TextView(ctx.context).apply {
         textSize = sp
         setTextColor(color)
-        typeface = VitroFonts.typeface(ctx.context, weight, sp)
+        cssTypeface = VitroFonts.typeface(ctx.context, weight, sp)
         includeFontPadding = false
     }
 
@@ -142,7 +144,8 @@ class SensorGraphCardView(ctx: VitroCardContext, private val config: CardConfig)
             observe(primaryId) { s ->
                 // Resolved for the entity the graph names and its state: an entity on no registry entry is its
                 // friendly name, as in HA.
-                titleView.text = config.nameFor(primaryId, s) ?: config.title ?: s?.friendlyName ?: primaryId
+                // mini-graph-card's renderName: `config.name || computeName(0)`, so an empty name falls back too.
+                titleView.text = config.nameFor(primaryId, s)?.ifEmpty { null } ?: config.title ?: s?.friendlyName ?: primaryId
                 valueView.text = s?.formattedState() ?: "…"
                 icon.setIcon(MdiIcons.resolveIconName(config.icon, s), ctx.theme.primaryColor)
             }
@@ -161,6 +164,7 @@ class SensorGraphCardView(ctx: VitroCardContext, private val config: CardConfig)
             isClickable = true
             setOnClickListener { ctx.performAction(ActionConfig.parse(config.raw.optJSONObject("tap_action")), primaryId) }
             bindHoldAction(holdFor(config.raw, primaryId), primaryId)
+            bindDoubleTapAction(ActionConfig.doubleTap(config.raw), primaryId)
         }
     }
 
@@ -256,7 +260,7 @@ class SensorGraphCardView(ctx: VitroCardContext, private val config: CardConfig)
             item.addView(name)
             // mini-graph-card's computeName: the series' own `name`, else its friendly name, else its id.
             val row = config.entities().firstOrNull { it.isEntity && it.entity == id }
-            observe(id) { s -> name.text = row?.nameFor(s) ?: s?.friendlyName ?: id }
+            observe(id) { s -> name.text = row?.nameFor(s)?.ifEmpty { null } ?: s?.friendlyName ?: id }
             legend.addView(item)
         }
     }
@@ -455,6 +459,7 @@ class GaugeCardView(ctx: VitroCardContext, private val config: CardConfig) : Car
             isClickable = true
             setOnClickListener { ctx.performAction(ActionConfig.parse(raw.optJSONObject("tap_action")), eid) }
             bindHoldAction(holdFor(raw, eid), eid)
+            bindDoubleTapAction(ActionConfig.doubleTap(raw), eid)
             // hui-gauge-card: hui-warning instead of the gauge while the entity doesn't exist.
             observe(eid) { s -> if (!showEntityNotFound(eid, s)) render(s) }
         }
@@ -463,7 +468,8 @@ class GaugeCardView(ctx: VitroCardContext, private val config: CardConfig) : Car
     override fun measureCard(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // A fixed grid height: the gauge also fits the height the name leaves (`100cqh * 100 / 55`).
         dial.maxHeightPx = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
-            (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom - ctx.px(12f) * 2 - ctx.px(28f)).coerceAtLeast(0)
+            val nameH = (nameView.layoutParams as? LinearLayout.LayoutParams)?.height ?: ctx.px(28f)
+            (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom - ctx.px(12f) * 2 - nameH).coerceAtLeast(0)
         } else {
             Int.MAX_VALUE
         }
@@ -496,6 +502,11 @@ class GaugeCardView(ctx: VitroCardContext, private val config: CardConfig) : Car
 
     private fun render(s: EntityState?) {
         nameView.text = config.name(s) ?: s?.displayName ?: config.entity
+        // `p.title` with an empty name (`name: ""`) has no line box: 0 px, and the gauge takes the room.
+        (nameView.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            val h = if (nameView.text.isEmpty()) 0 else ctx.px(28f)
+            if (lp.height != h) { lp.height = h; nameView.requestLayout() }
+        }
         val attribute = raw.optString("attribute", "").ifEmpty { null }
         val eid = config.entity.orEmpty()
         val rawValue = if (attribute != null) s?.attributes?.get(attribute) else s?.state
@@ -651,7 +662,7 @@ private class GaugeCanvasView(
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = textColor
-        typeface = VitroFonts.typeface(context, Inter.REGULAR, 16f)
+        cssTypeface = VitroFonts.typeface(context, Inter.REGULAR, 16f)
         textAlign = Paint.Align.CENTER
     }
     private val oval = RectF()
@@ -837,6 +848,31 @@ open class ThermostatCardView(ctx: VitroCardContext, config: CardConfig) : CardS
     private val dialFrame = FrameLayout(ctx.context)
     private var showModes = false
 
+    /** The title's gravity now: centered, or from the start while the name overflows ([measureCard]). */
+    private var shownTitleGravity = Gravity.CENTER
+
+    /** The title row (`p.title`, 8 px above and below a 32 px line); [setTitle] sizes it. */
+    private val header = FrameLayout(ctx.context)
+
+    /**
+     * Shows [name] in the title row. HA's `p.title` with an empty name (`name: ""`) has no line box, only its 8 + 8 px
+     * of padding, so the dial's container below takes the 32 px back.
+     */
+    private fun setTitle(name: String) {
+        val renamed = titleView.text.toString() != name
+        titleView.text = name
+        val rowPx = if (name.isEmpty()) ctx.px(16f) else ctx.px(48f)
+        val lp = header.layoutParams as? LinearLayout.LayoutParams ?: return
+        if (lp.height != rowPx) {
+            lp.height = rowPx
+            header.requestLayout()
+        } else if (renamed) {
+            // A new name at the same row height: a fixed-size TextView only redraws, so ask for a measure to let
+            // [measureCard] pick the title's gravity for the new name (centered, or from the start if it overflows).
+            requestLayout()
+        }
+    }
+
     /**
      * hui-thermostat-card's `.container` (flex: 1, at least as tall as it is wide, as wide as what it holds) holding the
      * state control (8 px of padding, a 320 px dial at most, as wide as the container's height, shrunk to the card's
@@ -847,10 +883,20 @@ open class ThermostatCardView(ctx: VitroCardContext, config: CardConfig) : CardS
     override fun measureCard(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
             val w = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+            // `.title { text-align: center; text-overflow: ellipsis }`: a name that overflows its line isn't centered
+            // but starts at the line's start, as any overflowing line does, cut with "…" after the last letter that fits.
+            val titleRoom = w - 2 * ctx.px(12f) - 2 * ctx.px(18f)
+            val titleGravity = if (titleView.paint.measureText(titleView.text.toString()) > titleRoom) Gravity.START or Gravity.CENTER_VERTICAL
+                else Gravity.CENTER
+            if (titleGravity != shownTitleGravity) {
+                shownTitleGravity = titleGravity
+                titleView.gravity = titleGravity
+            }
             val fixed = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY
             val bar = if (showModes) ctx.px(66f) else 0
             val containerH = if (fixed) {
-                (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom - ctx.px(48f) - bar).coerceAtLeast(0)
+                val titleRow = (header.layoutParams as? LinearLayout.LayoutParams)?.height ?: ctx.px(48f)
+                (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom - titleRow - bar).coerceAtLeast(0)
             } else {
                 minOf(w, ctx.px(336f))
             }
@@ -863,6 +909,15 @@ open class ThermostatCardView(ctx: VitroCardContext, config: CardConfig) : CardS
                 if (lp.bottomMargin != m) lp.bottomMargin = m
             }
             dialSize = DialSize.of(dialPx / ctx.dp)
+            // Below the large size the slider has `margin-bottom: -16px`, so the control HA centers in the container is
+            // 16 px shorter than the dial and the dial sits 8 px below the container's middle (FrameLayout's centering
+            // adds the top margin as it is).
+            (dial.layoutParams as? LayoutParams)?.let { lp ->
+                val m = if (dialSize == DialSize.LG) 0 else ctx.px(8f)
+                if (lp.topMargin != m) lp.topMargin = m
+            }
+            // FrameLayout floors an odd leftover's half pixel; GeckoView keeps it.
+            dial.centerShiftY = if ((containerH - dialPx) % 2 != 0) 0.5f else 0f
             showSteppers()
         }
         super.measureCard(widthMeasureSpec, heightMeasureSpec)
@@ -879,23 +934,26 @@ open class ThermostatCardView(ctx: VitroCardContext, config: CardConfig) : CardS
         val col = LinearLayout(ctx.context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ctx.px(12f), 0, ctx.px(12f), if (showModes) ctx.px(12f) else 0)
+            // The dial's container spans the card and clips only at the card's edges (`.container { overflow:
+            // hidden }`): a small dial's ring and glow reach into the 12 px padding.
+            clipToPadding = false
         }
         val eid = config.entity
 
-        // Header: the name centred, a ⋮ button for more-info pinned to the right.
-        val header = FrameLayout(ctx.context)
+        // Header: the name centred in `.title`'s 30 px padding (18 px in from the column's 12), under the ⋮ button for
+        // more-info, which sits over the card's top-right corner (`.more-info`: `position: absolute; top: 0; right: 0`,
+        // in the secondary text color, a 24 px icon in its 48 px), whatever the title row's height.
         header.addView(titleView, LayoutParams(MATCH_PARENT, ctx.px(48f)).apply {
-            leftMargin = ctx.px(40f); rightMargin = ctx.px(40f)
+            leftMargin = ctx.px(18f); rightMargin = ctx.px(18f)
         })
         val dots = FrameLayout(ctx.context).apply {
             isClickable = true
             applyHaRipple(this, 999f, ctx.theme.dark)
             contentDescription = HaText.ui("ui.panel.lovelace.editor.action-editor.actions.more-info")
-            addView(MdiIconView(ctx.context).apply { setIcon("mdi:dots-vertical", ctx.theme.primaryTextColor) },
-                LayoutParams(ctx.px(20f), ctx.px(20f), Gravity.CENTER))
+            addView(MdiIconView(ctx.context).apply { setIcon("mdi:dots-vertical", ctx.theme.secondaryTextColor) },
+                LayoutParams(ctx.px(24f), ctx.px(24f), Gravity.CENTER))
             setOnClickListener { eid?.let { ctx.performAction(ActionConfig("more-info"), it) } }
         }
-        header.addView(dots, LayoutParams(ctx.px(48f), ctx.px(48f), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = -ctx.px(11f) })
         col.addView(header, LinearLayout.LayoutParams(MATCH_PARENT, ctx.px(48f)))
 
         // Dial, with the outlined − and + in the opening at its bottom.
@@ -936,6 +994,8 @@ open class ThermostatCardView(ctx: VitroCardContext, config: CardConfig) : CardS
         if (showModes) col.addView(modeBar, LinearLayout.LayoutParams(MATCH_PARENT, ctx.px(46f)).apply { topMargin = ctx.px(8f) })
         this.steppers = steppers
         addView(col, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        // `top: 0; right: 0` of ha-card's padding box: the card's own corner, inside its border.
+        addView(dots, LayoutParams(ctx.px(48f), ctx.px(48f), Gravity.END or Gravity.TOP))
 
         if (eid != null) {
             bindHoldAction(holdFor(config.raw, eid), eid)
@@ -974,7 +1034,7 @@ open class ThermostatCardView(ctx: VitroCardContext, config: CardConfig) : CardS
             observe(eid) { s ->
                 // hui-thermostat-card and hui-humidifier-card: hui-warning instead of the card while the entity doesn't exist.
                 if (showEntityNotFound(eid, s)) return@observe
-                titleView.text = config.name(s) ?: s?.displayName ?: eid
+                setTitle(config.name(s) ?: s?.displayName ?: eid)
                 if (humid) {
                     bindHumidifier(s)
                     return@observe
@@ -992,7 +1052,9 @@ open class ThermostatCardView(ctx: VitroCardContext, config: CardConfig) : CardS
                     target = targets.value,
                     mode = mode,
                     action = action,
-                    stateLabel = s?.let { HaDisplay.stateLabel(it) } ?: mode.replace('_', ' ').replaceFirstChar { it.titlecase(Locale.ROOT) },
+                    // HA's formatEntityState: "Unavailable" and "Unknown" are the frontend's own words.
+                    stateLabel = s?.let { if (it.isUnavailable) it.formattedState() else HaDisplay.stateLabel(it) }
+                        ?: mode.replace('_', ' ').replaceFirstChar { it.titlecase(Locale.ROOT) },
                     low = targets.low,
                     high = targets.high,
                     hvacModes = (attrs["hvac_modes"] as? List<*>)?.mapNotNull { it?.toString() }.orEmpty(),
@@ -1132,7 +1194,20 @@ open class ThermostatCardView(ctx: VitroCardContext, config: CardConfig) : CardS
 
 /** Native HA `weather-forecast` (`hui-weather-forecast-card`) + `custom:clock-weather-card`. */
 class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(ctx) {
-    private val forecastRow = LinearLayout(ctx.context).apply { orientation = LinearLayout.HORIZONTAL }
+    /**
+     * `.forecast`: a row of `.forecast-item`s (each at least 48 px wide with 8 px either side), spread `space-around`
+     * while they fit and scrolling sideways when they don't, 16 px in from the card's edges and faded over its last
+     * 16 px (`mask-image`): five days in a narrow card clip the fifth as HA's do (parity case d-masonry-home, #1010).
+     */
+    private val forecastRow = SpaceAroundRow(ctx.context).apply { setPadding(ctx.px(16f), 0, ctx.px(16f), 0) }
+    private val forecastScroll = HorizontalScrollView(ctx.context).apply {
+        isHorizontalScrollBarEnabled = false
+        isFillViewport = true
+        overScrollMode = View.OVER_SCROLL_NEVER
+        isHorizontalFadingEdgeEnabled = true
+        setFadingEdgeLength(ctx.px(16f))
+        addView(forecastRow, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+    }
     private var forecastFromSocket = false
 
     /**
@@ -1141,10 +1216,23 @@ class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(c
      * by it; one sized by its content is short, as HA's own resize settles.
      */
     private var tall = false
+
+    /**
+     * HA's width class (`_sizeController`, the card's own width): `narrow` under 375 px, `very-narrow` under 300 (the
+     * name and the line under the temperature hidden, the state over the temperature), `very-very-narrow` under 180
+     * (the icon over them, centered). Each narrower class keeps the wider ones' rules (`[class*="narrow"]`).
+     */
+    private var widthClass = WidthClass.REGULAR
+    private val narrow get() = widthClass != WidthClass.REGULAR
     private val headerIcon = WeatherIconView(ctx.context).apply { themeVars = ctx.theme.vars; fallbackColor = ctx.theme.primaryTextColor }
     private val condition = label(ctx, 24f, ctx.theme.primaryTextColor).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-    private val temp = label(ctx, 24f, ctx.theme.primaryTextColor)
-    private val tempUnit = label(ctx, 24f, ctx.theme.primaryTextColor)
+    private val temp = label(ctx, 24f, ctx.theme.primaryTextColor).apply {
+        layoutParams = android.view.ViewGroup.LayoutParams(WRAP_CONTENT, (28.8f * ctx.dp).roundToInt())
+    }
+    private val tempUnit = label(ctx, 24f, ctx.theme.primaryTextColor).apply { maxLines = 1 }
+
+    /** `.temp`: the number, then its `margin-right`, where `.temp span` (the unit) sits absolutely, 1 px down. */
+    private val tempBox = TempWithUnit(ctx.context, temp, tempUnit).apply { marginEnd = ctx.px(24f) }
     private var lastDays: List<ForecastDay> = emptyList()
     private var lastHourly = false
     private var lastUnit = "°C"
@@ -1154,6 +1242,37 @@ class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(c
 
     /** Fills the line under the temperature from the entity's state and [forecast] (set by the init block). */
     private var updateMetric: () -> Unit = {}
+
+    /** `.content`: the icon, then `.info`; one column of them, centered, when `very-very-narrow`. */
+    private val content = WeatherContent(ctx.context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        clipChildren = false
+        clipToPadding = false
+    }
+
+    /**
+     * `.info`: `.name-state` and `.temp-attribute` side by side, both at its top (a flex row stretches them), or the
+     * state over the temperature when `very-narrow`.
+     */
+    private val info = LinearLayout(ctx.context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.TOP
+        clipChildren = false
+        clipToPadding = false
+    }
+    private val nameState = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL }
+    private val name = label(ctx, 14f, ctx.theme.secondaryTextColor).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+    private lateinit var nameLine: View
+
+    /** `.temp-attribute`: the temperature over the line under it ([metricRow]). */
+    private val tempAttribute = LinearLayout(ctx.context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.END
+        clipChildren = false
+        clipToPadding = false
+    }
+    private lateinit var metricRow: View
 
     /** HA's weather-forecast card warns while its entity is unavailable; clock-weather-card (same view) doesn't. */
     private val warnsUnavailable = config.type == "weather-forecast"
@@ -1177,16 +1296,17 @@ class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(c
         val col = body.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ctx.px(16f), ctx.px(16f), ctx.px(16f), ctx.px(16f))
+            // The forecast reaches into the side padding, to the card's edges.
+            clipToPadding = false
         }
-        val top = LinearLayout(ctx.context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        // `.temp span` hangs past `.temp`'s margin by a fraction of a pixel where HA's own metrics round it in (its
+        // "°C" ends at the content's edge): the column doesn't cut it, the card's own bounds do.
+        col.clipChildren = false
+        val top = content
         val icon = headerIcon
         // The state (24 px short, 28 px tall, on a 1.2 line) over the name (14 px / 16.8); the temperature the same
         // size with its unit in 24 px, 1 px down from its top, over the attribute (a 20 px icon and 14 px text); the
         // icon (48 or 64 px) 16 px before them, 12 px between the two columns.
-        val name = label(ctx, 14f, ctx.theme.secondaryTextColor).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         val metric = label(ctx, 14f, ctx.theme.secondaryTextColor).apply { gravity = Gravity.END }
         val metricIcon = MdiIconView(ctx.context)
         fun line(view: View, heightDp: Float) = FrameLayout(ctx.context).apply {
@@ -1194,46 +1314,47 @@ class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(c
             minimumHeight = ctx.px(heightDp)
         }
         top.addView(icon, LinearLayout.LayoutParams(ctx.px(48f), ctx.px(48f)).apply { marginEnd = ctx.px(16f) })
-        top.addView(LinearLayout(ctx.context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(condition, LinearLayout.LayoutParams(WRAP_CONTENT, (28.8f * ctx.dp).roundToInt()))
-            addView(line(name, 16.8f))
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        nameLine = line(name, 16.8f)
+        nameState.addView(condition, LinearLayout.LayoutParams(WRAP_CONTENT, (28.8f * ctx.dp).roundToInt()))
+        nameState.addView(nameLine)
+        info.addView(nameState, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         condition.gravity = Gravity.CENTER_VERTICAL
         temp.gravity = Gravity.CENTER_VERTICAL
-        tempUnit.gravity = Gravity.CENTER_VERTICAL
-        val metricRow = LinearLayout(ctx.context).apply {
+        // `.attribute`: the 20 px icon (`vertical-align: middle`, which on a 14 px line puts its top at the line's)
+        // then a space, then the value; the icon makes the line 20 px tall, the text alone keeps it at 16.8.
+        metricRow = LinearLayout(ctx.context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            minimumHeight = ctx.px(20f)
-            addView(metricIcon, LinearLayout.LayoutParams(ctx.px(20f), ctx.px(20f)))
+            gravity = Gravity.TOP or Gravity.END
+            addView(metricIcon, LinearLayout.LayoutParams(ctx.px(20f), ctx.px(20f)).apply {
+                marginEnd = metric.paint.measureText(" ").roundToInt()
+            })
             addView(metric, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         }
-        top.addView(LinearLayout(ctx.context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
-            // `.temp span { position: absolute; top: 1px }` after the number, in its 24 px `margin-right`.
-            addView(LinearLayout(ctx.context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(temp, LinearLayout.LayoutParams(WRAP_CONTENT, (28.8f * ctx.dp).roundToInt()))
-                addView(tempUnit, LinearLayout.LayoutParams(WRAP_CONTENT, (28.8f * ctx.dp).roundToInt()).apply { topMargin = ctx.px(1f) })
-            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.END })
-            addView(metricRow, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.END })
-        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = ctx.px(12f) })
+        // `.temp span { position: absolute; top: 1px }` after the number, in its 24 px `margin-right`.
+        tempAttribute.addView(tempBox, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.END })
+        tempAttribute.addView(metricRow, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.END })
+        info.addView(tempAttribute, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = ctx.px(12f) })
+        top.addView(info, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         col.addView(top, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         val showForecast = config.raw.optBoolean("show_forecast", true)
         if (showForecast) {
-            col.addView(forecastRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.px(12f) })
+            // `.forecast` spans the card's width (its 16 px are its own padding), past the column's.
+            col.addView(forecastScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                topMargin = ctx.px(12f)
+                leftMargin = -ctx.px(16f)
+                rightMargin = -ctx.px(16f)
+            })
         }
         addView(col, LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_VERTICAL))
         // The 100 px box is the card's border box: the text centers in what's inside the border.
-        addView(unavailableText, LayoutParams(MATCH_PARENT, ctx.px(UNAVAILABLE_DP) - 2 * (ctx.theme.cardBorderWidthDp * ctx.dp).toInt(), Gravity.TOP))
+        addView(unavailableText, LayoutParams(MATCH_PARENT, ctx.px(UNAVAILABLE_DP) - 2 * borderPx(ctx.theme.cardBorderWidthDp, ctx.dp), Gravity.TOP))
 
         val eid = config.entity
         if (eid != null) {
             isClickable = true
             setOnClickListener { ctx.performAction(ActionConfig.parse(config.raw.optJSONObject("tap_action"), "more-info"), eid) }
             bindHoldAction(holdFor(config.raw, eid), eid)
+            bindDoubleTapAction(ActionConfig.doubleTap(config.raw), eid)
             observe(eid) { s ->
                 // hui-weather-forecast-card: hui-warning instead of the card while the entity doesn't exist.
                 if (showEntityNotFound(eid, s)) return@observe
@@ -1244,6 +1365,8 @@ class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(c
                         "ui.panel.lovelace.warning.entity_unavailable",
                         "entity" to "${config.name(s) ?: s?.displayName ?: eid} ($eid)",
                     )
+                    // The page's `--ha-line-height-normal` (1.6): `.unavailable` sets none of its own.
+                    lineBox(ctx, unavailableText, 16f, 1.6f)
                 }
                 icon.setCondition(state)
                 // HA's formatEntityState: the weather domain's own words, in the user's language.
@@ -1254,6 +1377,7 @@ class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(c
                 val u = (s?.attributes?.get("temperature_unit") as? String) ?: "°C"
                 temp.text = if (t != null) "${(t as? Number)?.let { HaDisplay.formatValue(it.toDouble(), 1) } ?: t} " else "–"
                 tempUnit.text = if (t != null) u else ""
+                lineBox(ctx, tempUnit, unitSize(), 1.2f)
                 updateMetric = { showMetric(s, u, metric, metricIcon, metricRow) }
                 updateMetric()
                 // Older integrations still carry `forecast` as an attribute: show it until the socket answers.
@@ -1317,7 +1441,7 @@ class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(c
         metric.text = text
         icon.visibility = if (iconName != null) VISIBLE else GONE
         iconName?.let { icon.setIcon(it, ctx.theme.secondaryTextColor) }
-        row.visibility = if (text.isEmpty()) GONE else VISIBLE
+        row.visibility = if (text.isEmpty() || widthClass >= WidthClass.VERY_NARROW) GONE else VISIBLE
     }
 
     /** [hourly] comes from the `forecast_type` asked for, as HA decides; only the legacy attribute has to guess. */
@@ -1336,6 +1460,8 @@ class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(c
             val cell = LinearLayout(ctx.context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(ctx.px(8f), 0, ctx.px(8f), 0)
+                minimumWidth = ctx.px(48f + 16f)
             }
             cell.addView(label(ctx, 12f, ctx.theme.secondaryTextColor).apply { text = forecastLabel(day.datetime, hourly); gravity = Gravity.CENTER },
                 LinearLayout.LayoutParams(WRAP_CONTENT, ctx.px(12f)))
@@ -1349,28 +1475,56 @@ class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(c
                 cell.addView(label(ctx, 14f, ctx.theme.secondaryTextColor).apply { text = forecastNumber(low) + "°"; gravity = Gravity.CENTER },
                     LinearLayout.LayoutParams(WRAP_CONTENT, (22.4f * ctx.dp).roundToInt()).apply { topMargin = ctx.px(4f) })
             }
-            forecastRow.addView(cell, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            forecastRow.addView(cell, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         }
         forecastRow.contentDescription = "Forecast in $unit"
     }
 
     override fun measureCard(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val t = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY && MeasureSpec.getSize(heightMeasureSpec) / ctx.dp >= 235f
-        if (t != tall) {
+        val w = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) null else MeasureSpec.getSize(widthMeasureSpec) / ctx.dp
+        val n = WidthClass.of(w)
+        if (t != tall || n != widthClass) {
             tall = t
+            widthClass = n
             applySize()
         }
+        if (unavailable) fitUnavailableWidth(widthMeasureSpec)
         if (unavailable && MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY) {
             // Sized by its content (masonry): the 100 px card, as HA's.
             super.measureCard(widthMeasureSpec, MeasureSpec.makeMeasureSpec(ctx.px(UNAVAILABLE_DP), MeasureSpec.EXACTLY))
             return
         }
         super.measureCard(widthMeasureSpec, heightMeasureSpec)
+        // `ha-card` centers its content in a column and lets it overflow both ways when the grid gives it less height
+        // than the conditions need (a `very-very-narrow` card two rows tall). Only `.content` holds its height: a
+        // forecast below it shrinks first (its `overflow` drops its minimum height), as the column already measures.
+        if (!unavailable && (body.childCount == 1 || forecastRow.childCount == 0) && MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
+            body.measure(MeasureSpec.makeMeasureSpec(body.measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        }
     }
 
     override fun layoutCard(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.layoutCard(changed, left, top, right, bottom)
         fitSurface()
+    }
+
+    /**
+     * `.unavailable` centers its text as a flex item, which is never narrower than its longest word: a word wider than
+     * the card ("(weather.unavailable)" in 150 px) widens the text and spills past both sides, where Android would
+     * break it inside the word.
+     */
+    private fun fitUnavailableWidth(widthMeasureSpec: Int) {
+        val lp = unavailableText.layoutParams as LayoutParams
+        val inner = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
+        else MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+        val pad = unavailableText.paddingLeft + unavailableText.paddingRight
+        val longest = unavailableText.text.split(' ').maxOfOrNull { kotlin.math.ceil(unavailableText.paint.measureText(it)).toInt() } ?: 0
+        val width = if (longest + pad > inner) longest + pad else MATCH_PARENT
+        if (lp.width != width) {
+            lp.width = width
+            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        }
     }
 
     private fun setUnavailable(on: Boolean) {
@@ -1407,16 +1561,188 @@ class WeatherCardView(ctx: VitroCardContext, config: CardConfig) : CardSurface(c
     }
 
     private fun applySize() {
-        val iconDp = if (tall) 64f else 48f
-        headerIcon.layoutParams = (headerIcon.layoutParams as LinearLayout.LayoutParams).apply { width = ctx.px(iconDp); height = ctx.px(iconDp) }
-        val big = if (tall) 28f else 24f
+        val stacked = widthClass == WidthClass.VERY_VERY_NARROW
+        val column = widthClass >= WidthClass.VERY_NARROW
+        // `.icon-image > *`: 64 px, 48 when `short` or `very-very-narrow`; 16 px before `.info`, none when stacked.
+        val iconDp = if (tall && !stacked) 64f else 48f
+        headerIcon.layoutParams = (headerIcon.layoutParams as LinearLayout.LayoutParams).apply {
+            width = ctx.px(iconDp)
+            height = ctx.px(iconDp)
+            marginEnd = if (stacked) 0 else ctx.px(16f)
+        }
+        content.stacked = stacked
+        // `very-narrow`: `.info` a column (the state over the temperature) at its start, `very-very-narrow` centered,
+        // 4 px down; `.name-state` as wide as `.info` (its text at the start), without its 12 px before the temperature.
+        info.orientation = if (column) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        info.gravity = when {
+            stacked -> Gravity.CENTER_HORIZONTAL
+            column -> Gravity.START
+            else -> Gravity.TOP
+        }
+        info.setPadding(0, if (stacked) ctx.px(4f) else 0, 0, 0)
+        info.layoutParams = (info.layoutParams as LinearLayout.LayoutParams).apply {
+            width = if (stacked) WRAP_CONTENT else 0
+            weight = if (stacked) 0f else 1f
+        }
+        // Stacked, `.info` is as wide as its widest child, which a MATCH_PARENT child of an unbounded LinearLayout
+        // doesn't count toward: `.name-state` wraps its state there and sits at the start, where its text would.
+        nameState.layoutParams = (nameState.layoutParams as LinearLayout.LayoutParams).apply {
+            width = if (stacked) WRAP_CONTENT else if (column) MATCH_PARENT else 0
+            weight = if (column) 0f else 1f
+            gravity = if (stacked) Gravity.START else Gravity.NO_GRAVITY
+        }
+        tempAttribute.layoutParams = (tempAttribute.layoutParams as LinearLayout.LayoutParams).apply {
+            marginStart = if (column) 0 else ctx.px(12f)
+            gravity = if (stacked) Gravity.CENTER_HORIZONTAL else if (column) Gravity.START else Gravity.NO_GRAVITY
+        }
+        // `very-narrow` hides `.name` and `.attribute`.
+        nameLine.visibility = if (column) GONE else VISIBLE
+        updateMetric()
+        // `.state, .temp`: 3xl, `narrow` xl, and 24 px whenever `short` (its rule comes last).
+        val big = if (!tall) 24f else if (narrow) 20f else 28f
         for (v in listOf(condition, temp)) {
             v.textSize = ctx.scaledSp(big)
-            v.typeface = VitroFonts.typeface(ctx.context, Inter.REGULAR, ctx.scaledSp(big))
+            v.cssTypeface = VitroFonts.typeface(ctx.context, Inter.REGULAR, ctx.scaledSp(big))
             v.layoutParams = v.layoutParams.apply { height = (big * 1.2f * ctx.dp).roundToInt() }
         }
-        (forecastRow.layoutParams as? LinearLayout.LayoutParams)?.topMargin = ctx.px(if (tall) 16f else 12f)
+        // `.temp span`: 2xl, `narrow` l; the `.temp`'s margin-right that holds it: 24 px, `narrow` 16.
+        val unit = unitSize()
+        tempUnit.textSize = ctx.scaledSp(unit)
+        tempUnit.typeface = VitroFonts.typeface(ctx.context, Inter.REGULAR, ctx.scaledSp(unit))
+        lineBox(ctx, tempUnit, unit, 1.2f)
+        tempBox.marginEnd = ctx.px(if (narrow) 16f else 24f)
+        // `.content + .forecast`: 16 px, 8 `very-very-narrow`, 12 `short` (its rule comes last).
+        (forecastScroll.layoutParams as? LinearLayout.LayoutParams)?.topMargin = ctx.px(if (!tall) 12f else if (stacked) 8f else 16f)
         if (lastDays.isNotEmpty()) renderForecast(lastDays, lastUnit, lastHourly)
+    }
+
+    private fun unitSize(): Float = if (narrow) 16f else 24f
+
+    /** `.temp` with its `span`: as wide as the number and [marginEnd], the unit drawn from the number's end, 1 px down. */
+    private class TempWithUnit(context: android.content.Context, private val number: View, private val unit: View) : ViewGroup(context) {
+        var marginEnd = 0
+            set(value) { if (field != value) { field = value; requestLayout() } }
+
+        init {
+            // The unit may hang a fraction of a pixel past the margin that holds it: neither its bounds nor its (empty)
+            // padding box cut it.
+            clipChildren = false
+            clipToPadding = false
+            addView(number, number.layoutParams ?: LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(unit, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            val h = number.layoutParams.height
+            number.measure(any, if (h >= 0) MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY) else any)
+            unit.measure(any, any)
+            setMeasuredDimension(number.measuredWidth + marginEnd, number.measuredHeight)
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            number.layout(0, 0, number.measuredWidth, number.measuredHeight)
+            val top = Math.round(resources.displayMetrics.density)
+            unit.layout(number.measuredWidth, top, number.measuredWidth + unit.measuredWidth, top + unit.measuredHeight)
+        }
+    }
+
+    /**
+     * A `justify-content: space-around` flex row of items at their own widths: the free room split evenly around each
+     * item while they fit, and from the start (`safe`) when they don't, the row then as wide as its items.
+     */
+    private class SpaceAroundRow(context: android.content.Context) : ViewGroup(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            var w = paddingLeft + paddingRight
+            var h = 0
+            for (i in 0 until childCount) {
+                val c = getChildAt(i)
+                c.measure(any, any)
+                w += c.measuredWidth
+                h = maxOf(h, c.measuredHeight)
+            }
+            val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) w else maxOf(w, MeasureSpec.getSize(widthMeasureSpec))
+            setMeasuredDimension(width, h + paddingTop + paddingBottom)
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            var used = 0
+            for (i in 0 until childCount) used += getChildAt(i).measuredWidth
+            val free = (r - l - paddingLeft - paddingRight - used).coerceAtLeast(0).toFloat()
+            val around = if (childCount > 0) free / childCount else 0f
+            var x = paddingLeft + around / 2f
+            for (i in 0 until childCount) {
+                val c = getChildAt(i)
+                val left = Math.round(x)
+                c.layout(left, paddingTop, left + c.measuredWidth, paddingTop + c.measuredHeight)
+                x += c.measuredWidth + around
+            }
+        }
+    }
+
+    /** HA's width classes, by the card's width in CSS px (`_sizeController`). */
+    internal enum class WidthClass {
+        REGULAR, NARROW, VERY_NARROW, VERY_VERY_NARROW;
+
+        companion object {
+            fun of(widthDp: Float?): WidthClass = when {
+                widthDp == null -> REGULAR
+                widthDp < 180f -> VERY_VERY_NARROW
+                widthDp < 300f -> VERY_NARROW
+                widthDp < 375f -> NARROW
+                else -> REGULAR
+            }
+        }
+    }
+
+    /**
+     * `.content`: a row while [stacked] is off. Stacked (`very-very-narrow`: `flex-direction: column; flex-wrap: wrap`,
+     * items centered) it's one flex line as wide as the content box or its widest item, whichever is wider, starting
+     * at the content's start: each item centered in that line, so a state wider than the card ("Partly cloudy" in 150
+     * px) runs past the end, not past both sides.
+     */
+    internal class WeatherContent(context: android.content.Context) : LinearLayout(context) {
+        var stacked = false
+            set(value) { if (field != value) { field = value; requestLayout() } }
+
+        private fun spec(size: Int) = if (size >= 0) MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY) else MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            if (!stacked) return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            var w = 0
+            var h = paddingTop + paddingBottom
+            for (i in 0 until childCount) {
+                val c = getChildAt(i)
+                if (c.visibility == GONE) continue
+                val lp = c.layoutParams as LayoutParams
+                c.measure(spec(lp.width), spec(lp.height))
+                w = maxOf(w, c.measuredWidth)
+                h += c.measuredHeight + lp.topMargin + lp.bottomMargin
+            }
+            val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) w + paddingLeft + paddingRight else MeasureSpec.getSize(widthMeasureSpec)
+            setMeasuredDimension(width, resolveSize(h, heightMeasureSpec))
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            if (!stacked) return super.onLayout(changed, l, t, r, b)
+            val box = r - l - paddingLeft - paddingRight
+            var line = box
+            for (i in 0 until childCount) getChildAt(i).takeIf { it.visibility != GONE }?.let { line = maxOf(line, it.measuredWidth) }
+            val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
+            // The line starts at the content's start edge.
+            val lineLeft = if (rtl) r - l - paddingRight - line else paddingLeft
+            var y = paddingTop
+            for (i in 0 until childCount) {
+                val c = getChildAt(i)
+                if (c.visibility == GONE) continue
+                val lp = c.layoutParams as LayoutParams
+                y += lp.topMargin
+                val x = lineLeft + (line - c.measuredWidth) / 2
+                c.layout(x, y, x + c.measuredWidth, y + c.measuredHeight)
+                y += c.measuredHeight + lp.bottomMargin
+            }
+        }
     }
 
     companion object {
@@ -1645,6 +1971,7 @@ class ModernCircularGaugeCardView(ctx: VitroCardContext, private val config: Car
             enablePressFeedback()
             setOnClickListener { ctx.performAction(ActionConfig.parse(config.raw.optJSONObject("tap_action")), eid) }
             bindHoldAction(holdFor(config.raw, eid), eid)
+            bindDoubleTapAction(ActionConfig.doubleTap(config.raw), eid)
             observe(eid) { s -> bindPrimary(eid, s) }
         }
         secondaryEntity?.let { sid ->
@@ -1732,18 +2059,18 @@ internal class GaugeRingView(
     }
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = textColor
-        typeface = VitroFonts.typeface(context, Inter.MEDIUM, 32f)
+        cssTypeface = VitroFonts.typeface(context, Inter.MEDIUM, 32f)
         textAlign = Paint.Align.LEFT
         fontFeatureSettings = "tnum"
     }
     private val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = secondaryColor
-        typeface = VitroFonts.typeface(context, Inter.REGULAR, 14f)
+        cssTypeface = VitroFonts.typeface(context, Inter.REGULAR, 14f)
         textAlign = Paint.Align.LEFT
     }
     private val secondaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = secondaryColor
-        typeface = VitroFonts.typeface(context, Inter.REGULAR, 12f)
+        cssTypeface = VitroFonts.typeface(context, Inter.REGULAR, 12f)
         textAlign = Paint.Align.CENTER
         fontFeatureSettings = "tnum"
     }

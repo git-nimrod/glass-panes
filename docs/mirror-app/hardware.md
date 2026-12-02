@@ -1,6 +1,6 @@
 # Lululemon Studio mirror: hardware notes
 
-Glass Panes is built for the **Lululemon Studio mirror** ("Model One", formerly Mirror.co). The Mirror Kiosk app runs on a mirror that already has the replacement Android 6.0.1 from [part 1](install-android-lululemon-studio.md).
+Lemon Glass Panes is built for the **Lululemon Studio mirror** ("Model One", formerly Mirror.co). The Mirror Kiosk app runs on a mirror that already has the replacement Android 6.0.1 from [part 1](install-android-lululemon-studio.md).
 
 This page says what the app was tested on and how to tell which board you have. Each tested board revision also has its own page with what works and the exact commands: [RevP21](board-revp21.md). For the list of boards and firmware versions people have tried, see [Which mirrors work](../compatibility.md#which-mirrors-work).
 
@@ -24,9 +24,11 @@ The project has not tested other boards or firmware versions. To report one, use
 **Check the back of the mirror before you open anything.** A regulatory sticker near the power input (where the power cable plugs in) shows an FCC ID. It tells the generations apart without opening the case, so check it **before you buy a mirror**:
 
 - **FCC ID `2AOSD-RLSYM1R0`:** the generation the lemon glass panes 2AO image (Android) is built and tested on.
-- **Sticker instead says "Contains: FCC ID `VPYLBEE5HY1MW`"** (note the word "Contains"): a different generation with an NXP-based main processor. The lemon glass panes 2AO image does not work on it. It runs the lemon glass VPY image (Linux) instead: see [Installing Glass Panes on a Mirror 1.1](../mirror-linux/install.md).
+- **Sticker instead says "Contains: FCC ID `VPYLBEE5HY1MW`"** (note the word "Contains"): a different generation with an NXP-based main processor. The lemon glass panes 2AO image does not work on it. It runs the lemon glass VPY image (Linux) instead: see [Installing Lemon Glass Panes on a Mirror 1.1](../mirror-linux/install.md).
 - **For community projects for the newer board, see [Other boards and write-ups](../compatibility.md#other-boards-and-write-ups).**
 - **Anything else:** stop, and [report what yours says](https://github.com/git-nimrod/glass-panes/issues/new/choose) before buying or flashing.
+
+lemon.glass has the fuller version with photos and sources: [Identify a Mirror](https://lemon.glass/guides/#doc/mirror/identify) and [Teardown and hardware](https://lemon.glass/guides/#doc/mirror/hardware).
 
 With the case open, a second sticker confirms the board: on the main board, near the micro-USB and Ethernet end, reading `MIR63A0-00-P1` followed by a revision (`RevP21`). The "FW AD V1.01" sticker is **not** the board id. The stock software version is in the mirror's original settings (for example `1.25.0`). You can also read it without opening anything, in the lululemon Studio phone app: **Settings > tap the Mirror card > advanced settings > Software Version** ("Mirror OS version 1.27.0"). The "Version" at the bottom of the phone app's Settings page is the *phone app's* own version, not the mirror's, and sellers sometimes confuse the two. A few reports suggest stock `1.x` versions are the Qualcomm board and `5.x` the NXP board.
 
@@ -51,6 +53,6 @@ The locked bootloader refuses reads (no backups, no partition dumps) and accepts
 
 1. [Part 1: install Android](install-android-lululemon-studio.md). This is the risky step, and it permanently removes the lululemon software.
 2. Check that `adb devices` lists the mirror.
-3. [Part 2: install the Glass Panes app](install-app-lululemon-studio.md).
+3. [Part 2: install the Lemon Glass Panes app](install-app-lululemon-studio.md).
 
 If you only want to try panes in a browser first, you can skip the mirror guides for now.

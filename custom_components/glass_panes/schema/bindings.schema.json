@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Glass Panes bindings",
+  "title": "Lemon Glass Panes bindings",
   "description": "Which Home Assistant entities feed which widget. Kept apart from pane layouts so a pane can be shared without sharing anyone's entities.",
   "type": "object",
   "required": ["schema_version", "bindings"],

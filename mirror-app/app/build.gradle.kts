@@ -28,8 +28,9 @@ android {
         // 0.13.8.1 = 130801, 1.0.0 = 1000000, 1.0.1 = 1000100). Test builds carry a fourth number; a release has three (its tag
         // app-vX.Y.Z must equal versionName). Nov 24-27, 2026 the test builds were all named 0.13.8.12 (versionCode 130812-130834);
         // they were going to be 0.14.0 (140000), and became release 1.0.0 instead (owner, Nov 28).
-        versionCode = 1000000
-        versionName = "1.0.0"
+        // 1.0.1 (Dec 1, 2026): Vitro updated; the 2AO image keeps 1.0.0 built in and is offered 1.0.1 as its first update.
+        versionCode = 1000100
+        versionName = "1.0.1"
         ndk { abiFilters += listOf("arm64-v8a") }   // the mirror's CPU; we only ship the 64-bit engine
     }
 

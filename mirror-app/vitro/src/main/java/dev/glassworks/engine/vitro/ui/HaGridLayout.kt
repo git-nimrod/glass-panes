@@ -143,10 +143,13 @@ class HaGridLayout(
             colOf[i] = col
             rowSpanOf[i] = spans[k].second
             val lp = child.layoutParams as? LayoutParams
-            val hs = lp?.fixedHeight?.let { MeasureSpec.makeMeasureSpec(it, MeasureSpec.EXACTLY) }
+            val fixed = lp?.fixedHeight
+            // A 0 px slot (`rows: 0`): the `.card` cell is 0 px, but `ha-card` inside it can't be shorter than its own
+            // borders (its minimum height), which overflow the cell into the gap below; the row stays 0 px.
+            val hs = fixed?.let { MeasureSpec.makeMeasureSpec(if (it == 0) child.minimumHeight else it, MeasureSpec.EXACTLY) }
                 ?: MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             guard(child, "measure") { child.measure(MeasureSpec.makeMeasureSpec(cellWidth(col, spans[k].first), MeasureSpec.EXACTLY), hs) }
-            items += HaCssGrid.Item(row, spans[k].second, child.measuredHeight)
+            items += HaCssGrid.Item(row, spans[k].second, fixed ?: child.measuredHeight)
         }
         val rowCount = cells.withIndex().maxOfOrNull { (k, c) -> c.first + spans[k].second } ?: 0
         rowHeight = HaCssGrid.rows(rowCount, items, rowGap)
@@ -299,26 +302,55 @@ object HaCssGrid {
 /**
  * The size of a card in a grid section, as HA computes it (`hui-card.getGridOptions()`): the card's own
  * `grid_options` (or the old `layout_options`) over the defaults its type reports. [columns] is in 12ths of a
- * section column, null for `"full"`; [rows] is a fixed number of 56 px rows, or null for `auto`.
+ * section column, null for `"full"`; [rows] is the grid rows the card spans, or null for `auto`. [rowSize] is HA's
+ * `--row-size`, which a fixed-rows slot's height follows (`rowSize * (row height + gap) - gap`): [rows] itself, or a
+ * fraction a card may answer (Bubble Card's separator is 0.8 rows, its horizontal buttons stack 1.3), where the slot
+ * spans one row (`grid-row: span 1.3` isn't valid CSS, so the browser spans one) and is that much of a row tall.
  */
-data class HaGridSize(val columns: Int?, val rows: Int?) {
+data class HaGridSize(val columns: Int?, val rows: Int?, val rowSize: Double? = rows?.toDouble()) {
     companion object {
-        /** [state] is the card's entity's (when it has one): some cards' rows depend on what it supports. */
-        fun of(card: CardConfig, state: dev.glassworks.engine.vitro.data.EntityState? = null): HaGridSize {
+        /** The keys of HA's `LovelaceGridOptions`: what a card's `getGridOptions()` and a config's `grid_options` hold. */
+        internal val GRID_KEYS = listOf("columns", "rows", "min_columns", "max_columns", "min_rows", "max_rows")
+
+        /**
+         * hui-error-card's `getGridOptions()`: what a card whose config its own `setConfig` refused (HA's
+         * createCardElement shows the error card in its place) answers in a sections grid.
+         */
+        internal fun errorCardOptions(): org.json.JSONObject =
+            org.json.JSONObject().put("columns", 6).put("rows", 1).put("min_columns", 6).put("min_rows", 1)
+
+        /**
+         * [state] is the card's entity's (when it has one): some cards' rows depend on what it supports. [element] is
+         * what the card itself answered to `getGridOptions()` in its island (hui-card's `getElementGridOptions`,
+         * [dev.glassworks.engine.vitro.compat.IslandCardSizes.gridOptions]): it replaces the type's defaults Vitro
+         * ports, as HA asks the card. Null (a card Vitro draws, or an island that hasn't said yet): the ports.
+         */
+        fun of(
+            card: CardConfig,
+            state: dev.glassworks.engine.vitro.data.EntityState? = null,
+            element: org.json.JSONObject? = dev.glassworks.engine.vitro.compat.IslandCardSizes.gridOptions(card.raw),
+        ): HaGridSize {
             val raw = card.raw
-            val default = defaults(card, state)
             // hui-card.getGridOptions: the card type's options ({columns, rows, min_columns, min_rows}), overridden key by
             // key by the config's: `grid_options`, else the old `layout_options` migrated (columns and their bounds x 3).
-            val typeMin = minimums(card, state)
             val merged = HashMap<String, Any?>()
-            merged["columns"] = default.columns ?: "full"
-            merged["rows"] = default.rows ?: "auto"
-            typeMin.columns?.let { merged["min_columns"] = it }
-            typeMin.rows?.let { merged["min_rows"] = it }
+            if (element != null) {
+                // computeCardGridSize's defaults for what the card leaves out: 12 columns, "auto" rows.
+                for (k in GRID_KEYS) if (element.has(k) && !element.isNull(k)) merged[k] = element.opt(k)
+                if (merged["columns"] == null) merged["columns"] = 12
+                if (merged["rows"] == null) merged["rows"] = "auto"
+            } else {
+                val default = defaults(card, state)
+                val typeMin = minimums(card, state)
+                merged["columns"] = default.columns ?: "full"
+                merged["rows"] = default.rows ?: "auto"
+                typeMin.columns?.let { merged["min_columns"] = it }
+                typeMin.rows?.let { merged["min_rows"] = it }
+            }
             val g = raw.optJSONObject("grid_options")
             val legacy = raw.optJSONObject("layout_options")
             if (g != null) {
-                for (k in listOf("columns", "rows", "min_columns", "max_columns", "min_rows", "max_rows")) if (g.has(k)) merged[k] = g.opt(k)
+                for (k in GRID_KEYS) if (g.has(k)) merged[k] = g.opt(k)
             } else if (legacy != null) {
                 fun times3(v: Any?): Any? = (v as? Number)?.let { it.toDouble() * 3 } ?: v
                 if (legacy.has("grid_columns")) merged["columns"] = times3(legacy.opt("grid_columns"))
@@ -340,10 +372,26 @@ data class HaGridSize(val columns: Int?, val rows: Int?) {
                 is Number -> cols.toInt().let { v -> v.coerceAtLeast(minCols ?: 1).let { maxCols?.let { m -> minOf(it, m) } ?: it } }.coerceIn(1, 48)
                 else -> null
             }
+            val exact = (rows as? Number)?.toDouble()?.takeIf { it.isFinite() }
+            if (exact != null && exact != Math.floor(exact)) {
+                // A fraction of a row (Bubble Card's 0.8 and 1.3): HA's conditionalClamp, each bound only when it's set.
+                var size: Double = exact
+                minRows?.let { size = maxOf(size, it.toDouble()) }
+                maxRows?.let { size = minOf(size, it.toDouble()) }
+                if (size <= 0) return HaGridSize(c, null)
+                if (size == Math.floor(size)) return HaGridSize(c, size.toInt())
+                return HaGridSize(c, 1, size)
+            }
             val r = when (rows) {
                 is Number -> rows.toInt().let { v -> v.coerceAtLeast(minRows ?: 1).let { maxRows?.let { m -> minOf(it, m) } ?: it } }
                 else -> null
             }
+            // No rows at all (a Mushroom template card with no icon, picture, primary, secondary or feature: it renders
+            // only its `ha-card`, and `getGridOptions` answers `rows: 0` and no `min_rows`): hui-grid-section's
+            // `.fit-rows` height is `0 * (row + gap) - gap`, which CSS clamps to 0, and `grid-row: span 0` isn't valid,
+            // so the card spans one auto row: a 0 px cell between two gaps, with the card's two borders drawn over it
+            // ([HaGridLayout]). HA's computeCardGridSize clamps only to the bounds the card gives.
+            if ((rows as? Number)?.toDouble() == 0.0 && minRows == null) return HaGridSize(c, 1, 0.0)
             return HaGridSize(c, r?.takeIf { it > 0 })
         }
 
@@ -597,8 +645,25 @@ data class HaGridSize(val columns: Int?, val rows: Int?) {
                     // migrateTemplateCardConfig: `layout` sets `vertical` only when `vertical` isn't set.
                     val vertical = if (raw.has("vertical") && !raw.isNull("vertical")) raw.optBoolean("vertical", false) else raw.optString("layout") == "vertical"
                     val extra = vertical && (has("primary") || (has("secondary") && !has("icon")))
-                    if (raw.has("multiline_secondary") && raw.optBoolean("multiline_secondary")) HaGridSize(6, null)
-                    else HaGridSize(6, ((if (hasContent) 1 else 0) + if (extra) 1 else 0).takeIf { it > 0 })
+                    // `features`: each one a row below, or, inline (never on a vertical card), the first beside the
+                    // content in a 12-column card and the rest below in up to two columns (`_featureRows`).
+                    val features = raw.optJSONArray("features")?.length() ?: 0
+                    val inline = !vertical && raw.optString("features_position") == "inline"
+                    var columns = 6
+                    var rows = if (hasContent) 1 else 0
+                    if (features > 0) {
+                        if (inline) {
+                            columns = 12
+                            val below = features - 1
+                            val perRow = minOf(below, 2).coerceAtLeast(1)
+                            rows = 1 + (below + perRow - 1) / perRow
+                        } else {
+                            rows += features
+                        }
+                    }
+                    if (raw.has("multiline_secondary") && raw.optBoolean("multiline_secondary")) HaGridSize(columns, null)
+                    // `rows: 0` with nothing to show: a 0 px slot ([of]).
+                    else HaGridSize(columns, rows + if (extra) 1 else 0)
                 }
                 in MUSHROOM_BASE_CARDS -> mushroomGrid(card.type, raw, state).let { (cols, rows, _) -> HaGridSize(cols, rows) }
                 else -> HaGridSize(12, null)

@@ -482,7 +482,7 @@ def _float(v: str | None) -> float | None:
 def pairing_page() -> str:
     """The screen a mirror shows until it is paired: the code and the address, big, portrait. It asks the agent every 3 s and moves on
     to the player by itself once Home Assistant has paired it (the code changes after too many wrong tries, so it is re-read)."""
-    return """<!doctype html><html><head><meta charset="utf-8"><title>Glass Panes</title>
+    return """<!doctype html><html><head><meta charset="utf-8"><title>Lemon Glass Panes</title>
 <style>
 html,body{margin:0;height:100%;background:#000;color:#eee;font-family:system-ui,sans-serif}
 main{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:48px;text-align:center;padding:80px;box-sizing:border-box}
@@ -491,8 +491,8 @@ h1{font-weight:300;font-size:64px;margin:0;letter-spacing:.04em}
 p{font-size:40px;line-height:1.4;margin:0;color:#bbb;max-width:900px}
 .addr{color:#fff;font-weight:500}
 </style></head><body><main>
-<h1>Glass Panes</h1>
-<p>In Home Assistant, open <span class="addr">Glass Panes &rsaquo; Displays &rsaquo; Pair a mirror</span> and enter:</p>
+<h1>Lemon Glass Panes</h1>
+<p>In Home Assistant, open <span class="addr">Lemon Glass Panes &rsaquo; Mirrors &rsaquo; Add mirror &rsaquo; Pair with a code</span> and enter:</p>
 <div class="code" id="code">&middot;&middot;&middot; &middot;&middot;&middot;</div>
 <p>Mirror address: <span class="addr" id="addr">finding Wi-Fi&hellip;</span></p>
 <p id="note"></p>

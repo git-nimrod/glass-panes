@@ -29,6 +29,8 @@ import dev.glassworks.engine.vitro.data.HaDisplay
 import dev.glassworks.engine.vitro.model.ActionConfig
 import dev.glassworks.engine.vitro.model.CardConfig
 import dev.glassworks.engine.vitro.theme.ThemeResolver
+import dev.glassworks.engine.vitro.ui.ActionGestures
+import dev.glassworks.engine.vitro.ui.bindHoldGesture
 import dev.glassworks.engine.vitro.ui.CardSurface
 import dev.glassworks.engine.vitro.ui.MdiIconView
 import dev.glassworks.engine.vitro.ui.MdiIcons
@@ -42,6 +44,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import dev.glassworks.engine.vitro.ui.setCssLetterSpacing
+import dev.glassworks.engine.vitro.ui.cssTypeface
 
 // custom:button-card (custom-cards/button-card v7.0.1, MIT) drawn natively: its `_cardHtml`, `_gridHtml` and
 // `_getIconHtml`, its stylesheet (src/styles.ts: the grid of each `layout`) and its color rules, ported. Configs with
@@ -329,7 +332,7 @@ class CustomButtonCardView(private val ctx: VitroCardContext, private val config
         tv.setTextColor(st.color)
         val sp = st.sizePx
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, ctx.scaledSp(sp))
-        tv.typeface = VitroFonts.typeface(ctx.context, st.weight, ctx.scaledSp(sp), st.italic, st.family)
+        tv.cssTypeface = VitroFonts.typeface(ctx.context, st.weight, ctx.scaledSp(sp), st.italic, st.family)
         tv.setCssLetterSpacing(st.letterSpacing?.let { ls ->
             if (ls.trim() == "normal") 0f else ButtonCardCss.length(ls)?.let { it.px(sp, sp) / sp } ?: 0f
         } ?: 0f)
@@ -591,54 +594,16 @@ class CustomButtonCardView(private val ctx: VitroCardContext, private val config
         if (ripple) applyHaRipple(surface, ctx.theme.cardBorderRadiusDp * ctx.dp, ctx.theme.dark)
         if (!clickable) return
         // The tap runs through the view's click, so an accessibility or keyboard activation (`performClick`) runs it
-        // too. A touch's own click is skipped when the gesture detector already ran something for it: the tap after a
-        // possible double tap, the double tap, or the hold.
-        var touchHandled = false
-        val detector = GestureDetector(ctx.context, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent): Boolean {
-                touchHandled = double != null
-                return true
-            }
-            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                if (double != null) tap?.let(::run)
-                return double != null
-            }
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                double?.let(::run)
-                return double != null
-            }
-            override fun onLongPress(e: MotionEvent) {
-                hold?.let {
-                    touchHandled = true
-                    surface.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                    run(it)
-                }
-            }
-        })
+        // too. The hold and the double tap are timed by the action handler every native card shares (HA's timing: a
+        // 500 ms hold that runs on release, a 250 ms double tap).
         surface.isClickable = true
-        // The detector times the hold; the view's own long click would let the touch's click through after it.
-        surface.isLongClickable = false
         surface.setOnClickListener {
-            if (touchHandled) {
-                touchHandled = false
-                return@setOnClickListener
-            }
             // The lock covers the card for touches; an accessibility click honors it too.
             if (lockOverlay?.isLocked == true) return@setOnClickListener
             tap?.let(::run)
         }
-        @Suppress("ClickableViewAccessibility")
-        surface.setOnTouchListener { v, ev ->
-            detector.onTouchEvent(ev)
-            // A cancelled touch posts no click: its suppression must not swallow the next keyboard or accessibility one.
-            if (ev.actionMasked == MotionEvent.ACTION_CANCEL) touchHandled = false
-            // The ripple, and the click on release.
-            v.onTouchEvent(ev)
-            // The suppression covers only the click this touch's release posts (View posts it before this runs). A
-            // release that posts none (outside the card, past the touch slop) leaves nothing to swallow, so clear it.
-            if (ev.actionMasked == MotionEvent.ACTION_UP) v.post { touchHandled = false }
-            true
-        }
+        surface.bindHoldGesture(hold?.let { h -> { run(h) } })
+        ActionGestures.bindDoubleTap(surface, double?.let { d -> { run(d) } })
     }
 
     /**

@@ -1,1 +1,8 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Questions and chat (lemon.glass Discord)
+    url: https://discord.gg/ueUDvpYGU
+    about: Ask a question, share a pane, or get help from other mirror owners.
+  - name: Mirror guides (lemon.glass)
+    url: https://lemon.glass/guides/
+    about: Identifying your board, hardware, firmware, going back to stock, and other mirror projects.

@@ -300,7 +300,7 @@ class GlassPanesPanel extends HTMLElement {
       <style>${PANEL_CSS}${RULES_CSS}${CATALOGUE_CSS}</style>
       <link rel="stylesheet" href="/glass_panes/player/player.css">
       <div class="app">
-        <header class="top"><span id="menu"></span><div class="brand"><img class="logo-img" src="/glass_panes/player/logo-mark.png" alt=""><span class="brandname">Glass Panes</span></div><div class="showing" id="showing"></div><span class="spacer"></span><span id="status"></span><a class="btn sm" id="issuebtn" href="https://github.com/git-nimrod/glass-panes/issues/new/choose" target="_blank" rel="noopener noreferrer" title="Report a problem or ask for a feature on GitHub (opens in a new tab)" aria-label="Report an issue"></a><button class="btn sm" id="settingsbtn" title="Settings for your mirror: presence, brightness, speaker volume"></button><button class="btn sm" id="themebtn" title="Switch between the cream and dark look"></button></header>
+        <header class="top"><span id="menu"></span><div class="brand"><img class="logo-img" src="/glass_panes/player/logo-mark.png" alt=""><span class="brandname">Lemon Glass Panes</span></div><div class="showing" id="showing"></div><span class="spacer"></span><span id="status"></span><a class="btn sm" id="issuebtn" href="https://github.com/git-nimrod/glass-panes/issues/new/choose" target="_blank" rel="noopener noreferrer" title="Report a problem or ask for a feature on GitHub (opens in a new tab)" aria-label="Report an issue"></a><button class="btn sm" id="settingsbtn" title="Settings for your mirror: presence, brightness, speaker volume"></button><button class="btn sm" id="themebtn" title="Switch between the cream and dark look"></button></header>
         <div class="layout" id="layout">
           <aside class="rail">
             <div class="tabs"><button class="tab on" data-tab="panes">Panes</button><button class="tab" data-tab="displays">Mirrors</button></div>
@@ -410,7 +410,7 @@ class GlassPanesPanel extends HTMLElement {
       const first = this.state.panes.find((p) => p.id === 'mirror') || this.state.panes[0];
       if (first) await this._select(first.id);
     } catch (e) {
-      this.toast('Could not load Glass Panes: ' + (e.message || e), true);
+      this.toast('Could not load Lemon Glass Panes: ' + (e.message || e), true);
     }
   }
 
@@ -626,7 +626,7 @@ class GlassPanesPanel extends HTMLElement {
     if (!this.state.displays.length) {
       body.append(h('div', { class: 'card', id: 'welcome' },
         h('h3', { style: 'margin:0 0 6px', text: 'Add your mirror' }),
-        h('div', { class: 'hint', text: 'A mirror running the Glass Panes app shows a six-digit code and its address when it is new. Type them here and Home Assistant sets it up.' }),
+        h('div', { class: 'hint', text: 'A mirror running the Lemon Glass Panes app shows a six-digit code and its address when it is new. Type them here and Home Assistant sets it up.' }),
         this._addDisplayBody(adding || 'code')));
     }
     this.state.displays.forEach((d) => {
@@ -1532,8 +1532,8 @@ class GlassPanesPanel extends HTMLElement {
     const save = h('button', { class: 'btn sm primary', 'data-settings': 'walk-up-save', onClick: async () => {
       if (!up.value) { if (cur) await this._deleteGlance(d); return; }
       const config = {
-        alias: 'Glass Panes: ' + d.name + ' walk-up',
-        description: 'Made by Glass Panes (Settings > Presence). Shows a pane when someone walks up to the mirror and goes back when nobody is there. Change it there or here.',
+        alias: 'Lemon Glass Panes: ' + d.name + ' walk-up',
+        description: 'Made by Lemon Glass Panes (Settings > Presence). Shows a pane when someone walks up to the mirror and goes back when nobody is there. Change it there or here.',
         mode: 'restart',
         triggers: [{ trigger: 'state', entity_id: here.id, to: 'on', id: 'walk_up' },
           { trigger: 'state', entity_id: here.id, to: 'off', for: { minutes: Number(after.value) }, id: 'gone' }],
@@ -1712,9 +1712,9 @@ class GlassPanesPanel extends HTMLElement {
   async _importPane(file) {
     if (!file) return;
     let doc;
-    try { doc = JSON.parse(await file.text()); } catch (e) { this.toast('That is not a Glass Panes file (it is not valid JSON).', true); return; }
+    try { doc = JSON.parse(await file.text()); } catch (e) { this.toast('That is not a Lemon Glass Panes file (it is not valid JSON).', true); return; }
     if (!doc || doc.glass_panes_pane !== 1 || !doc.pane || typeof doc.pane !== 'object' || !Array.isArray(doc.pane.widgets)) {
-      this.toast('That file is not an exported Glass Panes pane.', true);
+      this.toast('That file is not an exported Lemon Glass Panes pane.', true);
       return;
     }
     const pane = doc.pane;

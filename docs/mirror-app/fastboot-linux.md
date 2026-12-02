@@ -122,4 +122,4 @@ adb devices -l
 
 ## Next
 
-[Part 2: install the Glass Panes app](install-app-lululemon-studio.md). Its `adb` commands work the same here; where it shows a Windows PowerShell line (copying or checking a file), use the Linux equivalent (`cp`, `sha256sum`), or finish part 2 from Windows once the mirror runs Android.
+[Part 2: install the Lemon Glass Panes app](install-app-lululemon-studio.md). Its `adb` commands work the same here; where it shows a Windows PowerShell line (copying or checking a file), use the Linux equivalent (`cp`, `sha256sum`), or finish part 2 from Windows once the mirror runs Android.

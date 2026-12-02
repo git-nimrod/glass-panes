@@ -1,6 +1,6 @@
 # Mirror app (Android kiosk)
 
-This folder is the **separate** half of the project: a small Android app that shows Glass Panes full screen on a Lululemon Studio mirror. It also does camera presence detection, which sends **numbers only, never pictures**.
+This folder is the **separate** half of the project: a small Android app that shows Lemon Glass Panes full screen on a Lululemon Studio mirror. It also does camera presence detection, which sends **numbers only, never pictures**.
 
 The app is for the Lululemon Studio mirror. Any other screen with a browser (a tablet, a wall panel, a laptop) can open the player page without it. The Home Assistant integration (`custom_components/glass_panes/`) and this app are built and released separately.
 
@@ -16,8 +16,8 @@ The app is for the Lululemon Studio mirror. Any other screen with a browser (a t
 
 ## What the app does
 
-- **Shows one page full screen** (the Glass Panes player for your display): black background, no browser bars, screen kept awake. It is the device's home screen, so Android starts it at boot and restarts it if it crashes.
-- **Launch screen**: a black screen with the Glass Panes boot animation while the page loads. If the network or Home Assistant is not reachable, it shows "Waiting for Wi-Fi or Home Assistant" and retries automatically. The mirror never shows white or a browser error page. If no page address is set, it says "Not set up yet".
+- **Shows one page full screen** (the Lemon Glass Panes player for your display): black background, no browser bars, screen kept awake. It is the device's home screen, so Android starts it at boot and restarts it if it crashes.
+- **Launch screen**: a black screen with the Lemon Glass Panes boot animation while the page loads. If the network or Home Assistant is not reachable, it shows "Waiting for Wi-Fi or Home Assistant" and retries automatically. The mirror never shows white or a browser error page. If no page address is set, it says "Not set up yet".
 - **Control server on port 8099** (local network), so Home Assistant and the player can talk to it (below).
 - **Native video**: Android's own player draws a looping video above the page (the browser engine cannot start a video decoder on this device).
 - **Camera presence**: motion from changes in light, no faces. See `docs/mirror-app/install-app-lululemon-studio.md` ("What the camera does and does not do").

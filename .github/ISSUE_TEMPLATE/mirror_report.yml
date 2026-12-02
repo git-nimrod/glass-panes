@@ -35,7 +35,7 @@ body:
         - fastboot worked, and I flashed the images
         - Android booted
         - Wi-Fi worked and adb connected
-        - The Glass Panes app is installed and showing a pane
+        - The Lemon Glass Panes app is installed and showing a pane
         - Everything works, including presence
     validations:
       required: true
@@ -49,5 +49,5 @@ body:
   - type: input
     id: version
     attributes:
-      label: Glass Panes and app versions
+      label: Lemon Glass Panes and app versions
       description: For example integration 0.10.6, app 0.10.4. The app's version is in `http://<mirror address>:8099/status`.

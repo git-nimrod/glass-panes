@@ -47,7 +47,7 @@ class MirrorControl(Entity):
         self._attr_available = True               # until the first read says otherwise: a control that is not yet read still takes commands
         record = manager.display_store.displays.get(display_id)
         if record:
-            self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, display_id)}, name=f"Glass Panes {record['name']}", manufacturer="Glass Panes", model="Display")
+            self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, display_id)}, name=f"Glass Panes {record['name']}", manufacturer="Lemon Glass Panes", model="Display")
 
     async def async_added_to_hass(self) -> None:
         async def poll(_now) -> None:

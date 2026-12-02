@@ -118,7 +118,7 @@ async function showPane(id) {
   // pick up bindings changed since the last pane (not for ?bindings=<file> or mock mode, which stay as they were)
   if (!cfg.mock && !cfg.bindings && current !== null) bindingsFile = (await client.bindings()) || bindingsFile;
   current = pane.id;
-  document.title = 'Glass Panes: ' + pane.name;
+  document.title = 'Lemon Glass Panes: ' + pane.name;
   const slotsFor = cfg.mock ? mock.mockBindings(registry, pane)
     : ((bindingsFile && bindingsFile.bindings && bindingsFile.bindings[pane.id]) || {});
   renderer.time = time;

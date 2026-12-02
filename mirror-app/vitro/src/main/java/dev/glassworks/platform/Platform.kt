@@ -11,6 +11,8 @@ object Platform {
     val hasSetProgressAction: Boolean get() = apiLevel >= 24
     /** `GradientDrawable.getColor`, `getCornerRadius` and the other getters (Android 7). */
     val hasGradientDrawableGetters: Boolean get() = apiLevel >= 24
+    /** `android.icu.text.BreakIterator` (Android 7). */
+    val hasIcuBreakIterator: Boolean get() = apiLevel >= 24
     /** `Typeface.Builder` (Android 8). */
     val hasTypefaceBuilder: Boolean get() = apiLevel >= 26
     /** `View.setFocusable(int)` with FOCUSABLE_AUTO (Android 8). */

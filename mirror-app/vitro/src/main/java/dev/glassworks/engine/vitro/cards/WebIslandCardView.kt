@@ -18,9 +18,11 @@ import dev.glassworks.engine.vitro.model.ActionConfig
 import dev.glassworks.engine.vitro.model.CardConfig
 import dev.glassworks.engine.vitro.model.CardRouter
 import dev.glassworks.engine.vitro.model.ViewConfig
+import dev.glassworks.engine.vitro.compat.IslandCardSizes
 import dev.glassworks.engine.vitro.compat.IslandScripts
 import dev.glassworks.engine.vitro.theme.ThemeResolver
 import dev.glassworks.engine.vitro.ui.CardSurface
+import dev.glassworks.engine.vitro.ui.HaGridSize
 import dev.glassworks.engine.vitro.ui.VitroCardContext
 import dev.glassworks.engine.vitro.ui.errorCardContent
 import org.json.JSONObject
@@ -160,6 +162,30 @@ class WebIslandCardView(
     private val senders = CopyOnWriteArraySet<(JSONObject) -> Unit>()
 
     /**
+     * The card's slot in a sections grid as it is now ([IslandGrid]: its height in CSS px, what the page's `#mount` is
+     * and the card's own `height: 100%` fills, and its row and column size). The slot follows what the card answers
+     * to `getGridOptions()` ([onGridOptions]), and [setGridSlot] tells the page. Null outside a grid.
+     */
+    @Volatile private var gridNow: IslandGrid? = grid
+
+    /**
+     * What the card answered to `getGridOptions()` in its page (hui-card's `getElementGridOptions`), or HA's error
+     * card's options once the card's `setConfig` refused its config; null until either. Main thread.
+     */
+    internal var gridOptions: JSONObject? = null
+        private set
+
+    /**
+     * Hears each new [gridOptions] (main thread): the sections grid sizes the card's slot by it, as HA's grid section
+     * asks hui-card on each render. Null outside a grid.
+     */
+    internal var onGridOptions: ((JSONObject) -> Unit)? = null
+        set(value) {
+            field = value
+            gridOptions?.let { value?.invoke(it) }
+        }
+
+    /**
      * Orders a connection's snapshot before any patch for it. Declared before `init`: the bridge may connect while
      * the constructor still runs (init registers the slot and loads the page).
      */
@@ -211,6 +237,18 @@ class WebIslandCardView(
     /** The last registries the feed gave (under [seedLock]): a socket that connects later gets them after its snapshot. */
     private var registries: JSONObject? = null
 
+    /**
+     * What the page paints under its card ([backdropHere]): what lies under the island on the panel. Written on the main
+     * thread, read by the bridge's.
+     */
+    @Volatile private var backdrop: Backdrop = Backdrop(viewBackdrop(ctx), emptyList())
+
+    /** Where the island sat on the view's background when the page was last told ([sendPlace]). Main thread. */
+    private var placeSent: String? = null
+
+    /** Tells the page where the island sits on a view background it paints itself, on every frame it moved. */
+    private val placeWatch = android.view.ViewTreeObserver.OnPreDrawListener { sendPlace(); true }
+
     // An inline island sits in Vitro's vertical scroller: a vertical drag belongs to the scroller, while taps and
     // horizontal drags (sliders, carousels, charts) stay inside the island.
     private val touchSlop = ViewConfiguration.get(ctx.context).scaledTouchSlop
@@ -227,7 +265,10 @@ class WebIslandCardView(
             lateinit var idRef: String
             val handler = object : VitroIslandServer.SlotHandler {
                 override val html: String
-                    get() = buildIslandHtml(ctx, config, fillViewport, slotId = idRef, base = server.capPath, inherited = inheritedVars, grid = grid)
+                    get() = buildIslandHtml(
+                        ctx, config, fillViewport, slotId = idRef, base = server.capPath, inherited = inheritedVars, grid = gridNow,
+                        backdrop = backdrop,
+                    )
 
                 override fun onConnected(send: (JSONObject) -> Unit) {
                     // The snapshot goes first: no patch for this socket can be queued before it (the observer
@@ -237,6 +278,9 @@ class WebIslandCardView(
                     synchronized(seedLock) {
                         send(themeMessage())
                         send(authMessage(currentToken(), currentUser()))
+                        // The slot as it is now: a page handed over from a slot of another height, or one the card's
+                        // grid answer resized while this socket was down, takes it before the card draws.
+                        gridNow?.let { send(gridMessage(it)) }
                         // Where the connection is now: a page kept across a hand-over may still think it's down.
                         val up = ctx.haConnected()
                         sentConnected[send] = up
@@ -247,6 +291,11 @@ class WebIslandCardView(
                         seedInitialStates(send)
                         registries?.let { send(registriesMessage(it)) }
                         senders += send
+                        // Where the island sits on a view background the page paints, read on the main thread: posted
+                        // only now that this socket is one of the senders. Posted before, it could run while this
+                        // thread was still seeding, reach only an older socket of the slot, and leave this page without
+                        // it until the island moved.
+                        ctx.main.post { sendPlace(force = true) }
                     }
                 }
 
@@ -363,6 +412,15 @@ class WebIslandCardView(
     }
 
 
+    /**
+     * The icon HA's `ha-state-icon` draws for [state] with no icon of its own set: the registry's, the integration's
+     * or device class's icon for this state, else the domain's ([MdiIcons.resolveIconName], HA's icon data as Vitro's
+     * own cards draw it). The island's stand-in `ha-state-icon` reads it from the `icons` beside each state; null
+     * when the state names its own `icon` attribute, which the stand-in reads first.
+     */
+    private fun islandIcon(state: dev.glassworks.engine.vitro.data.EntityState): String? =
+        if (state.attributes["icon"] != null) null else dev.glassworks.engine.vitro.ui.MdiIcons.resolveIconName(null, state)
+
     private fun referencedEntities(): Set<String> {
         val syntheticView = ViewConfig(0, "", null, null, "panel", null, null, 1, emptyList(), listOf(config), emptyList())
         return CardRouter.referencedEntities(syntheticView)
@@ -376,12 +434,16 @@ class WebIslandCardView(
     internal fun seedInitialStates(send: (JSONObject) -> Unit) {
         watchedEntities.addAll(referencedEntities())
         val seed = JSONObject()
-        for ((id, state) in ctx.store.all()) seed.put(id, state.toHassJson())
+        val icons = JSONObject()
+        for ((id, state) in ctx.store.all()) {
+            seed.put(id, state.toHassJson())
+            islandIcon(state)?.let { icons.put(id, it) }
+        }
         val complete = statesComplete()
         // Not HA's answer yet (the store fills as HA's snapshot lands): the page waits to make its card, and this
         // socket gets the whole store again once it is ([completeSeeds]).
         if (!complete) incompleteSeeds += send
-        send(JSONObject().put("type", "snapshot").put("states", seed).put("complete", complete))
+        send(JSONObject().put("type", "snapshot").put("states", seed).put("icons", icons).put("complete", complete))
     }
 
     /**
@@ -408,14 +470,16 @@ class WebIslandCardView(
      */
     internal fun patchFor(changed: Set<String>): JSONObject? {
         val patch = JSONObject()
+        val icons = JSONObject()
         for (eid in changed) {
             if (!followsAllEntities && !walksAllStates && eid !in watchedEntities) continue
             val state = ctx.store[eid]
             // A removed entity goes as null, for a watched one too, so the card doesn't keep a stale state.
             patch.put(eid, state?.toHassJson() ?: JSONObject.NULL)
+            icons.put(eid, state?.let(::islandIcon) ?: JSONObject.NULL)
         }
         if (patch.length() == 0) return null
-        return JSONObject().put("type", "patch").put("states", patch)
+        return JSONObject().put("type", "patch").put("states", patch).put("icons", icons)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -456,7 +520,8 @@ class WebIslandCardView(
                 val added = synchronized(seedLock) {
                     if (!watchedEntities.add(id)) return
                     ctx.store[id]?.let { state ->
-                        send(JSONObject().put("type", "patch").put("states", JSONObject().put(id, state.toHassJson())))
+                        send(JSONObject().put("type", "patch").put("states", JSONObject().put(id, state.toHassJson()))
+                            .put("icons", JSONObject().put(id, islandIcon(state) ?: JSONObject.NULL)))
                     }
                     true
                 }
@@ -478,6 +543,13 @@ class WebIslandCardView(
                 // stays for it. Anything else (a setConfig that threw) is that error card for good.
                 if (msg.optBoolean("waiting", false)) ctx.main.post { showWaitingError(message) }
                 else ctx.main.post { fail("island", IslandCardError(message)) }
+                // HA's error card stands in its place, at the error card's size in a sections grid.
+                ctx.main.post { gridAnswered(HaGridSize.errorCardOptions()) }
+            }
+            // hui-card's getElementGridOptions, which HA's grid section sizes the card's slot by: as the card answered.
+            "gridOptions" -> {
+                val options = gridOptionsOf(msg.optJSONObject("options")) ?: return
+                ctx.main.post { if (failure == null && waitingError == null) gridAnswered(options) }
             }
             // The late script arrived: the page makes the card, which takes the error card's place.
             "cardDefined" -> ctx.main.post { scriptArrived() }
@@ -495,7 +567,7 @@ class WebIslandCardView(
             }
             "resize" -> {
                 if (fillViewport) return
-                val pxH = islandHeightPx(msg.optInt("height", 160))
+                val pxH = islandHeightPx(msg.optDouble("height", 160.0).takeIf { it.isFinite() } ?: 160.0)
                 ctx.main.post {
                     val v = islandPage?.view ?: return@post
                     if (v.layoutParams?.height != pxH) {
@@ -710,6 +782,24 @@ class WebIslandCardView(
         if (!fillViewport && h != null) islandPage?.view?.let { it.layoutParams = FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, h) }
     }
 
+    /** Records the card's grid answer [options] ([gridOptions]) and passes it on, when it changed. Main thread. */
+    private fun gridAnswered(options: JSONObject) {
+        if (grid == null || gridOptions?.toString() == options.toString()) return
+        gridOptions = options
+        IslandCardSizes.recordGrid(config.raw, options)
+        onGridOptions?.invoke(options)
+    }
+
+    /**
+     * The card's slot in the grid is now [slot] (its height in CSS px, null: as tall as the card; its row and column
+     * size): the page's `#mount` takes it, which the card fills, and the page reports the card's new height. Main thread.
+     */
+    internal fun setGridSlot(slot: IslandGrid) {
+        if (grid == null || slot == gridNow) return
+        gridNow = slot
+        synchronized(seedLock) { senders.forEach { it(gridMessage(slot)) } }
+    }
+
     /** Whether HA's error card stands in for the card while its script is late ([showWaitingError]). */
     internal val waitingForScript: Boolean get() = waitingError != null
 
@@ -718,6 +808,9 @@ class WebIslandCardView(
         attachedOnce = true
         super.onAttachedToWindow()
         ctx.main.removeCallbacks(releaseIfDetached)
+        // Where it sits decides what the page paints under its card (a stack-in-card's fill, or the view's).
+        updateBackdrop()
+        if (!fillViewport) viewTreeObserver.addOnPreDrawListener(placeWatch)
         // Into a card that already has a layer (a child made later in a card of fixed size): off it, or it's blank.
         dev.glassworks.engine.vitro.ui.VitroView.liftLayersAbove(this)
         // Back from a move (the observer was off while detached): the page catches up on what changed meanwhile.
@@ -732,6 +825,8 @@ class WebIslandCardView(
     private var attachedOnce = false
 
     override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(placeWatch)
+        placeSent = null
         super.onDetachedFromWindow()
         // A card that left the tree is gone, unless it comes back before the next turn of the main loop (a layout
         // that moves its cards between columns detaches and attaches them at once): then it keeps its island.
@@ -864,12 +959,71 @@ class WebIslandCardView(
     }
 
     /**
+     * The page draws the card's whole `ha-card`, its border included, so it fills this card from its outer edge, as
+     * the card's `ha-card` fills its slot in HA. Laid out inside the frame's border, the page sat one border in, with
+     * the frame's border drawn round its own: a second outline, and the card that much taller.
+     */
+    override val contentInsideBorder: Boolean get() = false
+
+    /**
+     * What lies under the island where it sits now (main thread): the view's background, under the fills of the cards
+     * round the island. stack-in-card takes its cards' own backgrounds off, so HA shows the stack's `ha-card` under
+     * them, not the view. A fill that isn't one color (a gradient) ends the walk: what's under it stays the view's.
+     */
+    private fun backdropHere(): Backdrop {
+        val fills = ArrayList<Int>() // nearest first
+        var p = parent
+        while (p is android.view.View) {
+            if (p is CardSurface) {
+                val fill = p.surfaceFill() ?: break
+                fills += fill
+                if (android.graphics.Color.alpha(fill) == 0xFF) break
+            }
+            p = p.parent
+        }
+        return backdropOf(ctx, fills)
+    }
+
+    /**
+     * Tells the page where the island sits on the view's background, when the page paints that background itself (it
+     * isn't one color): its offset from the view's top left corner and the view's size, in CSS px. Only when it moved,
+     * unless [force]. Main thread.
+     */
+    private fun sendPlace(force: Boolean = false) {
+        if (fillViewport || backdrop.color != null || senders.isEmpty() || !isAttachedToWindow) return
+        val root = generateSequence(parent) { it.parent }.firstOrNull { it is dev.glassworks.engine.vitro.ui.VitroView } as? android.view.View
+            ?: rootView ?: return
+        val mine = IntArray(2)
+        val its = IntArray(2)
+        getLocationInWindow(mine)
+        root.getLocationInWindow(its)
+        val msg = placeMessage(mine[0] - its[0], mine[1] - its[1], root.width, root.height, ctx.dp)
+        val key = msg.toString()
+        if (!force && key == placeSent) return
+        placeSent = key
+        senders.forEach { it(msg) }
+    }
+
+    /** Takes the island's backdrop where it sits now, and restyles a connected page when it changed. Main thread. */
+    private fun updateBackdrop() {
+        if (fillViewport) return
+        val now = backdropHere()
+        if (now == backdrop) return
+        backdrop = now
+        if (senders.isNotEmpty()) {
+            val msg = themeMessage()
+            senders.forEach { it(msg) }
+            sendPlace(force = true)
+        }
+    }
+
+    /**
      * The bridge message that restyles the island to this card's theme, and to stack-in-card's style on its cards when
      * it is one of them (`stack`, null otherwise).
      */
     private fun themeMessage(): JSONObject = JSONObject()
         .put("type", "theme")
-        .put("css", themeCss(ctx, fillViewport, inheritedVars))
+        .put("css", themeCss(ctx, fillViewport, inheritedVars, backdrop))
         .put("dark", ctx.theme.dark)
         .put("name", ctx.theme.name)
         .put("stack", stackKeep ?: JSONObject.NULL)
@@ -877,6 +1031,10 @@ class WebIslandCardView(
     override fun onMadeSeamless(keepBackground: Boolean, keepRadius: Boolean, keepBoxShadow: Boolean, keepMargin: Boolean) {
         stackKeep = JSONObject().put("background", keepBackground).put("border_radius", keepRadius)
             .put("box_shadow", keepBoxShadow).put("margin", keepMargin)
+        // The stack builds its cards before it holds them, and before the island is attached, which is where the
+        // backdrop is read ([updateBackdrop]): until then it is the stack's own card fill, the theme's, so the page's
+        // first paint (its HTML) already shows that, not the view's color. The stack's card_mod is read on attach.
+        if (!fillViewport && !isAttachedToWindow) backdrop = backdropOf(ctx, listOf(ctx.theme.cardBackgroundColor))
         // A page already connected (one handed over from an earlier build) is told now; a new one hears it on connect.
         if (senders.isNotEmpty()) {
             val msg = themeMessage()
@@ -920,12 +1078,16 @@ class WebIslandCardView(
      * with no surface might not). A long card (a calendar, a table) grows to [MAX_SCREENS] screens, at least
      * [MIN_CAP_CSS] CSS px: the island is one browser surface, and its memory grows with its height.
      */
-    internal fun islandHeightPx(cssHeight: Int): Int {
+    internal fun islandHeightPx(cssHeight: Double): Int {
         if (cssHeight <= 0) return 1
         val screenCss = context.resources.displayMetrics.heightPixels / ctx.dp
         val cap = maxOf(MIN_CAP_CSS.toFloat(), screenCss * MAX_SCREENS).toInt()
-        return maxOf(1, ctx.px(cssHeight.coerceAtMost(cap).toFloat()))
+        // To the nearest device pixel, as the browser places the next card under it: the page reports a fraction of a
+        // CSS px (a 171.33 px card at density 1.5 is 257 px, not the 258 of 172).
+        return maxOf(1, Math.round(cssHeight.coerceAtMost(cap.toDouble()) * ctx.dp).toInt())
     }
+
+    internal fun islandHeightPx(cssHeight: Int): Int = islandHeightPx(cssHeight.toDouble())
 
     companion object {
         /** The most `hass.connection` subscriptions one page holds on HA's connection at once. */
@@ -971,6 +1133,47 @@ class WebIslandCardView(
 
         /** The bridge message with Home Assistant's config (`hass.config`). */
         internal fun configMessage(config: JSONObject): JSONObject = JSONObject().put("type", "config").put("config", config)
+
+        /**
+         * What hui-grid-section gives a card's slot in CSS (`hui-grid-section.ts`): its row height and gaps (on the
+         * section, inherited), and `--row-size` and `--column-size` when HA sets them. Cards read them (Bubble Card).
+         */
+        internal fun gridSlotCss(slot: IslandGrid): String = buildString {
+            append(" --row-height: var(--ha-section-grid-row-height, 56px); --row-gap: var(--ha-section-grid-row-gap, 8px);")
+            append(" --column-gap: var(--ha-section-grid-column-gap, 8px);")
+            slot.rowSize?.let { append(" --row-size: ${cssNumber(it)};") }
+            slot.columns?.let { append(" --column-size: $it;") }
+        }
+
+        private fun cssNumber(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
+
+        /**
+         * The card's slot in a sections grid ([IslandGrid]): its height in CSS px (null: as tall as the card), and
+         * hui-grid-section's `--row-size` and `--column-size` on it (null: unset).
+         */
+        internal fun gridMessage(slot: IslandGrid): JSONObject =
+            // To a hundredth of a CSS px: a Float's 43.2 is 43.20000076… as a Double.
+            JSONObject().put("type", "grid").put("height", slot.heightCss?.let { Math.round(it * 100.0) / 100.0 } ?: JSONObject.NULL)
+                .put("rowSize", slot.rowSize ?: JSONObject.NULL).put("columns", slot.columns ?: JSONObject.NULL)
+
+        /**
+         * A page's `getGridOptions()` answer, kept to HA's `LovelaceGridOptions`: each key a finite number of at most
+         * [MAX_GRID_VALUE], or `"full"` (columns) or `"auto"` (rows). Null when it isn't an object.
+         */
+        internal fun gridOptionsOf(raw: JSONObject?): JSONObject? {
+            raw ?: return null
+            val out = JSONObject()
+            for (k in HaGridSize.GRID_KEYS) {
+                when (val v = raw.opt(k)) {
+                    is Number -> v.toDouble().takeIf { it.isFinite() && it >= 0 && it <= MAX_GRID_VALUE }?.let { out.put(k, if (it == Math.floor(it)) it.toInt() else it) }
+                    is String -> if ((k == "columns" && v == "full") || (k == "rows" && v == "auto")) out.put(k, v)
+                }
+            }
+            return out
+        }
+
+        /** The largest grid value a page's answer may give ([gridOptionsOf]): far past any grid's 48 columns or a screen of rows. */
+        private const val MAX_GRID_VALUE = 1000.0
 
         /** The bridge message that says whether the connection to Home Assistant is up (`hass.connected`). */
         internal fun connMessage(up: Boolean, epoch: Long = 0L): JSONObject =
@@ -1035,10 +1238,11 @@ class WebIslandCardView(
          * own, plus what it reads from HA's page in a view of [viewType]) and whether it fills the view. A rebuild that
          * only changed the theme, or other cards, hands the island over ([handOff]) instead of opening a new page. A
          * Bubble card's page built for a sections view is never handed to a masonry one (Greptile on #799), nor a page
-         * built for one grid slot ([IslandGrid]) to another.
+         * built for a grid slot ([IslandGrid]: hui-card's `layout = "grid"`) to a card outside one. The slot's height
+         * isn't part of it: the card that takes the page tells it its own ([gridMessage]) as the page reconnects.
          */
         fun keyOf(config: CardConfig, fillViewport: Boolean, viewType: String?, grid: IslandGrid? = null): String =
-            (if (fillViewport) "fill:" else "card:") + (grid?.let { "grid${it.heightCss ?: ""}:" } ?: "") + islandConfig(config.raw, viewType)
+            (if (fillViewport) "fill:" else "card:") + (grid?.let { "grid:" } ?: "") + islandConfig(config.raw, viewType)
 
         /**
          * The card's own `card_mod` style that its island page applies itself, as card-mod puts a plain style in the
@@ -1073,15 +1277,71 @@ class WebIslandCardView(
          * view, not the white GeckoView draws behind a transparent page. A theme change sends it again. `html:root`
          * outranks the page's own `html, body { background: transparent }`, which comes after this block.
          */
-        internal fun themeCss(ctx: VitroCardContext, fillViewport: Boolean, inherited: Map<String, String> = emptyMap()): String {
+        internal fun themeCss(
+            ctx: VitroCardContext,
+            fillViewport: Boolean,
+            inherited: Map<String, String> = emptyMap(),
+            backdrop: Backdrop = Backdrop(viewBackdrop(ctx), emptyList()),
+        ): String {
             val vars = ctx.theme.toCssRootBlock(inherited)
             if (fillViewport) return vars + "html:root { background-color: ${ctx.theme.hex(ctx.theme.backgroundColor)}; }\n"
-            // An inline island on a view of one opaque color paints that color itself: what it shows at its edges
-            // (a card's rounded corners and ends) is then drawn by the page, never left half transparent for the
-            // panel to blend. Translucent edges came out light on the panel (Bubble Card's slider ends). On a picture
-            // or a gradient it stays transparent, so the view's background shows through.
-            val solid = (ctx.theme.background as? dev.glassworks.engine.vitro.theme.ThemeBackground.Solid)?.color
-            return if (solid != null && (solid ushr 24) == 0xFF) vars + "html:root { background-color: ${ctx.theme.hex(solid)}; }\n" else vars
+            // An inline island paints what lies under it on the panel itself: Gecko gives a page an opaque canvas (white
+            // where the page is transparent), so a page can't show the views under it. Over one opaque color (the
+            // view's, or a stack-in-card's fill) it paints that color. Translucent edges came out light on the panel
+            // (Bubble Card's slider ends), and a card on a gradient or a picture showed as a white box.
+            backdrop.color?.let { return vars + "html:root { background-color: ${ctx.theme.hex(it)}; }\n" }
+            // On a view that isn't one color, the view's own background as HA's view draws it (fixed to the screen),
+            // on a box the size of the view placed where the island sits on it ([placeMessage]: the page's
+            // `--vitro-backdrop-*`), with the translucent fills of the cards round the island over it.
+            val base = vars + "html:root { background-color: ${ctx.theme.hex(ctx.theme.backgroundColor)}; }\n"
+            val css = ctx.theme.backgroundCss?.takeIf { c -> c.none { it == '<' || it == '{' || it == '}' || it == ';' } } ?: return base
+            val layers = backdrop.fills.joinToString("") { "linear-gradient(${rgba(it)}, ${rgba(it)}), " }
+            return base + "html:root::before { content: ''; position: fixed; z-index: -1; pointer-events: none; " +
+                "left: var(--vitro-backdrop-x, 0px); top: var(--vitro-backdrop-y, 0px); " +
+                "width: var(--vitro-backdrop-w, 100vw); height: var(--vitro-backdrop-h, 100vh); " +
+                "background: $layers$css; background-attachment: scroll; }\n"
+        }
+
+        /** A color as CSS `rgba()`, its alpha to a thousandth. */
+        private fun rgba(c: Int): String = String.format(
+            java.util.Locale.ROOT, "rgba(%d, %d, %d, %.3f)",
+            android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c), android.graphics.Color.alpha(c) / 255f,
+        )
+
+        /**
+         * The bridge message that places the island on a view background its page paints ([themeCss]): the island's
+         * offset ([dx], [dy] device px from the view's top left corner) and the view's size ([w] x [h]), in CSS px.
+         */
+        internal fun placeMessage(dx: Int, dy: Int, w: Int, h: Int, dp: Float): JSONObject {
+            fun css(v: Int) = Math.round(v / dp * 100.0) / 100.0
+            return JSONObject().put("type", "backdrop").put("x", -css(dx)).put("y", -css(dy)).put("w", css(w)).put("h", css(h))
+        }
+
+        /**
+         * What lies under an island under the [fills] of the cards round it (nearest first): composited onto the first
+         * opaque one, else onto the view's color, or kept as layers over the view's own background when the view isn't
+         * one color.
+         */
+        internal fun backdropOf(ctx: VitroCardContext, fills: List<Int>): Backdrop {
+            val opaque = fills.indexOfFirst { android.graphics.Color.alpha(it) == 0xFF }
+            val above = (if (opaque >= 0) fills.subList(0, opaque) else fills).filter { android.graphics.Color.alpha(it) > 0 }
+            val base = if (opaque >= 0) fills[opaque] else viewBackdrop(ctx) ?: return Backdrop(null, above)
+            return Backdrop(above.asReversed().fold(base) { under, f -> over(f, under) }, emptyList())
+        }
+
+        /** The view's background when it is one opaque color, which an inline island paints under its card; else null. */
+        internal fun viewBackdrop(ctx: VitroCardContext): Int? =
+            (ctx.theme.background as? dev.glassworks.engine.vitro.theme.ThemeBackground.Solid)?.color?.takeIf { (it ushr 24) == 0xFF }
+
+        /** [top] drawn over the opaque [under], as the browser composites a translucent fill. */
+        internal fun over(top: Int, under: Int): Int {
+            val a = android.graphics.Color.alpha(top) / 255f
+            fun mix(t: Int, u: Int) = Math.round(t * a + u * (1 - a)).coerceIn(0, 255)
+            return android.graphics.Color.rgb(
+                mix(android.graphics.Color.red(top), android.graphics.Color.red(under)),
+                mix(android.graphics.Color.green(top), android.graphics.Color.green(under)),
+                mix(android.graphics.Color.blue(top), android.graphics.Color.blue(under)),
+            )
         }
 
         /** The bridge message that replaces an island's `hass.entities`, `devices`, `areas` and `floors`. */
@@ -1253,7 +1513,7 @@ function vitroSeedStorage(store, origin, seed) {
          * The island page for [config]. [base]: the island server's capability (`VitroIslandServer.capPath`), which
          * every address the page builds for the server's proxy and bridge starts with ("" in tests without a server).
          */
-        fun buildIslandHtml(
+        internal fun buildIslandHtml(
             ctx: VitroCardContext,
             config: CardConfig,
             fillViewport: Boolean = false,
@@ -1261,9 +1521,11 @@ function vitroSeedStorage(store, origin, seed) {
             base: String = "",
             inherited: Map<String, String> = emptyMap(),
             grid: IslandGrid? = null,
+            /** What the page paints under its card ([themeCss]), as the theme message will: the island's own. */
+            backdrop: Backdrop = Backdrop(viewBackdrop(ctx), emptyList()),
         ): String {
             val tag = config.type.removePrefix("custom:")
-            val themeCss = themeCss(ctx, fillViewport, inherited)
+            val themeCss = themeCss(ctx, fillViewport, inherited, backdrop)
             val resourceScripts = ctx.resources.joinToString("\n") { r ->
                 val inlineJs = decodeInlineModule(r.url)
                 val src = resourceUrl(r.url, base)
@@ -1304,8 +1566,10 @@ $themeCss</style>
 /* The island is the card's whole page, with no HA header above it: a card that takes var(--header-height) off the
    viewport's height fills it, as in HA's kiosk view (the header hidden, its height 0). */
 :root { --header-height: 0px; }
-html, body { margin: 0; padding: 0; background: transparent; color: var(--primary-text-color); font-family: Inter, system-ui, sans-serif; overflow: hidden; $heightRule }
-#mount { width: 100%; ${if (fillViewport) "height: 100vh;" else grid?.heightCss?.let { "height: ${it}px;" } ?: ""} }
+/* HA's page draws its text in the theme's body font (`--ha-font-family-body`, Roboto by default: Android's own sans),
+   smoothed as HA smooths it, and Vitro's own cards take the same font ([VitroFonts]): so does the island. */
+html, body { margin: 0; padding: 0; background: transparent; color: var(--primary-text-color); font-family: var(--ha-font-family-body, var(--primary-font-family, Roboto, Noto, sans-serif)); -webkit-font-smoothing: var(--ha-font-smoothing, antialiased); -moz-osx-font-smoothing: var(--ha-moz-osx-font-smoothing, grayscale); overflow: hidden; $heightRule }
+#mount { width: 100%; ${if (fillViewport) "height: 100vh;" else grid?.heightCss?.let { "height: ${it}px;" } ?: ""}${grid?.let { gridSlotCss(it) } ?: ""} }
 ha-card.vitro-fallback { padding: 12px 16px; }
 .vitro-title { font-size: 1.15em; font-weight: 500; padding-bottom: 8px; }
 .vitro-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; }
@@ -1402,23 +1666,30 @@ if (!customElements.get('ha-icon')) {
     set icon(v) { this.setAttribute('icon', v || ''); }
     get icon() { return this.getAttribute('icon') || ''; }
     _render() {
-      const sz = getComputedStyle(this).getPropertyValue('--mdc-icon-size') || '24px';
+      // `--mdc-icon-size` as HA's ha-svg-icon takes it: live, where the icon sits. A value read once at the first render
+      // was often read before the card had slotted the icon (Mushroom's chip sets `0.5em` of its 36 px there), and
+      // the icon stayed at 24 px.
       this.style.display = 'inline-flex';
       this.style.alignItems = 'center';
       this.style.justifyContent = 'center';
-      this.style.width = sz;
-      this.style.height = sz;
-      const name = (this.getAttribute('icon') || 'mdi:home').replace(/^mdi:/, '');
+      this.style.width = 'var(--mdc-icon-size, 24px)';
+      this.style.height = 'var(--mdc-icon-size, 24px)';
+      // HA's ha-icon draws nothing without an icon (Bubble Card's button for an entity that doesn't exist leaves its
+      // icon empty): never a stand-in house.
+      const name = (this.getAttribute('icon') || '').replace(/^mdi:/, '');
+      if (!name) { this.textContent = ''; return; }
       const cached = iconCache.get(name);
       if (cached) { this.innerHTML = cached; return; }
       fetch('/__vitro/icon/' + encodeURIComponent(name))
         .then((r) => r.ok ? r.text() : '')
         .then((svg) => {
           if (svg) {
-            const styled = svg.replace('<svg ', '<svg style="width:100%;height:100%" ');
+            // Filled as HA's ha-svg-icon fills it: `--icon-primary-color` when set (Bubble Card sets it on its buttons
+            // row, over the play button's own color), else the text color.
+            const styled = svg.replace('<svg ', '<svg style="width:100%;height:100%;fill:var(--icon-primary-color,currentColor)" ');
             iconCache.set(name, styled);
             // Only while this element still asks for that icon: a later one may already be drawn.
-            if ((this.getAttribute('icon') || 'mdi:home').replace(/^mdi:/, '') === name) this.innerHTML = styled;
+            if ((this.getAttribute('icon') || '').replace(/^mdi:/, '') === name) this.innerHTML = styled;
           }
         })
         .catch(() => {});
@@ -1450,6 +1721,10 @@ const VITRO_DOMAIN_ICONS = {
   person: 'mdi:account', device_tracker: 'mdi:account', sensor: 'mdi:eye', binary_sensor: 'mdi:checkbox-blank-circle',
   camera: 'mdi:video', weather: 'mdi:weather-partly-cloudy',
 };
+// The icon HA's frontend resolves for each entity's state (its registry, integration and device class icons), as the
+// panel resolves it for its own cards: sent beside each state (snapshot and patch `icons`), as {icon, state}. On
+// globalThis: the bridge module fills it, and runs on its own in the contract tests.
+const vitroStateIcons = globalThis.__vitroStateIcons || (globalThis.__vitroStateIcons = {});
 vitroDefine('iron-icon', class extends (customElements.get('ha-icon')) {});
 vitroDefine('ha-state-icon', class extends HTMLElement {
   static get observedAttributes() { return ['icon']; }
@@ -1461,13 +1736,18 @@ vitroDefine('ha-state-icon', class extends HTMLElement {
   get stateObj() { return this._stateObj; }
   set hass(v) { this._hass = v; }
   get hass() { return this._hass; }
-  // HA's ha-state-icon: the icon set on it, else the entity's own, else its domain's; with neither an icon nor a state
-  // object, nothing (it used to draw a house). A domain HA has no icon for: DEFAULT_DOMAIN_ICON, mdi:bookmark.
+  // HA's ha-state-icon: the icon set on it, else the entity's own, else the one HA's icon data gives its state (the
+  // panel's, sent beside the state: a number's mdi:ray-vertex, an on switch's mdi:toggle-switch-variant), else its
+  // domain's; with neither an icon nor a state object, nothing (it used to draw a house). A domain HA has no icon
+  // for: DEFAULT_DOMAIN_ICON, mdi:bookmark.
   _resolve() {
     if (this.icon) return this.icon;
     const st = this._stateObj;
     if (!st) return '';
     if (st.attributes && st.attributes.icon) return st.attributes.icon;
+    const resolved = st.entity_id && vitroStateIcons[st.entity_id];
+    // Resolved for the state the panel sent: a card that hands over a state object of its own keeps its domain's.
+    if (resolved && resolved.state === st.state) return resolved.icon;
     const domain = st.entity_id ? String(st.entity_id).split('.')[0] : '';
     return VITRO_DOMAIN_ICONS[domain] || 'mdi:bookmark';
   }
@@ -1520,7 +1800,7 @@ class VitroIconButton extends HTMLElement {
       const ns = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(ns, 'svg');
       svg.setAttribute('viewBox', '0 0 24 24');
-      svg.style.cssText = 'width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);fill:currentColor';
+      svg.style.cssText = 'width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);fill:var(--icon-primary-color,currentColor)';
       const p = document.createElementNS(ns, 'path');
       p.setAttribute('d', path);
       svg.appendChild(p);
@@ -1658,7 +1938,7 @@ vitroDefine('ha-svg-icon', class extends HTMLElement {
       this.textContent = '';
       svg = document.createElementNS(ns, 'svg');
       svg.setAttribute('viewBox', '0 0 24 24');
-      svg.style.cssText = 'width:100%;height:100%;fill:currentColor';
+      svg.style.cssText = 'width:100%;height:100%;fill:var(--icon-primary-color,currentColor)';
       svg.appendChild(document.createElementNS(ns, 'path'));
       this.appendChild(svg);
     }
@@ -2828,6 +3108,24 @@ function connectBridge() {
           vitroThemeListeners.forEach((cb) => setTimeout(() => cb(event), 0));
         }
         vitroThemeSeen = true;
+      } else if (m.type === 'backdrop') {
+        // Where the island sits on the view's background, which the page paints itself (themeCss): its offset and the
+        // view's size, CSS px.
+        const root = document.documentElement.style;
+        for (const k of ['x', 'y', 'w', 'h']) {
+          const v = Number(m[k]);
+          if (Number.isFinite(v)) root.setProperty('--vitro-backdrop-' + k, v + 'px');
+        }
+      } else if (m.type === 'grid') {
+        // The card's slot in the sections grid (hui-grid-section's fit-rows height), which the card fills: it follows
+        // what the card answered to getGridOptions. Null: the row is as tall as the card.
+        const mount = document.getElementById('mount');
+        const h = Number(m.height);
+        if (mount) {
+          mount.style.height = m.height !== null && Number.isFinite(h) && h >= 0 ? h + 'px' : 'auto';
+          vitroSlotVar(mount, '--row-size', m.rowSize);
+          vitroSlotVar(mount, '--column-size', m.columns);
+        }
       } else if (m.type === 'config' && m.config && typeof m.config === 'object') {
         // HA's config as the panel has it now (a page made before it arrived had none): hass.config follows it.
         haConfig = m.config;
@@ -2840,6 +3138,11 @@ function connectBridge() {
         // the whole store again once HA's answer is in.
         for (const id of Object.keys(rawStates)) delete rawStates[id];
         Object.assign(rawStates, m.states);
+        const stateIcons = globalThis.__vitroStateIcons || (globalThis.__vitroStateIcons = {});
+        for (const id of Object.keys(stateIcons)) delete stateIcons[id];
+        for (const id of Object.keys(m.icons || {})) {
+          if (m.icons[id] && m.states[id]) stateIcons[id] = { icon: m.icons[id], state: m.states[id].state };
+        }
         statesView = null;
         if (m.complete !== false) statesArrived();
         if (cardEl) feedCard();
@@ -2847,6 +3150,11 @@ function connectBridge() {
         for (const id of Object.keys(m.states)) {
           if (m.states[id] === null) delete rawStates[id];
           else rawStates[id] = m.states[id];
+        }
+        const stateIcons = globalThis.__vitroStateIcons || (globalThis.__vitroStateIcons = {});
+        if (m.icons) for (const id of Object.keys(m.icons)) {
+          if (m.icons[id] && m.states[id]) stateIcons[id] = { icon: m.icons[id], state: m.states[id].state };
+          else delete stateIcons[id];
         }
         statesView = null;
         if (cardEl) feedCard();
@@ -2930,6 +3238,8 @@ function feedCard() {
   threwThisUpdate = false;
   cardEl.hass = makeHass();
   vitroStackRefresh();
+  // HA's grid section asks the card again each time it draws (a new hass included): its answer may follow the state.
+  if (cardSettled) vitroReportGrid(cardEl);
 }
 function vitroOnCardThrow(err) {
   if (brokenSent || !cardEl) return;
@@ -2981,6 +3291,7 @@ function showWaiting() {
   note.setAttribute('role', 'status');
   note.textContent = vitroLocalize('ui.notification_toast.connection_lost') || 'Connection lost. Reconnecting…';
   document.getElementById('mount').appendChild(note);
+  vitroIslandState.waiting = true;
 }
 
 async function boot() {
@@ -3006,6 +3317,7 @@ async function boot() {
       await untilStates();
       const note = document.getElementById('vitro-waiting');
       if (note) note.remove();
+      vitroIslandState.waiting = false;
     }
   }
   await Promise.race([untilConfig(), sleep(CONFIG_WAIT_MS)]);
@@ -3013,6 +3325,7 @@ async function boot() {
   try {
     if (typeof el.setConfig === 'function') el.setConfig(cfg);
   } catch (e) {
+    vitroIslandState.error = true;
     sendBridge({ type: 'cardError', message: String((e && e.message) || e) });
     return;
   }
@@ -3027,7 +3340,7 @@ async function boot() {
   vitroCardModHook(cardEl);
   vitroCardModFallback(cardEl);
   // HA's own elements the card draws with that this page lacks (frontend-watch.js): its view goes to HA's frontend.
-  vitroWatchFrontend(cardEl, { report: (tags, cards) => sendBridge({ type: 'needsFrontend', tags, cards }) });
+  vitroWatchFrontend(cardEl, { report: (tags, cards) => { vitroIslandState.needsFrontend = true; sendBridge({ type: 'needsFrontend', tags, cards }); } });
 }
 
 function moreInfo(id) {
@@ -3125,7 +3438,8 @@ function wireResize() {
   let lastH = -1;
   const reportSize = () => {
     timer = null;
-    const h = Math.max(0, Math.ceil(mount.getBoundingClientRect().height || 0));
+    // To a hundredth of a CSS px: the panel rounds it to its own pixels, as the browser places what comes under it.
+    const h = Math.max(0, Math.ceil((mount.getBoundingClientRect().height || 0) * 100) / 100);
     // 0 px before the card's first render is a card that hasn't drawn yet: reporting it would collapse the island
     // and flash. After it, 0 px is a card that draws nothing (a wrapper with no match), which HA gives no height.
     if ((h === 0 && !cardSettled) || h === lastH) return;
@@ -3275,18 +3589,60 @@ function vitroCardModFallback(el) {
 // Set once the card had its first render (its updateComplete, or a second after it was made): a 0 px card from then
 // on draws nothing, and its island collapses.
 let cardSettled = false;
+// Where the page is with its card, for whoever drives it from outside (the parity harness's island-shot.mjs, which
+// can't see this module's variables): the card settled (its sizes sent), HA's error card stands in (no card to
+// settle: its setConfig refused the config), the page shows its "Connection lost" note while no states arrive (no
+// card yet), or the frontend watch reported. Read only.
+const vitroIslandState = window.__vitroIsland = { settled: false, settledAt: 0, error: false, waiting: false, needsFrontend: false };
 let resizeNow = null;
 const CARD_SETTLE_MS = 1000;
 function settleCard(el) {
   const first = el && el.updateComplete && typeof el.updateComplete.then === 'function' ? el.updateComplete : sleep(CARD_SETTLE_MS);
   Promise.race([Promise.resolve(first).catch(() => {}), sleep(CARD_SETTLE_MS)]).then(() => {
     cardSettled = true;
+    vitroIslandState.settled = true;
+    // The monotonic clock (Date stands still in the parity harness's shots); none in the contract test's sandbox.
+    vitroIslandState.settledAt = typeof performance !== 'undefined' ? performance.now() : 0;
+    vitroReportGrid(el);
     if (resizeNow) resizeNow();
     vitroCardSize(el).then((size) => {
       const n = Number(size);
       sendBridge({ type: 'cardSize', size: Number.isFinite(n) && n >= 0 ? n : 1 });
     });
   });
+}
+// hui-grid-section's `--row-size` and `--column-size` on the card's slot, set only when HA sets them (a number).
+function vitroSlotVar(el, name, v) {
+  const n = Number(v);
+  if (v !== null && v !== undefined && Number.isFinite(n)) el.style.setProperty(name, String(n));
+  else el.style.removeProperty(name);
+}
+// hui-card's getElementGridOptions, which HA's grid section sizes the card's slot by: the card's getGridOptions()
+// (`|| {}`: some return undefined), else its old getLayoutOptions() migrated (columns and their bounds x 3), else
+// none. Only in a sections grid, the one layout that asks; sent when it changes.
+let vitroGridSent = null;
+function vitroGridOptions(el) {
+  try {
+    if (typeof el.getGridOptions === 'function') return el.getGridOptions() || {};
+    if (typeof el.getLayoutOptions === 'function') {
+      const o = el.getLayoutOptions() || {};
+      const x3 = (v) => (typeof v === 'number' ? v * 3 : v);
+      const out = { columns: x3(o.grid_columns), max_columns: x3(o.grid_max_columns), min_columns: x3(o.grid_min_columns),
+        rows: o.grid_rows, max_rows: o.grid_max_rows, min_rows: o.grid_min_rows };
+      for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
+      return out;
+    }
+  } catch (e) {}
+  return {};
+}
+function vitroReportGrid(el) {
+  if (VITRO_LAYOUT !== 'grid' || !el || el !== cardEl) return;
+  const options = vitroGridOptions(el);
+  let text;
+  try { text = JSON.stringify(options); } catch (e) { return; }
+  if (text === vitroGridSent) return;
+  vitroGridSent = text;
+  sendBridge({ type: 'gridOptions', options });
 }
 // HA's computeCardSize, the weight its masonry view places a card by: the card's getCardSize(), 1 when it throws, has
 // none, or takes more than 500 ms.
@@ -3312,4 +3668,20 @@ boot();
  * and a card with a fixed number of rows sits in a slot [heightCss] CSS px tall (`.card.fit-rows`), which the card's
  * own `height: 100%` fills (Mushroom's `ha-card`, centered in it). Null [heightCss]: the row is as tall as the card.
  */
-data class IslandGrid(val heightCss: Float?)
+data class IslandGrid(
+    val heightCss: Float?,
+    /**
+     * hui-grid-section's `--row-size` and `--column-size` on the card's slot (the rows and columns HA sized it by; null
+     * when HA sets none: `auto` rows, `full` columns), which cards read in their own CSS (Bubble Card's separator is
+     * `--row-size` rows of `--row-height` tall).
+     */
+    val rowSize: Double? = null,
+    val columns: Int? = null,
+)
+
+/**
+ * What an island's page paints under its card: one opaque [color] (the view's, or a card's fill round the island over
+ * it), or, on a view that isn't one color (null), the view's own background with the translucent [fills] of the cards
+ * round the island over it, nearest first.
+ */
+internal data class Backdrop(val color: Int?, val fills: List<Int>)

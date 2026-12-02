@@ -89,7 +89,7 @@ object CastServer {
     fun displayName(ctx: Context): String {
         val url = Kiosk.prefs(ctx).getString("url", "") ?: ""
         val d = com.nimrod.mirrorkiosk.pane.NativePaneHost.displayOf(url)?.replace('_', ' ')
-        return ("Glass Panes " + (d ?: "mirror")).take(60)
+        return ("Lemon Glass Panes " + (d ?: "mirror")).take(60)
     }
 
     /** Tell every sender where playback is (on a change, and once a second while something plays). */
@@ -139,7 +139,7 @@ object CastServer {
             when (p.opcode) {
                 CastLogic.VERSION_MSG -> {
                     // v3 and above exchange Initial once the versions are known
-                    send(CastLogic.INITIAL, CastLogic.initialBody(ctx?.let { displayName(it) } ?: "Glass Panes", Kiosk.versionName(ctx ?: return)))
+                    send(CastLogic.INITIAL, CastLogic.initialBody(ctx?.let { displayName(it) } ?: "Lemon Glass Panes", Kiosk.versionName(ctx ?: return)))
                 }
                 CastLogic.INITIAL -> {}
                 CastLogic.PING -> send(CastLogic.PONG)

@@ -28,8 +28,8 @@ NOTE="$STATE/install-notes"
 IMAGE=0
 [ "${1:-}" = "--image" ] && IMAGE=1          # building the Mirror 1.1 image: nothing runs yet, so skip the board check and starting things
 
-say() { printf '%s\n' "Glass Panes: $*"; }
-die() { printf '%s\n' "Glass Panes: $*" >&2; exit 1; }
+say() { printf '%s\n' "Lemon Glass Panes: $*"; }
+die() { printf '%s\n' "Lemon Glass Panes: $*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run with sudo"
 
@@ -134,7 +134,7 @@ systemctl restart gp-kiosk.service
 
 ADDR=$(hostname -I 2>/dev/null | awk '{print $1}')
 say "done. The mirror should show a six-digit code."
-say "In Home Assistant: Glass Panes > Mirrors > Add mirror > Pair with a code, address ${ADDR:-<mirror address>}:8099"
+say "In Home Assistant: Lemon Glass Panes > Mirrors > Add mirror > Pair with a code, address ${ADDR:-<mirror address>}:8099"
 say "Health: http://${ADDR:-<mirror address>}:8099/status   Diary: http://${ADDR:-<mirror address>}:8099/log"
 if [ ! -e "${GP_CAMERA:-/dev/video10}" ]; then
   say "the camera (${GP_CAMERA:-/dev/video10}) isn't there yet. Presence keeps looking for it; if it still says \"no camera\" in a"

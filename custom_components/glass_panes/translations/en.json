@@ -2,12 +2,12 @@
   "config": {
     "step": {
       "user": {
-        "title": "Glass Panes",
-        "description": "Add Glass Panes to Home Assistant. Add displays afterwards with the glass_panes.save_display action."
+        "title": "Lemon Glass Panes",
+        "description": "Add Lemon Glass Panes to Home Assistant. Add displays afterwards with the glass_panes.save_display action."
       }
     },
     "abort": {
-      "single_instance_allowed": "Glass Panes is already set up."
+      "single_instance_allowed": "Lemon Glass Panes is already set up."
     }
   },
   "services": {
@@ -689,7 +689,7 @@
     },
     "finish_draft": {
       "name": "Finish a draft",
-      "description": "Save the draft as a real pane. The person can then open it in the Glass Panes builder and edit it by hand, or show it on a display. It becomes a new pane by default. A draft started with `edit` can instead replace that pane, but only when you ask with replace. Administrators only.",
+      "description": "Save the draft as a real pane. The person can then open it in the Lemon Glass Panes builder and edit it by hand, or show it on a display. It becomes a new pane by default. A draft started with `edit` can instead replace that pane, but only when you ask with replace. Administrators only.",
       "fields": {
         "draft": {
           "name": "Draft",
@@ -824,7 +824,7 @@
   "issues": {
     "mirror_offline": {
       "title": "Mirror {name} isn't answering",
-      "description": "Home Assistant hasn't reached the Glass Panes app on {name} for 15 minutes. Check that the mirror has power and Wi-Fi. If it is on, open the mirror's Settings in the Glass Panes builder to see its last status. This message goes away by itself once the mirror answers again."
+      "description": "Home Assistant hasn't reached the Lemon Glass Panes app on {name} for 15 minutes. Check that the mirror has power and Wi-Fi. If it is on, open the mirror's Settings in the Glass Panes builder to see its last status. This message goes away by itself once the mirror answers again."
     }
   }
 }

@@ -83,8 +83,10 @@ class DisplayPaneSelect(SelectEntity):
         if record:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, self._display_id)},
+                # The device name stays "Glass Panes <name>" after the Lemon Glass Panes rename (Dec 1, 2026): every entity id is made
+                # from it (select.glass_panes_<display>, binary_sensor.glass_panes_<display>_someone_there ...), and automations use them.
                 name=f"Glass Panes {record['name']}",
-                manufacturer="Glass Panes",
+                manufacturer="Lemon Glass Panes",
                 model="Display",
             )
 

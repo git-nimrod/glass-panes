@@ -6,7 +6,7 @@ For problems with the mirror itself (adb, the launch screen, presence), see the 
 
 | What you see | What to try |
 |---|---|
-| No **Glass Panes** in the sidebar | Add the integration first (**Settings > Devices & services > Add integration**). The sidebar item is for administrators only, so check you're signed in as one. Then reload the browser page. |
+| No **Lemon Glass Panes** in the sidebar | Add the integration first (**Settings > Devices & services > Add integration**). The sidebar item is for administrators only, so check you're signed in as one. Then reload the browser page. |
 | The builder is blank | Hard-reload the page (Ctrl+F5). Open the browser console (F12) and, if you see a red error, include it in an issue. Also check the Home Assistant log for `glass_panes`. |
 | The builder looks like an old version after an update | If the release notes say Python changed, restart Home Assistant. Then hard-reload once. |
 | A widget says "No entity" or shows an empty state | Nothing is bound to it yet. Edit the pane and pick one of your own entities. Shipped panes never contain entity ids. |
@@ -26,12 +26,20 @@ For problems with the mirror itself (adb, the launch screen, presence), see the 
 | You can't delete a pane | A display is showing it. Switch the display to another pane first. |
 | An agent's save is refused | The error lists the reasons: off the canvas, duplicate widget ids, wrong option types and so on. Call `glass_panes.get_schema` to see the rules. |
 | Text is cut off at the edge of a mirror | The mirror's frame can hide the outer 40 px. **Mirror view** marks this safe zone; keep content inside it. |
+| Voice says `waiting_for_key`, or Home Assistant gives an encryption key error | See [Voice assistant, wake word and Bluetooth proxy](voice-and-bluetooth.md#troubleshooting): every `voice_state` value, the **Forget ESPHome key** button and the **ESPHome lock** switch. |
+| "Switch this mirror's Voice on first" | The mirror's **Voice** switch is off. Switch it on, then **Wake word**. |
+| The mirror's speaker won't play | Open the Speaker entity's **Attributes**: `error` says why. See [Play music through the mirror](mirror-app/audio.md). |
+| A video or picture won't show on the mirror's Screen | See the error messages in [Show videos and pictures on the mirror](screen-player.md#troubleshooting). |
+| A camera widget says **Camera off**, **Offline** or **Not available** | See [Live cameras on a pane](cameras.md#what-the-small-card-says). |
+| Swipes don't change the pane, or change it by themselves | Presence detection must be on. Then see [Swipe between panes](swipes.md#troubleshooting). |
+| A dashboard on a pane is blank on the mirror | The mirror's own login can't open admin-only dashboards. See [Show a Home Assistant dashboard on the mirror](dashboards.md). |
+| The page on the mirror goes blank and comes back, or panes switch slowly | The mirror may be short of memory. See [Keep the mirror running smoothly](performance.md). |
 | A "Show when" widget never appears | An entity condition needs an entity (**Choose entity...**). Until you pick one, the widget stays off. A "Someone is at the mirror" condition is off in the builder preview; use the eye button to see the widget. |
 
 ## FAQ
 
 **Is my data sent anywhere?**
-Glass Panes stores everything in your Home Assistant and sends nothing about your house to anyone else. A mirror's camera presence sends a few numbers to Home Assistant and never pictures. Some widgets download public data from outside services when a pane uses them: for example the live radar map (NOAA radar and a street map), the moon photo (NASA) and news feeds (the feed's own site).
+Lemon Glass Panes stores everything in your Home Assistant and sends nothing about your house to anyone else. The full picture is in [Privacy](privacy.md). A mirror's camera presence sends a few numbers to Home Assistant and never pictures. Some widgets download public data from outside services when a pane uses them: for example the live radar map (NOAA radar and a street map), the moon photo (NASA) and news feeds (the feed's own site).
 
 **Why admins only?**
 The builder changes what screens show and creates logins. Displays themselves use a limited login instead.
@@ -44,10 +52,10 @@ Not with Home Assistant today: it can't restrict a user to certain entities. A d
 control anything (a login made before 1.0 is an ordinary user until you press **Replace** or pair again).
 
 **How do I go back to an older version?**
-- **The integration:** HACS > Glass Panes > the three dots > **Redownload**, pick the version, **Download**, then restart Home Assistant.
+- **The integration:** HACS > Lemon Glass Panes > the three dots > **Redownload**, pick the version, **Download**, then restart Home Assistant.
   Take a Home Assistant backup first if you go back to a version before 1.0.
-- **The mirror app:** run the action `glass_panes.rollback_mirror_app` with the mirror's display id (Settings > Developer tools >
-  Actions). It goes back to the last version that ran well. The app also does this by itself if a new version keeps failing to start.
+- **The mirror app:** run the action `glass_panes.rollback_mirror_app` with the mirror's display id (**Developer tools > Actions** in the
+  sidebar). It goes back to the last version that ran well. The app also does this by itself if a new version keeps failing to start.
 
 **Where do I report bugs or ask questions?**
-On [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose) (the **Report an issue** button in the builder's top bar opens it). Do not paste tokens or webhook addresses. For questions, there is also the [Discord](https://discord.gg/ueUDvpYGU).
+On [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose) (the **Report an issue** button in the builder's top bar opens it). Do not paste tokens or webhook addresses. For questions, there is also the [lemon.glass Discord](https://discord.gg/ueUDvpYGU). Questions about the mirror itself (its boards, firmware, or going back to stock) are answered in the [lemon.glass FAQ](https://lemon.glass/guides/#doc/mirror/faq).

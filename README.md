@@ -1,32 +1,34 @@
 <p align="center">
-  <img src="brand/logo-full.png" alt="Glass Panes" width="520">
+  <img src="brand/lemon-glass-panes-logo.png" alt="Lemon Glass Panes logo: a lemon tree in a house-shaped window" width="180">
 </p>
 
-# Glass Panes
+# Lemon Glass Panes
 
 [![CI](https://github.com/git-nimrod/glass-panes/actions/workflows/ci.yml/badge.svg)](https://github.com/git-nimrod/glass-panes/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-1.0.0-a3df90)
+![Version](https://img.shields.io/badge/version-1.0.1-a3df90)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/ueUDvpYGU)
 
-Glass Panes is a Home Assistant integration for taking over a Lululemon Studio mirror and turning it into something you actually want on your wall. I wanted the mirror to be fun, not just smart, so you design every screen yourself. Each screen is a **pane**, you build it in a drag-and-drop builder right in the Home Assistant sidebar, and your automations decide which pane the mirror shows and when.
+Lemon Glass Panes is a Home Assistant integration for taking over a Lululemon Studio mirror and turning it into something you actually want on your wall. I wanted the mirror to be fun, not just smart, so you design every screen yourself. Each screen is a **pane**, you build it in a drag-and-drop builder right in the Home Assistant sidebar, and your automations decide which pane the mirror shows and when.
+
+For the mirror itself (which board you have, what's inside, other projects, and going back to stock), see [lemon.glass](https://lemon.glass), the community guide to the Lululemon Studio mirror. Its Lemon Glass Panes section has these install guides too.
 
 <p align="center">
-  <img src="docs/images/builder-cover.png" alt="The Glass Panes builder: the pane list on the left and a quiet garden pane in the middle, with the time in words, the date, the weather, a quote, the moon and Monet's water lilies along the bottom" width="900">
+  <img src="docs/images/builder-cover.png" alt="The Lemon Glass Panes builder: the pane list on the left and a quiet garden pane in the middle, with the time in words, the date, the weather, a quote, the moon and Monet's water lilies along the bottom" width="900">
 </p>
 
 <sub>The builder, showing a pane.</sub>
 
 ## What you need
 
-Glass Panes runs in Home Assistant, and each mirror gets an image with the Glass Panes software already on it. There are two mirror boards out there, and they take different paths, so check yours first:
+Lemon Glass Panes runs in Home Assistant, and each mirror gets an image with the Lemon Glass Panes software already on it. There are two mirror boards out there, and they take different paths, so check yours first:
 
 | You have | FCC ID (sticker near the power input) | What you install |
 |---|---|---|
-| Home Assistant | Not needed | The Glass Panes integration from HACS: the builder and your panes. Install it first. ([`custom_components/glass_panes/`](custom_components/glass_panes)) |
-| Lululemon Studio mirror, board `MIR63A0-00-P1` (2AO) | `2AOSD-RLSYM1R0` | The lemon glass panes 2AO image: Android with the Glass Panes mirror app built in ([`mirror-app/`](mirror-app)). Tested on RevP21, and people have reported RevP18, RevP19 and RevP20 working too. |
-| Mirror 1.1, NXP board (VPY) | `VPYLBEE5HY1MW` | The lemon glass VPY image: the community's [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror) Linux with the Glass Panes kiosk built in ([`mirror-linux/`](mirror-linux)). See [Installing Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). |
+| Home Assistant | Not needed | The Lemon Glass Panes integration from HACS: the builder and your panes. Install it first. ([`custom_components/glass_panes/`](custom_components/glass_panes)) |
+| Lululemon Studio mirror, board `MIR63A0-00-P1` (2AO) | `2AOSD-RLSYM1R0` | The lemon glass panes 2AO image: Android with the Lemon Glass Panes mirror app built in ([`mirror-app/`](mirror-app)). Tested on RevP21, and people have reported RevP18, RevP19 and RevP20 working too. |
+| Mirror 1.1, NXP board (VPY) | `VPYLBEE5HY1MW` | The lemon glass VPY image: the community's [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror) Linux with the Lemon Glass Panes kiosk built in ([`mirror-linux/`](mirror-linux)). See [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). |
 
-Right now the Android image (lemon glass panes 2AO) doesn't work on the `VPYLBEE5HY1MW` mirror. That's being looked into, and the goal is to have an Android image for it in the future. Before you buy or flash a mirror, check its FCC ID with [Which board do I have?](docs/mirror-app/hardware.md#which-board-do-i-have). Everything people have reported so far is in [Which mirrors work](docs/compatibility.md#which-mirrors-work).
+Right now the Android image (lemon glass panes 2AO) doesn't work on the `VPYLBEE5HY1MW` mirror. That's being looked into, and the goal is to have an Android image for it in the future. Before you buy or flash a mirror, check its FCC ID with [Which board do I have?](docs/mirror-app/hardware.md#which-board-do-i-have) or [Identify a Mirror](https://lemon.glass/guides/#doc/mirror/identify) on lemon.glass. Everything people have reported so far is in [Which mirrors work](docs/compatibility.md#which-mirrors-work).
 
 Any web browser can show a pane too, so you can play with the builder before you touch a mirror.
 
@@ -34,20 +36,22 @@ Any web browser can show a pane too, so you can play with the builder before you
 
 1. In HACS, open the three-dot menu (top right) and choose **Custom repositories**.
 2. Paste `https://github.com/git-nimrod/glass-panes`, set the type to **Integration**, and click **Add**.
-3. Find **Glass Panes** in HACS, click **Download**, then restart Home Assistant.
-4. Go to **Settings > Devices & services > Add integration**, search for "Glass Panes", and click **Submit**.
-5. Open **Glass Panes** in the sidebar. Only administrators see it.
+3. Find **Lemon Glass Panes** in HACS, click **Download**, then restart Home Assistant.
+4. Go to **Settings > Devices & services > Add integration**, search for "Lemon Glass Panes", and click **Submit**.
+5. Open **Lemon Glass Panes** in the sidebar. Only administrators see it.
 
 If you'd rather install by hand, copy `custom_components/glass_panes/` into your `config/custom_components/` folder, restart Home Assistant, and do step 4.
 
 ## Set up a mirror
 
+Flashing an image replaces Lululemon's software, and there's no self-serve way back yet. Read [Going back to stock](https://lemon.glass/guides/#doc/mirror/back-to-stock) on lemon.glass before you flash a mirror you might still want for Lululemon Studio.
+
 1. Install the mirror software:
    - Lululemon Studio mirror (2AO): follow [part 1 of the mirror guide](docs/mirror-app/install-android-lululemon-studio.md). The installer flashes the **lemon glass panes 2AO** image, which already has the mirror app on it. (Earlier versions of this image were called `mirror-android-1` to `mirror-android-3`.)
-   - Mirror 1.1 (VPY): follow [Installing Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). Its flasher writes the **lemon glass VPY** image, which already has the Glass Panes kiosk on it. If your mirror already runs LemonadeMirror, one command over SSH adds Glass Panes instead.
+   - Mirror 1.1 (VPY): follow [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). Its flasher writes the **lemon glass VPY** image, which already has the Lemon Glass Panes kiosk on it. If your mirror already runs LemonadeMirror, one command over SSH adds Lemon Glass Panes instead.
 
    When it's done, the mirror shows a six-digit code and its address.
-2. In Home Assistant, open **Glass Panes > Mirrors > Add mirror**. Type the code and the address, give it a name (like "Hall mirror"), and press **Add and pair**. Home Assistant makes the mirror's login and sends it over, so you never copy a token around.
+2. In Home Assistant, open **Lemon Glass Panes > Mirrors > Add mirror**. Type the code and the address, give it a name (like "Hall mirror"), and press **Add and pair**. Home Assistant makes the mirror's login and sends it over, so you never copy a token around.
 3. Pick a pane for the mirror in the builder, or set the mirror's `select` entity from an automation.
 
 To use a browser as a display, add a display and open the sign-in link under **No code on the mirror?** The builder only shows that link once.
@@ -149,30 +153,41 @@ Update the integration through HACS. Updating keeps your panes, uploads and logi
 
 - Found a problem? Press **Report an issue** in the builder's top bar. It opens [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose), and the form asks for your version numbers.
 - Please don't paste tokens, webhook addresses or other private details into an issue.
-- Questions, ideas, or just want to show off a pane? Come hang out on [Discord](https://discord.gg/ueUDvpYGU).
+- Questions, ideas, or just want to show off a pane? Come hang out on the [lemon.glass Discord](https://discord.gg/ueUDvpYGU).
 
 ## Documentation
 
 | I want to... | Read |
 |---|---|
-| Install Glass Panes and make my first pane | [Getting started](docs/getting-started.md) |
+| Install Lemon Glass Panes and make my first pane | [Getting started](docs/getting-started.md) |
 | Fix something that isn't working | [Troubleshooting and FAQ](docs/troubleshooting.md) |
 | Check whether my mirror works | [Which mirrors work](docs/compatibility.md#which-mirrors-work), [Mirror hardware and what works](docs/mirror-app/hardware.md) |
-| Put Glass Panes on a Lululemon Studio mirror (2AO) | [Part 1: install Android and the Glass Panes app](docs/mirror-app/install-android-lululemon-studio.md) ([Part 2](docs/mirror-app/install-app-lululemon-studio.md) is only for mirrors on images 1 or 2) |
-| Put Glass Panes on a Mirror 1.1 (VPY) | [Installing Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md) |
+| Put Lemon Glass Panes on a Lululemon Studio mirror (2AO) | [Part 1: install Android and the Lemon Glass Panes app](docs/mirror-app/install-android-lululemon-studio.md) ([Part 2](docs/mirror-app/install-app-lululemon-studio.md) is only for mirrors on images 1 or 2) |
+| Put Lemon Glass Panes on a Mirror 1.1 (VPY) | [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md) |
 | Update the app on a mirror | [Update the mirror app](docs/mirror-app/update-app.md) |
 | Know what the camera does | [The mirror's camera](docs/camera.md) |
+| Talk to the mirror, or use it as a Bluetooth proxy | [Voice assistant, wake word and Bluetooth proxy](docs/voice-and-bluetooth.md) |
+| Play music on the mirror | [Play music through the mirror](docs/mirror-app/audio.md) |
+| Show a video or picture full screen | [Show videos and pictures on the mirror](docs/screen-player.md) |
+| Put a live camera on a pane | [Live cameras on a pane](docs/cameras.md) |
+| Change panes with a wave of the hand | [Swipe between panes](docs/swipes.md) |
+| Show a Home Assistant dashboard on the mirror | [Show a Home Assistant dashboard on the mirror](docs/dashboards.md) |
+| Keep the mirror fast, or fix slow panes | [Keep the mirror running smoothly](docs/performance.md) |
+| Know what the mirror sees, hears and sends | [Privacy](docs/privacy.md) |
 | Run commands on an Android mirror | [adb command glossary](docs/mirror-app/adb-commands.md) |
 | Automate it or talk to it from code | [Services, web and websocket API](docs/api.md), [Mirror app API and presence webhook](docs/mirror-app/api.md) |
 | Have an AI agent build panes | [Agents and automations](docs/agents.md) |
-| Understand how it all fits together | [How Glass Panes works](docs/how-it-works.md), [Player and sign-in](docs/player.md), [Pane format](docs/pane-schema.md) |
-| See how it's tested, or help out | [How Glass Panes is tested](docs/testing.md), [CONTRIBUTING](.github/CONTRIBUTING.md) |
+| Understand how it all fits together | [How Lemon Glass Panes works](docs/how-it-works.md), [Player and sign-in](docs/player.md), [Pane format](docs/pane-schema.md) |
+| Learn about the mirror itself: boards, hardware, firmware, safety, going back to stock | The [lemon.glass guides](https://lemon.glass/guides/) |
+| Look up an image's name, release and checksums | [Image names and releases](https://lemon.glass/guides/#doc/images) on lemon.glass |
+| See what else people have done with their mirrors | [Projects](https://lemon.glass/projects/) on lemon.glass |
+| See how it's tested, or help out | [How Lemon Glass Panes is tested](docs/testing.md), [CONTRIBUTING](.github/CONTRIBUTING.md) |
 
 ## Privacy
 
 Your setup stays in Home Assistant. Panes, which entities feed which widgets, your mirrors and your uploads are stored in Home Assistant and in its backups. Nothing gets sent to me. There's no account and no analytics.
 
-The camera gives numbers, never pictures. Details are in [How the camera is used](docs/camera.md).
+The camera gives numbers, never pictures. Details are in [How the camera is used](docs/camera.md), and everything else the mirror sees, hears and sends is in [Privacy](docs/privacy.md).
 
 The mirror only fetches things from outside when a pane uses them: radar and map pictures (NOAA radar and Esri map tiles), moon pictures (NASA), and team logos (from the address your sports integration gives). Home Assistant itself fetches any news feed you add and checks GitHub for app updates. Those services see your home's internet address, like any website you open. The radar map also asks for the map area around Home Assistant's home location, so those two can see roughly where you live. No entity states, names or logins are sent to any of them.
 
@@ -180,11 +195,11 @@ To remove your data, delete the integration (its mirror logins go with it), then
 
 ## Credits and resources
 
-Glass Panes is here because of the help and research of others. All the documentation for the MIRRORs will be on lemon.glass, for deep dives and links to other projects! Thank you to:
+Lemon Glass Panes is here because of the help and research of others. The documentation for the mirrors themselves is on [lemon.glass](https://lemon.glass), with deep dives, cited sources and links to every other mirror project ([credits](https://lemon.glass/about/#thanks)). Thank you to:
 
 - The Lululemon-mirror community, who worked out how to run Android on the Studio mirror: Onemoremichael, lrinQVQ, TimStewartJ, repairman29, porcuswine, vgab7 and everyone else in the mirror-repurposing community.
 - gouda-percha, for [Making Lululemonade](https://failedattempts.neocities.org/), the write-up of taking the Mirror 1.1 apart and getting into it.
-- ikiiftekhar2, for [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror), the Debian Linux for the Mirror 1.1. Without it, Glass Panes would be limited to the 2AO mirror.
+- ikiiftekhar2, for [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror), the Debian Linux for the Mirror 1.1. Without it, Lemon Glass Panes would be limited to the 2AO mirror.
 - jmurzy, for [jmurzy/mirror1.1](https://github.com/jmurzy/mirror1.1), the notes on booting, backing up, the camera and running a kiosk on the Mirror 1.1.
 - @aguilaair, for Vitro, the renderer behind native panes on the Android mirror, from the [Glassworks](https://github.com/GlassworksHQ/glassworks) project.
 - @finnaGIT, for issues #13 to #16, which brought voice timers and follow-up questions to the mirror.
@@ -198,4 +213,4 @@ Built in:
 
 ## License
 
-Glass Panes is [MIT](LICENSE). The mirror images include other projects that keep their own licences: Android and its kernel on the 2AO image, and LemonadeMirror (GPL-2.0 kernel patches, MIT scripts) on the VPY image. The vendor files on the 2AO image belong to their owners.
+Lemon Glass Panes is [MIT](LICENSE). The mirror images include other projects that keep their own licences: Android and its kernel on the 2AO image, and LemonadeMirror (GPL-2.0 kernel patches, MIT scripts) on the VPY image. The vendor files on the 2AO image belong to their owners.

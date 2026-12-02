@@ -15,8 +15,8 @@ API="https://api.github.com/repos/$REPO/releases?per_page=30"
 DOWNLOAD="https://github.com/$REPO/releases/download"
 KEEP="${GP_INSTALLER_DIR:-/var/lib/glass-panes/installer}"     # where the installer stays (the tests point it elsewhere)
 
-say() { printf '%s\n' "Glass Panes: $*"; }
-die() { printf '%s\n' "Glass Panes: $*" >&2; exit 1; }
+say() { printf '%s\n' "Lemon Glass Panes: $*"; }
+die() { printf '%s\n' "Lemon Glass Panes: $*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run it with sudo (curl ... | sudo sh)"
 command -v curl >/dev/null 2>&1 || die "this needs curl: sudo apt-get install -y curl, then run the line again"

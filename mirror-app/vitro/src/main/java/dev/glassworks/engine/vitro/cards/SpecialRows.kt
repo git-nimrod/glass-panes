@@ -29,9 +29,11 @@ import dev.glassworks.engine.vitro.ui.VitroAccess
 import dev.glassworks.engine.vitro.ui.VitroCardContext
 import dev.glassworks.engine.vitro.ui.VitroFonts
 import dev.glassworks.engine.vitro.ui.bindHoldAction
+import dev.glassworks.engine.vitro.ui.bindDoubleTapAction
 import dev.glassworks.ui.Inter
 import org.json.JSONObject
 import kotlin.math.roundToInt
+import dev.glassworks.engine.vitro.ui.cssTypeface
 
 /**
  * HA's special `entities` rows that carry no state of their own (`special-rows/hui-*-row.ts`, frontend 20261028.8):
@@ -66,12 +68,18 @@ internal object SpecialRows {
         addView(HaErrorCardView(ctx, row.name.orEmpty()), FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    private fun text(ctx: VitroCardContext, cssPx: Float, color: Int, weight: Int = Inter.REGULAR): TextView =
-        TextView(ctx.context).apply {
+    private fun text(
+        ctx: VitroCardContext,
+        cssPx: Float,
+        color: Int,
+        weight: Int = Inter.REGULAR,
+        view: TextView = TextView(ctx.context),
+    ): TextView =
+        view.apply {
             val sp = ctx.scaledSp(cssPx)
             textSize = sp
             setTextColor(color)
-            typeface = VitroFonts.typeface(ctx.context, weight, sp)
+            cssTypeface = VitroFonts.typeface(ctx.context, weight, sp)
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -118,13 +126,17 @@ internal object SpecialRows {
     /**
      * `hui-button-row`: the entity's icon (or the row's), the name, and at the end HA's small filled button
      * (`ha-button size="s"`: 32 px, 12 px in, a 14 px medium label) with `action_name`, else "Run". Only the button
-     * acts: its tap runs `tap_action` (toggle for HA's toggle domains, else more-info), a hold `hold_action`.
+     * acts: its tap runs `tap_action` (toggle for HA's toggle domains, else more-info), a hold `hold_action`, a double
+     * tap `double_tap_action`.
      */
     private fun buttonRow(ctx: VitroCardContext, row: EntityRowConfig, observe: (String, (EntityState?) -> Unit) -> Unit): View {
         val layout = rowLayout(ctx)
         val icon = addIcon(ctx, layout)
-        val name = text(ctx, 14f, ctx.theme.primaryTextColor)
-        layout.addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = ctx.px(8f) })
+        // `.flex div`: cut at its own box, without a lone ellipsis, as GeckoView draws it ([CutNameText]). `.flex`
+        // spaces the name and the button with `justify-content: space-between` and no margin, so the name's box
+        // runs to the button's edge.
+        val name = text(ctx, 14f, ctx.theme.primaryTextColor, view = CutNameText(ctx.context))
+        layout.addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         val label = row.raw?.optString("action_name", "")?.ifEmpty { null } ?: haUi("ui.card.service.run", "Run")
         val button = text(ctx, 14f, onPrimary(ctx), Inter.MEDIUM).apply {
             text = label
@@ -144,6 +156,7 @@ internal object SpecialRows {
         val tap = row.tapAction ?: ActionConfig("more-info")
         button.setOnClickListener { ctx.performAction(tap, entity) }
         button.bindHoldAction(ctx, row.holdAction ?: ActionConfig("more-info"), entity)
+        button.bindDoubleTapAction(ctx, row.doubleTapAction, entity)
         var iconBox: Boolean? = null
         fun render(s: EntityState?) {
             // hui-button-row names an entity-less row by its `name`; with an entity, HA's entity name.
@@ -151,8 +164,15 @@ internal object SpecialRows {
             // ha-state-icon: the row's icon, else its entity's; with neither (no entity, or one HA doesn't have), none.
             // hui-button-row's `hass` isn't a reactive property, so HA lays the row out once, from the state at its
             // first render: an entity that appears later doesn't grow it (parity case t-row-button-removed-to-added).
+            // That first render is one with HA's states: until the store has answered for the entity (its state, or
+            // HA saying it has none), the row is laid out as it stands but not locked, so a snapshot that lands after
+            // the build's wait still gives an existing entity its icon (HeyDeer on #1105).
             val iconName = row.icon ?: s?.let { MdiIcons.resolveIconName(null, it) }
-            val boxed = iconBox ?: (iconName != null).also { iconBox = it; showIcon(ctx, layout, icon, it, ctx.px(32f)) }
+            val answered = row.icon != null || entity == null || s != null || ctx.store.isMissing(entity)
+            val boxed = iconBox ?: (iconName != null).also {
+                if (answered) iconBox = it
+                showIcon(ctx, layout, icon, it, ctx.px(32f))
+            }
             icon.visibility = if (boxed && iconName != null) View.VISIBLE else View.INVISIBLE
             if (boxed) iconName?.let { icon.setIcon(it, ctx.theme.stateIconColor) }
             button.contentDescription = "$label ${name.text}".trim()
@@ -195,7 +215,8 @@ internal object SpecialRows {
         layout.addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         val url = row.raw?.optString("url", "").orEmpty()
         layout.setOnClickListener { ctx.performAction(ActionConfig("url", urlPath = url), null) }
-        VitroAccess.role(layout, A11yRole.BUTTON, label = row.name)
+        // An empty name (`name: ""`) draws no text; the link is still named, by its address.
+        VitroAccess.role(layout, A11yRole.BUTTON, label = row.name?.ifEmpty { null } ?: url)
         return layout
     }
 
@@ -254,6 +275,7 @@ internal object SpecialRows {
         val hold = ActionConfig.parse(conf.optJSONObject("hold_action"), "more-info")
         chip.setOnClickListener { ctx.performAction(tap, entity) }
         chip.bindHoldAction(ctx, hold, entity)
+        chip.bindDoubleTapAction(ctx, ActionConfig.doubleTap(conf), entity)
         VitroAccess.role(chip, A11yRole.BUTTON)
         val nameSpec = conf.opt("name")
         val showName = conf.opt("show_name")
@@ -263,8 +285,9 @@ internal object SpecialRows {
             // `(show_name && stateObj) || (name && show_name !== false)`: HA's entity name, else the configured name.
             val named = (showName == true && s != null) || (configName != null && showName != false)
             val text = if (!named) "" else s?.let { configName ?: it.displayName } ?: configName.orEmpty()
+            // The label's span is there with no text too: the chip's 8 px icon-label gap stays (an icon-only chip is
+            // 8 + 18 + 8 + 16 px wide, parity cases s-row-buttons-*, #1051).
             label.text = text
-            label.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
             chip.contentDescription = text.ifEmpty { s?.displayName ?: entity }
             // state-badge with neither a state nor an override icon or image: `.missing`, `mdi:alert` in #fce588.
             if (showIcon && s == null && entity != null && ctx.store.isMissing(entity) && conf.optString("icon", "").isEmpty() &&
@@ -273,15 +296,11 @@ internal object SpecialRows {
                 return
             }
             if (showIcon) {
-                val rgb = (s?.attributes?.get("rgb_color") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }
-                val color = when {
-                    s == null -> null
-                    rgb != null && rgb.size >= 3 -> Color.rgb(rgb[0], rgb[1], rgb[2])
-                    // `--state-inactive-color: initial` in the badge: an inactive state takes the chip's own color.
-                    !s.isActive && s.state != "unavailable" -> null
-                    else -> HaStateColor.of(ctx, s)
-                }
-                icon.setIcon(MdiIcons.resolveIconName(conf.optString("icon", "").ifEmpty { null }, s), color ?: ctx.theme.secondaryTextColor)
+                // state-badge with `stateColor`: `stateColorCss`, then `rgb_color`, then the climate's `hvac_action`,
+                // under the brightness filter (a dimmed light's icon is darker); where the state gives no color
+                // (`--state-inactive-color: initial`), the `--secondary-text-color` hui-buttons-base sets on the badge.
+                val color = stateColorBrightness(s, HaStateColor.icon(ctx, s, hvacOverRgb = true, iconColor = ctx.theme.secondaryTextColor))
+                icon.setIcon(MdiIcons.resolveIconName(conf.optString("icon", "").ifEmpty { null }, s), color)
             }
         }
         if (entity != null) observe(entity, ::render) else render(null)
@@ -343,5 +362,22 @@ internal object SpecialRows {
                 lineH = maxOf(lineH, c.measuredHeight)
             }
         }
+    }
+}
+
+/**
+ * A row's one-line name that GeckoView cuts at its own box (`overflow: hidden; text-overflow: ellipsis`): ellipsized,
+ * but drawn without the ellipsis, cut, when the box is too narrow for its first letter and the ellipsis
+ * ([EntityRowView.squeezes]): GeckoView drops a marker that would leave no character before it.
+ */
+internal class CutNameText(context: android.content.Context) : TextView(context) {
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        val box = right - left - totalPaddingLeft - totalPaddingRight
+        val cut = EntityRowView.squeezes(text, paint, box, layoutDirection == LAYOUT_DIRECTION_RTL)
+        // Each change asks for one more layout; the next pass finds it already set.
+        val want = if (cut) null else TextUtils.TruncateAt.END
+        if (ellipsize != want) ellipsize = want
+        setHorizontallyScrolling(cut)
     }
 }

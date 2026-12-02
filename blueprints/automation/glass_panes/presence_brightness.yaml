@@ -1,10 +1,10 @@
 blueprint:
-  name: "Glass Panes: brighten the mirror when someone is there, dim it when not"
+  name: "Lemon Glass Panes: brighten the mirror when someone is there, dim it when not"
   description: >
     Raises a display's backlight while someone is in front of the mirror and lowers it a while after they leave.
-    It needs the display's mirror set up in Glass Panes (that gives the display a Brightness number) and something that says
+    It needs the display's mirror set up in Lemon Glass Panes (that gives the display a Brightness number) and something that says
     someone is there: a toggle or sensor that follows the mirror's presence (see the "a mirror that wakes up when you walk up" recipe
-    in the Glass Panes guide). It only ever changes the Brightness number of the display you choose.
+    in the Lemon Glass Panes guide). It only ever changes the Brightness number of the display you choose.
     A mirror that has a "Screen follows presence" switch can do this by itself, faster (no trip through Home Assistant):
     use that switch instead of this blueprint, not both.
   domain: automation

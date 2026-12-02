@@ -1,6 +1,6 @@
 # Contributing
 
-Glass Panes is built for the **Lululemon Studio mirror**. Reports from real mirrors are the most useful contribution.
+Lemon Glass Panes is built for the **Lululemon Studio mirror**. Reports from real mirrors are the most useful contribution.
 
 ## Reports
 
@@ -17,7 +17,7 @@ Glass Panes is built for the **Lululemon Studio mirror**. Reports from real mirr
 
 ## Pull requests
 
-Small, focused pull requests are welcome. Open an issue first for anything bigger, so the approach can be agreed. Maintainers run the full automated test suite before every release (see [How Glass Panes is tested](../docs/testing.md)), and may ask for changes based on it.
+Small, focused pull requests are welcome. Open an issue first for anything bigger, so the approach can be agreed. Maintainers run the full automated test suite before every release (see [How Lemon Glass Panes is tested](../docs/testing.md)), and may ask for changes based on it.
 
 ## Versions
 

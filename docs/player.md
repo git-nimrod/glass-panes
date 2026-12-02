@@ -1,8 +1,8 @@
-# Glass Panes: player
+# Lemon Glass Panes: player
 
 The player is a static web page that draws one pane on a 1080x1920 canvas. It scales the canvas to fit its window (1:1 on a 1080x1920 display). The code is in `custom_components/glass_panes/player/`: plain ES modules, with no build step and no dependencies.
 
-On an Android mirror with Mirror app 1.0.0, the app's native renderer draws most panes instead of this page; see [How Glass Panes works](how-it-works.md#the-mirror-app-and-the-linux-kiosk). The page still handles browsers, the Linux kiosk, the builder preview and widgets the native renderer cannot draw.
+On an Android mirror with Mirror app 1.0.0, the app's native renderer draws most panes instead of this page; see [How Lemon Glass Panes works](how-it-works.md#the-mirror-app-and-the-linux-kiosk). The page still handles browsers, the Linux kiosk, the builder preview and widgets the native renderer cannot draw.
 
 ## Served by Home Assistant
 The integration registers three folders as static web paths: `/glass_panes/player/`, `/glass_panes/panes/` and `/glass_panes/schema/`. It uses `hass.http.async_register_static_paths` with `StaticPathConfig` (checked in the 2026.10.4 source) and `cache_headers=False`, so browsers do not cache old files. Nothing else in the integration is served.
@@ -28,12 +28,12 @@ Then open `http://127.0.0.1:8765/player/index.html?pane=house&mock=1&debug=1`. S
 ## First-time sign-in
 A display signs in once and keeps the login on itself, in that browser's own storage.
 - **Pairing (mirror app 0.12.0 and later, the Linux kiosk):** pair the mirror with the code on its screen (**Mirrors > Add mirror**). Home Assistant creates the login and sends it to the mirror.
-- **Sign-in link (a browser, or an older app):** in the sidebar open **Glass Panes > Mirrors**, then press **Set up a sign-in link…** on the display.
-  - Home Assistant makes a separate read-only user for that display ("Glass Panes: <name>"). It can only sign in from your home network. It gets one long-lived token, which the builder shows once.
+- **Sign-in link (a browser, or an older app):** in the sidebar open **Lemon Glass Panes > Mirrors**, then press **Set up a sign-in link…** on the display.
+  - Home Assistant makes a separate read-only user for that display ("Lemon Glass Panes: <name>"). It can only sign in from your home network. It gets one long-lived token, which the builder shows once.
   - Open the link it gives you on the display. The link carries the token in the part after `#`, which is never sent to any server. The player saves the token and removes it from the address.
   - **Replace** makes a new token (the old one stops working). **Revoke** removes the user and with it the token. Removing the display also removes its login.
 - **By hand:** in Home Assistant click your name at the bottom of the sidebar, open **Security**, then **Long-lived access tokens**, then **Create token**. Paste it on the display's sign-in screen.
-- Limits: the display's login can read every entity (Home Assistant cannot restrict a user to certain entities), but it can't control any device or change any setting. The one change it may make is which pane its own display shows (a swipe on the mirror). A login made before Glass Panes 1.0 is an ordinary user, which can also control devices: press **Replace** to make it read-only. Keep the display's link private, and use **Replace** if a device with it is lost. Services never hand out tokens, so an agent calling services never handles one.
+- Limits: the display's login can read every entity (Home Assistant cannot restrict a user to certain entities), but it can't control any device or change any setting. The one change it may make is which pane its own display shows (a swipe on the mirror). A login made before Lemon Glass Panes 1.0 is an ordinary user, which can also control devices: press **Replace** to make it read-only. Keep the display's link private, and use **Replace** if a device with it is lost. Services never hand out tokens, so an agent calling services never handles one.
 
 ## Address options
 | Option | Meaning |

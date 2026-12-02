@@ -1,7 +1,7 @@
-# Glass Panes kiosk for Linux mirrors
+# Lemon Glass Panes kiosk for Linux mirrors
 
 The third part of this repo, kept apart from the other two (the integration in `custom_components/`, the Android app in `mirror-app/`).
-It turns a mirror that already runs Linux into a Glass Panes display. First target: the NXP Lululemon mirror (FCC ID `VPYLBEE5HY1MW`)
+It turns a mirror that already runs Linux into a Lemon Glass Panes display. First target: the NXP Lululemon mirror (FCC ID `VPYLBEE5HY1MW`)
 running the community's LemonadeMirror port. It ships two ways: built into the **lemon glass VPY** image (made from `image/`, which flashes LemonadeMirror with the kiosk already on it), or installed over SSH on a mirror that already runs LemonadeMirror.
 
 **Status:** tested on a PC (including with ESPHome's own client and the project's contract checker) and on a tester's Mirror 1.1, where pairing, panes, the kiosk API check and presence worked.
@@ -46,7 +46,9 @@ sudo systemctl restart gp-agent
 ```
 
 Names: `presence_webhook`, `alive_webhook`, `button_webhook`, `key`, `pairing` (`on` lets Home Assistant pair it again),
-`native_video` (`on`/`off`), `default_brightness` (0-100), `button_tap` / `button_double` / `button_hold` (`none`, `screen`, `reload`).
+`native_video` (`on`/`off`), `default_brightness` (0-100), `button_tap` / `button_double` / `button_hold` (`none`, `screen`, `reload`),
+`presence_screen` (`on`/`off`), `away_brightness` (0-100), `gesture_rot` (`0`, `90`, `180`, `270`), `gesture_mirror` (`on`/`off`).
+What each one does: [Settings you set by hand](../docs/mirror-linux/install.md#settings-you-set-by-hand).
 The Bluetooth proxy, voice and wake word are switched from Home Assistant, like on the Android mirror.
 
 The wake word needs one library that isn't a Debian package: `sudo pip install --break-system-packages pymicro-wakeword`. Without it
@@ -60,6 +62,6 @@ On a Mirror 1.1 running LemonadeMirror, over SSH:
 sudo apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/git-nimrod/glass-panes/main/mirror-linux/get.sh | sudo sh
 ```
 
-The whole guide (what you need first, pairing, updates, undoing it) is [Installing Glass Panes on a Mirror 1.1](../docs/mirror-linux/install.md).
+The whole guide (what you need first, pairing, updates, undoing it) is [Installing Lemon Glass Panes on a Mirror 1.1](../docs/mirror-linux/install.md).
 Releases are tagged `kiosk-linux-vX.Y.Z`, always as pre-releases, separate from the integration and the Android app. Home Assistant
 sends a mirror its updates as a signed bundle, and the mirror only installs bundles signed with the key in `release-key.pub`.

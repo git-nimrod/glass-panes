@@ -200,7 +200,7 @@ class VitroView(
         textSize = 14f
         setTextColor(0xFFA1A1AA.toInt())
         gravity = Gravity.CENTER
-        typeface = VitroFonts.typeface(context, Inter.REGULAR, 14f)
+        cssTypeface = VitroFonts.typeface(context, Inter.REGULAR, 14f)
     }
 
     /** One top-bar tab and the dashboard view it opens. */
@@ -1307,7 +1307,7 @@ class VitroView(
                 text = content.text
                 visibility = if (content.text == null) GONE else VISIBLE
                 textSize = 13f
-                typeface = VitroFonts.typeface(context, Inter.MEDIUM, 13f)
+                cssTypeface = VitroFonts.typeface(context, Inter.MEDIUM, 13f)
                 includeFontPadding = false
             }
             row.addView(label, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
@@ -2075,7 +2075,7 @@ class VitroView(
             text = "←  ${view.title}"
             textSize = 18f
             setTextColor(ctx.theme.primaryTextColor)
-            typeface = VitroFonts.typeface(context, Inter.MEDIUM, 18f)
+            cssTypeface = VitroFonts.typeface(context, Inter.MEDIUM, 18f)
         })
         return backRow
     }
@@ -2137,11 +2137,15 @@ class VitroView(
         }
         // layout-card's views draw no badges.
         val withBadges = if (view.badges.isNotEmpty() && layoutCard == null) {
+            // A sections view's badges are its `hui-view-header`: `padding-top: var(--row-gap)` over 36 px badges,
+            // then the sections' own row-gap padding (parity case view-string-badges, #1014).
+            val sections = view.type == "sections" && view.sections.isNotEmpty()
+            val rowGap = ThemeResolver.parseDimensionDp(ctx.theme.vars["ha-view-sections-row-gap"], 24f)
             LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(buildBadgeBar(view.badges, ctx), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                    topMargin = px(8f)
-                    bottomMargin = px(8f)
+                addView(buildBadgeBar(view.badges, ctx, fixedHeight = sections), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                    topMargin = if (sections) px(rowGap) else px(8f)
+                    bottomMargin = if (sections) 0 else px(8f)
                 })
                 addView(container, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             }
@@ -2163,7 +2167,7 @@ class VitroView(
     }
 
     /** HA's view `badges`: a centered, scrollable row of live entity pills above the cards. */
-    private fun buildBadgeBar(badges: List<CardConfig>, ctx: VitroCardContext): View {
+    private fun buildBadgeBar(badges: List<CardConfig>, ctx: VitroCardContext, fixedHeight: Boolean = false): View {
         // isFillViewport makes the row at least as wide as the screen, so CENTER gravity centers the pills
         // while they fit; once they don't, the row grows and scrolls.
         val row = LinearLayout(context).apply {
@@ -2172,7 +2176,7 @@ class VitroView(
             setPadding(px(8f), 0, px(8f), 0)
         }
         badges.forEachIndexed { idx, badge ->
-            val pill = buildBadge(badge, ctx) ?: return@forEachIndexed
+            val pill = buildBadge(badge, ctx, fixedHeight) ?: return@forEachIndexed
             row.addView(wrapVisibility(badge, pill, ctx), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
                 if (idx > 0) marginStart = px(8f)
             })
@@ -2185,14 +2189,20 @@ class VitroView(
         return scroll
     }
 
-    private fun buildBadge(badge: CardConfig, ctx: VitroCardContext): View? {
+    /** One badge; [fixedHeight]: ha-badge's `height: var(--ha-badge-size, 36px)`, as a sections view draws it. */
+    private fun buildBadge(badge: CardConfig, ctx: VitroCardContext, fixedHeight: Boolean = false): View? {
         val eid = badge.entity ?: return null
         val theme = ctx.theme
         val pill = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = px(38f)
-            setPadding(px(12f), px(6f), px(12f), px(6f))
+            if (fixedHeight) {
+                minimumHeight = px(36f)
+                setPadding(px(12f), 0, px(12f), 0)
+            } else {
+                minimumHeight = px(38f)
+                setPadding(px(12f), px(6f), px(12f), px(6f))
+            }
             background = GradientDrawable().apply {
                 cornerRadius = 999f * dp
                 setColor(theme.cardBackgroundColor)
@@ -2205,7 +2215,7 @@ class VitroView(
         if (showIcon) pill.addView(icon, LinearLayout.LayoutParams(px(18f), px(18f)).apply { marginEnd = px(8f) })
         fun line(sp: Float, weight: Int, color: Int) = TextView(context).apply {
             textSize = sp
-            typeface = VitroFonts.typeface(context, weight, sp)
+            cssTypeface = VitroFonts.typeface(context, weight, sp)
             setTextColor(color)
             includeFontPadding = false
             maxLines = 1
@@ -2236,6 +2246,7 @@ class VitroView(
         val tap = ActionConfig.parse(badge.raw.optJSONObject("tap_action"), "more-info")
         pill.setOnClickListener { ctx.performAction(tap, eid) }
         pill.bindHoldAction(ctx, ActionConfig.parse(badge.raw.optJSONObject("hold_action"), "none"), eid)
+        pill.bindDoubleTapAction(ctx, ActionConfig.doubleTap(badge.raw), eid)
         fun subscribe() = store.subscribe(eid) { _ -> ctx.main.post { render(store[eid]) } }
         var unsub: (() -> Unit)? = subscribe()
         pill.addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
@@ -2316,7 +2327,7 @@ class VitroView(
                 text = title
                 textSize = 15f
                 setTextColor(ctx.theme.primaryTextColor)
-                typeface = VitroFonts.typeface(context, Inter.MEDIUM, 15f)
+                cssTypeface = VitroFonts.typeface(context, Inter.MEDIUM, 15f)
                 setPadding(px(4f), 0, px(4f), 0)
             }, HaGridLayout.LayoutParams(columns))
         }
@@ -2327,26 +2338,89 @@ class VitroView(
                 continue
             }
             // An island in the slot is told its layout and height, as hui-card tells its card. A Mushroom card with
-            // collapsible controls has a row more while its entity is active, which HA's grid redraws as the state
-            // changes: this slot can't follow it yet, so the card's own height decides it (#1023).
-            val planned = HaGridSize.of(card, stateForBuild(card)).let { g ->
-                if (card.type in HaGridSize.MUSHROOM_BASE_CARDS && card.raw.optBoolean("collapsible_controls") &&
-                    card.raw.optJSONObject("grid_options")?.has("rows") != true && card.raw.optJSONObject("layout_options")?.has("grid_rows") != true
-                ) g.copy(rows = null) else g
-            }
-            val islandGrid = dev.glassworks.engine.vitro.cards.IslandGrid(planned.rows?.let { r -> r * (rowHeight + rowGap) - rowGap })
+            // collapsible controls has a row more while its entity is active (`getGridOptions`), which HA's grid redraws
+            // as the state changes: a native card's slot follows it ([followMushroomRows]). An island can't be told a
+            // new height yet, so there the card's own height decides it.
+            val collapsible = card.type in HaGridSize.MUSHROOM_BASE_CARDS && card.raw.optBoolean("collapsible_controls") &&
+                card.raw.optJSONObject("grid_options")?.has("rows") != true && card.raw.optJSONObject("layout_options")?.has("grid_rows") != true
+            val planned = HaGridSize.of(card, stateForBuild(card))
+            fun heightCss(rowSize: Double?) = rowSize?.let { r -> (r * (rowHeight + rowGap) - rowGap).toFloat().coerceAtLeast(0f) }
+            // A collapsible card's island sizes itself, until it answers getGridOptions (which follows its state).
+            val islandAnswered = dev.glassworks.engine.vitro.compat.IslandCardSizes.gridOptions(card.raw) != null
+            val islandGrid = dev.glassworks.engine.vitro.cards.IslandGrid(
+                if (collapsible && !islandAnswered) null else heightCss(planned.rowSize),
+                if (collapsible && !islandAnswered) null else planned.rowSize,
+                planned.columns,
+            )
             val built = buildCard(card, ctx, fillViewport = false, layout = "grid", islandGrid = islandGrid)
-            // A card that failed to build takes hui-error-card's size (its grid_options still apply), as in HA.
-            val size = if (built is ErrorCardView) HaGridSize.of(card.copy(type = ErrorCardView.TYPE), stateForBuild(card)) else planned
+            val inIsland = collapsible && !islandAnswered && islandsIn(built).isNotEmpty()
+            // A card that failed to build takes hui-error-card's size (its grid_options still apply), as in HA: never what
+            // the card answered in its island before (IslandCardSizes, by its config), which isn't the error card's.
+            val size = when {
+                built is ErrorCardView -> HaGridSize.of(card.copy(type = ErrorCardView.TYPE), stateForBuild(card), element = null)
+                inIsland -> planned.copy(rows = null)
+                else -> planned
+            }
             val cardView = wrapVisibility(card, built, ctx)
             slotCards[cardView] = card
             cacheCardAsLayer(cardView, card, ctx)
             startCamerasEarly(cardView)
-            val fixed = size.rows?.let { r -> px(r * (rowHeight + rowGap) - rowGap) }
+            val span = size.columns?.coerceAtMost(columns) ?: columns
+            val fixed = heightCss(size.rowSize)?.let { px(it) }
             // `grid-row: span var(--row-size, 1)`: a card with a fixed number of rows spans them.
-            grid.addView(cardView, HaGridLayout.LayoutParams(size.columns?.coerceAtMost(columns) ?: columns, fixed, size.rows ?: 1))
+            grid.addView(cardView, HaGridLayout.LayoutParams(span, fixed, size.rows ?: 1))
+            // An island's own card answers getGridOptions, as HA's grid section asks hui-card on each render: its slot
+            // follows the answer (Bubble Card's fraction of a row, a Mushroom template card's row per feature, HA's
+            // error card when the card's setConfig refused its config), and the page's slot height with it.
+            (islandsIn(built).singleOrNull() as? dev.glassworks.engine.vitro.cards.WebIslandCardView)
+                ?.takeIf { it.config.raw.toString() == card.raw.toString() }
+                ?.let { island ->
+                    island.onGridOptions = { options ->
+                        val next = HaGridSize.of(card, stateForBuild(card), options)
+                        val nextSpan = next.columns?.coerceAtMost(columns) ?: columns
+                        val nextCss = heightCss(next.rowSize)
+                        val lp = cardView.layoutParams as? HaGridLayout.LayoutParams
+                        val nextFixed = nextCss?.let { px(it) }
+                        if (lp == null || lp.span != nextSpan || lp.fixedHeight != nextFixed || lp.rowSpan != (next.rows ?: 1)) {
+                            cardView.layoutParams = HaGridLayout.LayoutParams(nextSpan, nextFixed, next.rows ?: 1)
+                        }
+                        island.setGridSlot(dev.glassworks.engine.vitro.cards.IslandGrid(nextCss, next.rowSize, next.columns))
+                    }
+                }
+            if (collapsible && !inIsland && built !is ErrorCardView) followMushroomRows(card, cardView, span, size.rows) { r -> px(r * (rowHeight + rowGap) - rowGap) }
         }
         return grid
+    }
+
+    /**
+     * A Mushroom card with `collapsible_controls` in a sections grid: its slot takes the rows `getGridOptions` gives
+     * for each state of its entity (the controls' row only while it's active, [HaGridSize.mushroomGrid]), as HA's grid
+     * sizes it again on every state. [rows] is the slot's rows as built; [height] gives the px a number of rows spans.
+     */
+    private fun followMushroomRows(card: CardConfig, slot: View, span: Int, rows: Int?, height: (Int) -> Int) {
+        val eid = card.entity ?: return
+        var current = rows
+        fun update() {
+            val next = HaGridSize.of(card, store[eid]).rows
+            if (next == current) return
+            current = next
+            slot.layoutParams = HaGridLayout.LayoutParams(span, next?.let(height), next ?: 1)
+        }
+        fun subscribe() = store.subscribe(eid) { _ -> post { update() } }
+        var unsub: (() -> Unit)? = subscribe()
+        slot.addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                // Back after a detach: listen again, and take the rows of what changed meanwhile.
+                if (unsub == null) {
+                    unsub = subscribe()
+                    update()
+                }
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                unsub?.invoke()
+                unsub = null
+            }
+        })
     }
 
     /**
@@ -2744,8 +2818,10 @@ class VitroView(
             // The card's setConfig throws for this config: HA draws hui-error-card in its place.
             HaErrorCardView(ctx, HaConfigErrors.of(card)!!)
         } else if (card.type in MUSHROOM_ENTITY_CARDS && card.entity == null) {
-            // Mushroom's entity cards render `nothing` without an `entity` (each card's render): an empty slot.
-            View(context)
+            // Mushroom's entity cards render `nothing` without an `entity` (each card's render): an empty slot, which
+            // still holds its grid cell (the card's getGridOptions). Its own class, not a bare View: a bare View in a
+            // grid is where a pinned or deferred card was taken out.
+            EmptyCardView(context)
         } else when (card.type) {
             // Layout containers
             "vertical-stack" -> stackHost(card, ctx, ::applyStackPadding, LinearLayout(context).apply {
@@ -2846,7 +2922,7 @@ class VitroView(
             "custom:layout-card" -> LayoutCardView(ctx, card, childBuilder)
             "custom:button-card" -> CustomButtonCardView(ctx, card)
             // Mushroom's empty card draws nothing outside the editor; it only holds its grid slot.
-            "custom:mushroom-empty-card" -> View(context)
+            "custom:mushroom-empty-card" -> EmptyCardView(context)
             "custom:swipe-card" -> SwipeCardView(ctx, card, childBuilder)
             "custom:weather-card" -> LegacyWeatherCardView(ctx, card)
             // Tier 3: Arbitrary unrecognized custom cards -> stripped Micro-Web Island
@@ -2883,10 +2959,11 @@ class VitroView(
      * [built] inside a [ContainedCard] when it's a card without [CardSurface]'s own guards (a heading, Mushroom's chips
      * and title, a stack or another container): a throw in its measure, layout, draw or touch shows HA's error card in
      * its slot, wherever the card sits. A [CardSurface] guards itself; a conditional's card was contained when it was
-     * built; a plain [View] (an empty slot) runs no card code.
+     * built; a plain [View] (an empty slot) and an [EmptyCardView] run no card code.
      */
     private fun contain(card: CardConfig, built: View, ctx: VitroCardContext): View = when {
-        built is CardSurface || built is ContainedCard || card.type == "conditional" || built.javaClass == View::class.java -> built
+        built is CardSurface || built is ContainedCard || card.type == "conditional" || built.javaClass == View::class.java ||
+            built is EmptyCardView -> built
         else -> ContainedCard(ctx, card.type, built) { errorCard(card, ctx) }
     }
 
@@ -3070,8 +3147,12 @@ class VitroView(
         postDelayed(periodicTick, delay)
     }
 
+    /** Asks for the window's surface again when Android dropped it and the screen stopped changing (#1318). */
+    private val surfaceRecovery = SurfaceRecovery(this)
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        surfaceRecovery.attach()
         tidyMoreInfo()
         scheduleTick()
         // Back on screen after fonts changed elsewhere, or after another dashboard took the font loader (which drops
@@ -3081,6 +3162,7 @@ class VitroView(
     }
 
     override fun onDetachedFromWindow() {
+        surfaceRecovery.detach()
         removeCallbacks(periodicTick)
         super.onDetachedFromWindow()
         // A detach can cut a sheet's exit short (its animation is cancelled, so it never calls back): finish it here.
@@ -3210,8 +3292,9 @@ class VitroView(
         /** A badge's text: `name · state` when the name shows, else the formatted state (`21.5 °C`, `Closed`). */
         fun badgeText(badge: CardConfig, s: EntityState?): String {
             val raw = badge.raw
-            val name = badge.name(s) ?: s?.displayName ?: badge.entity.orEmpty()
-            val showName = raw.optBoolean("show_name", badge.name(s) != null)
+            val configured = badge.name(s)?.ifEmpty { null }
+            val name = configured ?: s?.displayName ?: badge.entity.orEmpty()
+            val showName = raw.optBoolean("show_name", configured != null)
             val showState = raw.optBoolean("show_state", true)
             val state = s?.formattedState() ?: "…"
             return when {
@@ -3227,9 +3310,10 @@ class VitroView(
          */
         fun badgeLines(badge: CardConfig, s: EntityState?): Pair<String?, String?> {
             val raw = badge.raw
-            val showName = raw.optBoolean("show_name", badge.name(s) != null)
+            val configured = badge.name(s)?.ifEmpty { null }
+            val showName = raw.optBoolean("show_name", configured != null)
             val showState = raw.optBoolean("show_state", true)
-            val name = if (showName) badge.name(s) ?: s?.displayName ?: badge.entity.orEmpty() else null
+            val name = if (showName) configured ?: s?.displayName ?: badge.entity.orEmpty() else null
             // `show_state: false` hides the state even when no name shows (an icon-only badge).
             val state = if (showState) s?.formattedState() ?: "…" else null
             return name to state

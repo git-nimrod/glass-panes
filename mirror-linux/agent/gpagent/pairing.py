@@ -35,7 +35,7 @@ def pretty(code: str) -> str:
 def payload_problem(url: str, token: str, key: str) -> str | None:
     """None when what Home Assistant sent is acceptable, otherwise a short reason."""
     if not _PLAYER.match(url):
-        return "the page address is not a Glass Panes player address"
+        return "the page address is not a Lemon Glass Panes player address"
     if not _TOKEN.match(token):
         return "the login is not in the expected form"
     if not _KEY.match(key):

@@ -382,7 +382,7 @@ function Finish-Setup {
     Write-Host "  The mirror is not on Wi-Fi. Run again with -SetupOnly -WifiSsid `"<your network>`" (or join with scrcpy)." -ForegroundColor Yellow
   }
   Write-Host "`nNow pair it: the mirror shows a six-digit code." -ForegroundColor Cyan
-  Write-Host ("In Home Assistant: Glass Panes (sidebar) > Mirrors > Add mirror > Pair with a code. Type the code" + $(if ($ip) { " and the address $ip" } else { " and the mirror's address" }) + ".")
+  Write-Host ("In Home Assistant: Lemon Glass Panes (sidebar) > Mirrors > Add mirror > Pair with a code. Type the code" + $(if ($ip) { " and the address $ip" } else { " and the mirror's address" }) + ".")
 }
 
 # Files in this same folder (a test package, or downloads put next to the installer) are used as they are: the image files after the
@@ -392,7 +392,7 @@ if (-not $AppApk) {
   $nextApk = Get-ChildItem -Path $Here -Filter "mirror-kiosk-v*.apk" -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
   if ($nextApk) { $AppApk = $nextApk.FullName }
 }
-Write-Host "`nGlass Panes mirror installer" -ForegroundColor Cyan
+Write-Host "`nLemon Glass Panes mirror installer" -ForegroundColor Cyan
 if ($Guided -and -not $WifiSsid) {
   $WifiSsid = (Read-Host "Name of the Wi-Fi network the mirror should join (leave empty to skip)").Trim()
   if ($WifiSsid -and -not $WifiHidden) { $WifiHidden = ((Read-Host "Is it a hidden network? (y/N)").Trim() -match '^[yY]') }
@@ -466,9 +466,9 @@ if ($NoFlash) {
 }
 
 # confirm, then flash
-Write-Host "`n*** This ERASES the mirror and installs Glass Panes. It cannot be undone. ***" -ForegroundColor Red
+Write-Host "`n*** This ERASES the mirror and installs Lemon Glass Panes. It cannot be undone. ***" -ForegroundColor Red
 Write-Host "Connect the USB cable and put the mirror in fastboot: with the power switch off, hold VOL- and switch it on, keep"
-Write-Host "holding about 5 seconds (the screen stays black). A mirror already running Glass Panes: adb reboot bootloader."
+Write-Host "holding about 5 seconds (the screen stays black). A mirror already running Lemon Glass Panes: adb reboot bootloader."
 $go = Read-Host "Type FLASH to continue, anything else to stop"
 if ($go -ne "FLASH") { Write-Host "Stopped. Nothing was flashed. userdata-yours.sparse is ready whenever you are."; exit 0 }
 

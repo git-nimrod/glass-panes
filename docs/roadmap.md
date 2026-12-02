@@ -8,11 +8,15 @@ These items were on earlier versions of this page and have shipped:
 
 | Item | Shipped in | Where to read about it |
 |---|---|---|
-| Bluetooth proxy | Mirror app 0.13.0 | [Getting started: Voice and Bluetooth proxy](getting-started.md#voice-and-bluetooth-proxy-mirror-app-0130) |
-| Voice assistant with an on-mirror wake word | Mirror app 0.13.0 | Same section |
+| Bluetooth proxy | Mirror app 0.13.0 | [Voice assistant, wake word and Bluetooth proxy](voice-and-bluetooth.md) |
+| Voice assistant with an on-mirror wake word | Mirror app 0.13.0 | Same guide |
+| Swipe between panes and gesture setup | Mirror app 1.0.0, Linux kiosk 0.1.0 | [Swipe between panes](swipes.md) |
+| Live cameras on a pane | Mirror app 1.0.0 | [Live cameras on a pane](cameras.md) |
+| Home Assistant dashboards on a pane, drawn natively on the 2AO | v1.0.0, Mirror app 1.0.0 | [Show a Home Assistant dashboard on the mirror](dashboards.md) |
+| Videos and pictures full screen from Home Assistant | Mirror app 1.0.0, Linux kiosk 0.1.0 | [Show videos and pictures on the mirror](screen-player.md) |
 | Screen on/off switch and quiet hours | v0.13.0, Mirror app 0.13.0 | [Getting started: Quiet hours](getting-started.md#quiet-hours-screen-off-at-night) |
 | Brightness that follows a light sensor | v0.13.0 (blueprint) | [Getting started: Recipe](getting-started.md#recipe-show-the-pane-when-someone-walks-up) |
-| Glass Panes on the Mirror 1.1 (NXP board) | v1.0.0, Linux kiosk 0.1.0 | [Installing Glass Panes on a Mirror 1.1](mirror-linux/install.md) |
+| Lemon Glass Panes on the Mirror 1.1 (NXP board) | v1.0.0, Linux kiosk 0.1.0 | [Installing Lemon Glass Panes on a Mirror 1.1](mirror-linux/install.md) |
 | Fastboot on Linux | Guide | [fastboot-linux.md](mirror-app/fastboot-linux.md) |
 
 The full lists are in the [release notes](release-notes/).
@@ -30,11 +34,11 @@ Each item has a status:
 | A direct music player in the app (DLNA or Sendspin), so Music Assistant reaches the mirror without Home Assistant in between | Not started | |
 | A page per board revision: what works, with the exact files and commands | Not started | |
 | Casting from phones and computers, iPhones included | Not started | The mirror app already has an FCast receiver (the open protocol Grayjay uses), switched off: FCast works only from Android and desktop apps, so it waits until iPhones can cast too (AirPlay or Google Cast). |
-| Lower memory use on the mirror | In progress | The mirror has under 1 GB of memory. App 1.0.0 draws most widgets with Android's own views to save memory. |
+| Lower memory use on the mirror | In progress | The mirror has under 1 GB of memory. App 1.0.0 draws most widgets with Android's own views to save memory. What you can do today: [Keep the mirror running smoothly](performance.md). |
 
 ## Mirror 1.1 (NXP board)
 
-The two kinds of mirror run different software and answer the same control calls, so Home Assistant, the builder and the player work the same with both. The Android mirror (FCC ID `2AOSD-RLSYM1R0`) runs the Mirror Kiosk app. The Mirror 1.1 (FCC ID `VPYLBEE5HY1MW`) runs the community LemonadeMirror Linux port with the Glass Panes kiosk on top. The projects it builds on are listed on the [compatibility page](compatibility.md#other-boards-and-write-ups).
+The two kinds of mirror run different software and answer the same control calls, so Home Assistant, the builder and the player work the same with both. The Android mirror (FCC ID `2AOSD-RLSYM1R0`) runs the Mirror Kiosk app. The Mirror 1.1 (FCC ID `VPYLBEE5HY1MW`) runs the community LemonadeMirror Linux port with the Lemon Glass Panes kiosk on top. The projects it builds on are listed on the [compatibility page](compatibility.md#other-boards-and-write-ups).
 
 If you have a Mirror 1.1:
 - Try the kiosk and report what worked, what did not, and how long the first page took to show.

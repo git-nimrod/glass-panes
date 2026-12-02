@@ -1,12 +1,12 @@
-Linux kiosk 0.1.0 is the first release of the Glass Panes kiosk for the Mirror 1.1, the Lululemon Studio mirror with the NXP board
+Linux kiosk 0.1.0 is the first release of the Lemon Glass Panes kiosk for the Mirror 1.1, the Lululemon Studio mirror with the NXP board
 (FCC ID `VPYLBEE5HY1MW`). It comes built into the **lemon glass VPY** image (LemonadeMirror with the kiosk already on it), or
 installs on top of the community's LemonadeMirror port with one command over SSH. Then you pair the mirror in Home Assistant like any
-other Glass Panes mirror.
+other Lemon Glass Panes mirror.
 
 > [!IMPORTANT]
 > Getting the image or LemonadeMirror onto the mirror means opening the case. The guide links to
 > [jmurzy/mirror1.1](https://github.com/jmurzy/mirror1.1) and the [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror)
-> docs for that part. You also need the Glass Panes integration **1.0.0 or newer**.
+> docs for that part. You also need the Lemon Glass Panes integration **1.0.0 or newer**.
 
 ## Install
 
@@ -20,7 +20,7 @@ sudo apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/git
 ```
 
 The full guide, with pairing, updates and how to undo the install, is
-[Installing Glass Panes on a Mirror 1.1](https://github.com/git-nimrod/glass-panes/blob/main/docs/mirror-linux/install.md).
+[Installing Lemon Glass Panes on a Mirror 1.1](https://github.com/git-nimrod/glass-panes/blob/main/docs/mirror-linux/install.md).
 
 ## Features
 
@@ -46,7 +46,7 @@ The kiosk builds on the work of the people who got Linux running on this board i
 [jmurzy/mirror1.1](https://github.com/jmurzy/mirror1.1), ikiiftekhar2 for
 [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror) and gouda-percha for
 [Making Lululemonade](https://failedattempts.neocities.org/). Thanks also to @aguilaair from [Glassworks](https://github.com/GlassworksHQ/glassworks), who shared Vitro,
-the renderer that native panes on the Android mirror are built on, and Kiln, the Glassworks web installer for the Glass Panes Android image,
+the renderer that native panes on the Android mirror are built on, and Kiln, the Glassworks web installer for the Lemon Glass Panes Android image,
 and to the Discord testers who ran this on their mirrors first. None of this would exist without them.
 
 ## Known limits

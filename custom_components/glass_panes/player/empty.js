@@ -9,7 +9,7 @@ export const NOTICE_MINUTES = 5;
 /** The words to show for this pane, or '' when the pane is fine. Pure. */
 export function emptyNotice(pane) {
   if (pane && Array.isArray(pane.widgets) && pane.widgets.length === 0) {
-    return 'Connected. The pane “' + (pane.name || pane.id || '') + '” has nothing on it yet. Open Glass Panes in Home Assistant and add some widgets.';
+    return 'Connected. The pane “' + (pane.name || pane.id || '') + '” has nothing on it yet. Open Lemon Glass Panes in Home Assistant and add some widgets.';
   }
   return '';
 }

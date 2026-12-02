@@ -5,11 +5,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing the Glass Panes beta. **Never paste access tokens, webhook addresses or other secrets here.** Blur or remove entity names you would rather not share.
+        Thanks for testing the Lemon Glass Panes beta. **Never paste access tokens, webhook addresses or other secrets here.** Blur or remove entity names you would rather not share.
   - type: input
     id: version
     attributes:
-      label: Glass Panes version
+      label: Lemon Glass Panes version
       description: HACS shows it, or `manifest.json` in `custom_components/glass_panes/`. For example 0.10.0.
     validations:
       required: true

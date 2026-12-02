@@ -4,7 +4,7 @@
 
 On a mirror running the lemon glass panes 2AO image (or mirror-android-3), the app is built into Android and installs its own updates. You do not need a computer:
 
-1. In Home Assistant, open **Settings > Updates** (or your mirror's device page under **Settings > Devices & services > Glass Panes**).
+1. In Home Assistant, open **Settings > Updates** (or your mirror's device page under **Settings > Devices & services > Lemon Glass Panes**).
 2. A new app release shows up as **Mirror app** on the mirror's device. Press **Install**.
 3. Home Assistant downloads the app from the project's GitHub release, checks its SHA-256 and that it is signed with the project's release key, and sends it to the mirror over your home network. The mirror checks it again, installs it, and restarts the app after about a minute.
 
@@ -97,9 +97,9 @@ It keeps the page address, the login, the webhook id, the control key and the pr
 
 ## Update the Home Assistant side
 
-The Glass Panes integration updates through HACS, and it works separately from the app:
+The Lemon Glass Panes integration updates through HACS, and it works separately from the app:
 
-1. In Home Assistant, open **HACS**, find **Glass Panes**, open the three-dot menu and choose **Redownload**. Pick the newest version.
+1. In Home Assistant, open **HACS**, find **Lemon Glass Panes**, open the three-dot menu and choose **Redownload**. Pick the newest version.
 2. Restart Home Assistant if the release notes say to. A release that adds new Python parts needs a restart.
 3. Reload the builder page once (Ctrl+F5).
 

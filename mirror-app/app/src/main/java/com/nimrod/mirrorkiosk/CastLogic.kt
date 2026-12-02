@@ -190,7 +190,7 @@ object CastLogic {
     fun versionBody(): String = "{\"version\":$VERSION}"
 
     fun initialBody(name: String, appVersion: String): String =
-        "{\"displayName\":" + q(name) + ",\"appName\":\"Glass Panes\",\"appVersion\":" + q(appVersion) + "}"
+        "{\"displayName\":" + q(name) + ",\"appName\":\"Lemon Glass Panes\",\"appVersion\":" + q(appVersion) + "}"
 
     /** PlaybackUpdateMessage: generationTime (ms), state, time, duration (s), speed. */
     fun playbackUpdate(nowMs: Long, state: Int, timeS: Double, durationS: Double, speed: Double): String =

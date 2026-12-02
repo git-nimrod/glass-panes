@@ -87,6 +87,12 @@ class HaDashboardClient(
     private val configRetryMs: LongArray = CONFIG_RETRY_MS,
     /** A GET's answer (null when unreadable), off the socket's threads: [BubbleModules]' legacy file. */
     private val fileProbe: (url: String) -> BubbleModules.FileProbe? = BubbleModules::probe,
+    /**
+     * Where the client's timed work runs ([schedule]: keep-alive pings and their checks, registry refetches, config
+     * retries): runs the block after the delay and says whether it took it. Null, as on a panel: the client's own timer
+     * thread. A test passes a clock it moves itself.
+     */
+    private val scheduler: ((delayMs: Long, block: () -> Unit) -> Boolean)? = null,
 ) {
     interface Listener {
         fun onConnected(haVersion: String) {}
@@ -773,7 +779,9 @@ class HaDashboardClient(
 
     /** A new connection: every held subscription goes out on it. */
     private fun resendHeld() {
-        for (h in held.toList()) sendHeld(h)
+        // Copied through toArray, not toList(): a card may stop its subscription on another thread meanwhile, and toList()
+        // of a one-element set throws when that element goes between its size and next() (#1132).
+        for (h in ArrayList(held)) sendHeld(h)
     }
 
     /** How many held subscriptions are live (tests). */
@@ -1024,11 +1032,13 @@ class HaDashboardClient(
                     handleIncoming(JSONObject(raw))
                 }
             } catch (e: Exception) {
-                if (!closed.get()) listener.onDisconnected(e.message ?: e.javaClass.simpleName)
+                if (!closed.get()) contained("disconnect") { listener.onDisconnected(e.message ?: e.javaClass.simpleName) }
             } finally {
                 watchdog?.interrupt()
                 runCatching { ws?.close() }
-                failOutstanding()
+                // A throw while a connection ends is reported, never the reader's end: a reader that dies here never
+                // reconnects, and the panel stays offline until the app restarts (#1132).
+                contained("connection end") { failOutstanding() }
             }
             if (closed.get()) break
             try {
@@ -1056,7 +1066,10 @@ class HaDashboardClient(
                 authenticated = false
                 socket = null
                 entitySubs = null
-                orphaned = pending.keys.toList()
+                // Copied through toArray: the writer (a failed send) and the pong check remove from `pending` without
+                // this lock, and toList() of a one-entry key set reads its size, then next(), which throws when that
+                // entry went in between (#1132).
+                orphaned = ArrayList(pending.keys)
                 subscriptions.clear()
             }
         }
@@ -1124,8 +1137,12 @@ class HaDashboardClient(
         tokenProvider(force, done)
     }
 
-    /** Runs [block] after [delayMs] on the client's timer; false (and nothing runs) once the client is closed. */
+    /**
+     * Runs [block] after [delayMs] on the client's timer (or its [scheduler]); false (and nothing runs) once the client
+     * is closed.
+     */
     private fun schedule(delayMs: Long, block: () -> Unit): Boolean {
+        scheduler?.let { s -> return !closed.get() && s(delayMs) { if (!closed.get()) runCatching(block) } }
         val t = synchronized(registryLock) {
             // Checked under the lock close() takes to stop the timer: a closed client starts no new one.
             if (closed.get()) return false

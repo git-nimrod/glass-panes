@@ -1,11 +1,11 @@
 # Lululemon Studio mirror, part 1: install Android
 
-This guide puts Glass Panes on a **Lululemon Studio mirror** ("Model One", formerly Mirror.co). It replaces the mirror's own software with Android 6.0.1 and the Glass Panes Mirror app, using the **lemon glass panes 2AO** image (`lemonglass-panes-2ao-v1.0.1226`; earlier versions were called `mirror-android-1` to `mirror-android-3`).
+This guide puts Lemon Glass Panes on a **Lululemon Studio mirror** ("Model One", formerly Mirror.co). It replaces the mirror's own software with Android 6.0.1 and the Lemon Glass Panes Mirror app, using the **lemon glass panes 2AO** image (`lemonglass-panes-2ao-v1.0.1226`; earlier versions were called `mirror-android-1` to `mirror-android-3`).
 
 Summary: **put the mirror in fastboot, double-click the installer, then pair the mirror in Home Assistant.** The installer downloads what it needs (Google's `adb` and `fastboot`, and the image), checks every file, makes the mirror trust your computer's own adb key, flashes the mirror, joins your Wi-Fi and shows the pairing code. You do not install anything first, build anything, or tap anything on the mirror. (Fastboot is a mode of the mirror's bootloader in which it waits for your computer to send it files.)
 
 > [!TIP]
-> **Installing from a web page:** [Kiln](https://kiln.glassworks.dev/lululemon-mirror), the installer made by the Glassworks project, installs the Glass Panes Android image from Chrome or Edge, with no download or script on your computer. It is a separate project in beta: follow its own steps. The pairing at the end (step 5) is the same.
+> **Installing from a web page:** [Kiln](https://kiln.glassworks.dev/lululemon-mirror), the installer made by the Glassworks project, installs the Lemon Glass Panes Android image from Chrome or Edge, with no download or script on your computer. It is a separate project in beta: follow its own steps. The pairing at the end (step 5) is the same.
 
 With the lemon glass panes 2AO image the app is built in, so you **don't need part 2**. [Part 2: install the app](install-app-lululemon-studio.md) is only for mirrors still on images 1 or 2.
 
@@ -19,7 +19,7 @@ With the lemon glass panes 2AO image the app is built in, so you **don't need pa
 
 ## Step 0: make sure your mirror has the right board
 
-**Do this before you buy, open or flash anything.** These images are built for the Qualcomm **MSM8916** board (`MIR63A0-00-P1`, tested on RevP21). Other owners report that some newer mirrors use a different NXP-based board (i.MX8M Mini). That board needs different software, **and these images will not work on it**. Flashing the wrong image can leave a mirror that will not start.
+**Do this before you buy, open or flash anything.** Flashing replaces Lululemon's software, and there's no self-serve way back yet: see [Going back to stock](https://lemon.glass/guides/#doc/mirror/back-to-stock) on lemon.glass. These images are built for the Qualcomm **MSM8916** board (`MIR63A0-00-P1`, tested on RevP21). Other owners report that some newer mirrors use a different NXP-based board (i.MX8M Mini). That board needs different software, **and these images will not work on it**. Flashing the wrong image can leave a mirror that will not start.
 
 - **Sticker on the main board** (near the micro-USB and Ethernet end): `MIR63A0-00-P1`, ideally `RevP21`. If it says anything else, stop and [report what yours says](https://github.com/git-nimrod/glass-panes/issues/new/choose).
 - **The FCC ID on the back sticker** (near where the power cable goes in): `2AOSD-RLSYM1R0` is the board these images are for. If the sticker says **"Contains: FCC ID `VPYLBEE5HY1MW`"** it is the newer NXP board, and these images will not work. Community projects exist for that board: see [Other boards and write-ups](../compatibility.md#other-boards-and-write-ups).
@@ -35,7 +35,7 @@ Older units are more likely to have the Qualcomm board, and later-production uni
 | A mirror | Model One with the **MIR63A0-00-P1 RevP21** board. The sticker is on the main board near the micro-USB and Ethernet end. (The "FW AD V1.01" sticker is **not** the board id.) RevP18, RevP19 and RevP20 units on newer stock software have also worked (see [which mirrors work](../compatibility.md#which-mirrors-work)) |
 | Cable and computer | A **data** micro-USB cable (many cables only charge) and a Windows computer with an internet connection. Nothing to install first: the installer fetches Google's `adb` and `fastboot` itself if they aren't there. [scrcpy](https://github.com/Genymobile/scrcpy) is optional |
 | The installer | One download: **[Glass-Panes-Mirror-Installer.zip](https://github.com/git-nimrod/glass-panes/releases/download/lemonglass-panes-2ao-v1.0.1226/Glass-Panes-Mirror-Installer.zip)**. It downloads the image itself (about 1.2 GB). No Git, GitHub account or programming tools needed |
-| Home Assistant | Glass Panes 1.0.0 or newer, for pairing at the end |
+| Home Assistant | Lemon Glass Panes 1.0.0 or newer, for pairing at the end |
 | Time | About an hour, most of it opening the mirror. The first boot after flashing takes about 5 minutes |
 
 ## 1. Open the mirror and find the buttons
@@ -134,28 +134,28 @@ To test the installer without changing the mirror, run it with `-NoFlash` first:
 
 ## 5. Pair it in Home Assistant
 
-In Home Assistant, open **Glass Panes** in the sidebar, then **Mirrors > Add mirror > Pair with a code**. Type the six-digit code from the mirror's screen and the address the installer printed. Home Assistant sets the mirror up, including its login.
+In Home Assistant, open **Lemon Glass Panes** in the sidebar, then **Mirrors > Add mirror > Pair with a code**. Type the six-digit code from the mirror's screen and the address the installer printed. Home Assistant sets the mirror up, including its login.
 
 App updates now come from Home Assistant: the mirror's **Mirror app** update entity installs them, with no cable.
 
 ## 6. Set up gestures (optional)
 
-To change panes with a swipe of your arm or hand, stand where you usually stand in front of the mirror and, in Home Assistant, open **Glass Panes > Mirrors > Settings > Gestures**. Switch on **Swipe between panes**, then press **Set up gestures**. The mirror's own screen takes it from there: stand still for a moment, then swipe towards your left and right ten times each, then flick your hand. It works out how the camera is turned and how far and fast you swipe, and keeps only those numbers, never a picture. Anyone else in the house can run it too, and each run adds to what the mirror knows.
+To change panes with a swipe of your arm or hand, stand where you usually stand in front of the mirror and, in Home Assistant, open **Lemon Glass Panes > Mirrors > Settings > Gestures**. Switch on **Swipe between panes**, then press **Set up gestures**. The mirror's own screen takes it from there: stand still for a moment, then swipe towards your left and right ten times each, then flick your hand. It works out how the camera is turned and how far and fast you swipe, and keeps only those numbers, never a picture. Anyone else in the house can run it too, and each run adds to what the mirror knows.
 
 ## What to expect
 
 - **The first boot is slow:** about 5 minutes before the pairing code shows.
 - **The picture is already upright** and the screen stays on. There's no lock screen and no "which home screen" prompt.
 - **Wi-Fi after a cold power-on** can take a couple of minutes. The first attempt can fail once, then Android tries again by itself.
-- **A soft reboot can leave stripes in the text.** A full power cut fixes it. The Glass Panes app also turns off the display feature that causes it.
-- **Android's time zone stays on UTC.** Glass Panes shows Home Assistant's time zone, so you do not need to change it.
+- **A soft reboot can leave stripes in the text.** A full power cut fixes it. The Lemon Glass Panes app also turns off the display feature that causes it.
+- **Android's time zone stays on UTC.** Lemon Glass Panes shows Home Assistant's time zone, so you do not need to change it.
 - **The screen goes fully dark** with Home Assistant's **Screen** switch or quiet hours, with no backlight glow. To cut power completely, use a smart plug.
 - **adb over the network** only works if you chose `-NetworkAdb`. Unplug the USB cable first: while USB is connected, Android gives the approval to USB and the network shows `unauthorized`. A "failed to authenticate" line before `device` is expected.
 - There is **no root** (`adb` runs as the `shell` user).
 
 ## Install by hand
 
-Use this on Linux, or to flash without the installer. Flashed by hand, the image trusts the shared **Glass Panes project key** instead of yours, so your computer has to use that key.
+Use this on Linux, or to flash without the installer. Flashed by hand, the image trusts the shared **Lemon Glass Panes project key** instead of yours, so your computer has to use that key.
 
 **1. Check the files.** In PowerShell, run `Get-FileHash .\system.img -Algorithm SHA256` and the same for `userdata.sparse`, and compare both with `SHA256SUMS`. On Linux: `sha256sum -c --ignore-missing SHA256SUMS`. If either one is different, stop and download it again.
 
@@ -219,7 +219,7 @@ The 2AO image is a **fresh install**: its userdata carries your own adb key and 
 - **The mirror didn't join Wi-Fi:** check the name and password, then run `.\install-mirror.ps1 -SetupOnly -WifiSsid "Your network"`.
 - **Still stuck:** open an issue and say which board revision and software version you have.
 
-Report results for other board revisions or firmware in a Glass Panes issue. Do not post your mirror's serial number.
+Report results for other board revisions or firmware in a Lemon Glass Panes issue. Do not post your mirror's serial number.
 
 ## Next
 

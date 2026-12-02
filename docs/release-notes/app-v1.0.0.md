@@ -1,6 +1,6 @@
 ## Mirror app 1.0.0
 
-Mirror app 1.0.0 is a big step for the mirror itself: a screen that follows presence on the mirror, swiping between panes, live cameras on a pane, presence that works in a dim room, voice timers and follow-up questions, drawing at the screen's full resolution, and a native renderer that uses a lot less memory. It goes with **Glass Panes v1.0.0**.
+Mirror app 1.0.0 is a big step for the mirror itself: a screen that follows presence on the mirror, swiping between panes, live cameras on a pane, presence that works in a dim room, voice timers and follow-up questions, drawing at the screen's full resolution, and a native renderer that uses a lot less memory. It goes with **Lemon Glass Panes v1.0.0**.
 
 ### Screen follows presence
 
@@ -26,7 +26,7 @@ Mirror app 1.0.0 is a big step for the mirror itself: a screen that follows pres
 
 ### Full-resolution drawing
 
-The player is drawn at one CSS pixel per screen pixel now. Before, the browser engine laid out the page at 720x1280 and the player scaled its 1080x1920 canvas down to fit, so lines and letter edges fell between real pixels. This only applies to the Glass Panes page; other pages keep Android's normal scale.
+The player is drawn at one CSS pixel per screen pixel now. Before, the browser engine laid out the page at 720x1280 and the player scaled its 1080x1920 canvas down to fit, so lines and letter edges fell between real pixels. This only applies to the Lemon Glass Panes page; other pages keep Android's normal scale.
 
 ### Reliability
 

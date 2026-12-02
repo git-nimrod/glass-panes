@@ -26,6 +26,7 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -41,7 +42,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     await async_setup_controls(hass, entry, async_add_entities, "switch", SwipeBetweenPanes.suffix, SwipeBetweenPanes)
     # "Casting from phones" (CastingFromPhones, below) is held back from 1.0 (owner, Nov 30, 2026): only Android and desktop apps
     # speak FCast, no iPhone app does. It is on the roadmap; the mirror's receiver stays in the app, off, until then.
-    for cls in (DisplayBluetoothProxy, DisplayVoice, DisplayWakeWord):
+    for cls in (DisplayBluetoothProxy, DisplayVoice, DisplayWakeWord, EsphomeLock):
         await async_setup_controls(hass, entry, async_add_entities, "switch", cls.suffix, cls)
 
 
@@ -202,6 +203,35 @@ class CastingFromPhones(MirrorControl, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._command(lambda: self._manager.mirror_cast(self._display_id, "fcast", {"on": 0}))
+
+
+class EsphomeLock(MirrorControl, SwitchEntity):
+    """On (the mirror's default): the mirror's ESPHome port (6053) takes connections only from the Home Assistant address it was paired
+    with. Switch it off when Home Assistant reaches the mirror from another address (paired through a domain name or a reverse proxy),
+    or the ESPHome integration cannot connect. A setting, so it sits under Configuration. Any kiosk with the esphome capability."""
+
+    suffix = "esphome_lock"
+    _attr_name = "ESPHome lock"
+    _attr_icon = "mdi:lock-check"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def _esphome(self) -> dict[str, Any]:
+        return (self._status or {}).get("esphome") or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or (mirror_lib.can(self._status, "esphome") and isinstance(self._esphome().get("lock_to_ha"), bool)))
+
+    @property
+    def is_on(self) -> bool | None:
+        on = self._esphome().get("lock_to_ha")
+        return on if isinstance(on, bool) else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_esphome_lock(self._display_id, True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_esphome_lock(self._display_id, False))
 
 
 class EsphomeFeature(MirrorControl, SwitchEntity):

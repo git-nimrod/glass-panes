@@ -41,6 +41,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import dev.glassworks.engine.vitro.ui.cssTypeface
 
 /**
  * The entities-card rows whose control isn't a switch, as HA's frontend (20261028.5) draws them inside
@@ -73,7 +74,8 @@ internal object EntityRowControls {
 
     /**
      * The control for [row]'s domain, or null when it isn't one of [DOMAINS]. [name] is the row's name as HA's
-     * `formatEntityName` gives it (the dropdown's label, TalkBack's labels); [rowContentWidth] the row's width inside
+     * `formatEntityName` gives it, or the entity's name when `name: ""` hides it (TalkBack's labels, and the dropdown's
+     * label unless the name is hidden); [rowContentWidth] the row's width inside
      * its padding, which `hui-generic-entity-row`'s flex layout shares between the name and a slider.
      */
     fun build(ctx: VitroCardContext, row: EntityRowConfig, name: () -> String, rowContentWidth: () -> Int): Control? =
@@ -136,7 +138,7 @@ internal object EntityRowControls {
             val sp = ctx.scaledSp(cssPx)
             textSize = sp
             setTextColor(color)
-            typeface = VitroFonts.typeface(ctx.context, weight, sp)
+            cssTypeface = VitroFonts.typeface(ctx.context, weight, sp)
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -163,11 +165,20 @@ internal object EntityRowControls {
             if (last) marginEnd = -(6.83f * ctx.dp).roundToInt()
         }
 
+    /**
+     * A disabled `ha-button`: its label in `--ha-color-on-disabled-quiet`, and the whole button at half opacity, the
+     * Web Awesome button's `:host([disabled]) { opacity: 0.5 }` (HA's own `.button.disabled { opacity: 1 }` resets only
+     * the inner button). The device run measured it: a disabled "Press" is #5e5e5e at 50 % on the card.
+     */
     private fun setEnabled(ctx: VitroCardContext, button: TextView, enabled: Boolean, color: Int) {
         button.isEnabled = enabled
         button.isClickable = enabled
         button.setTextColor(if (enabled) color else disabledText(ctx))
+        button.alpha = if (enabled) 1f else DISABLED_BUTTON_OPACITY
     }
+
+    /** Web Awesome's disabled button opacity. */
+    private const val DISABLED_BUTTON_OPACITY = 0.5f
 
     /** One button whose [label] and [press] are the domain's; disabled while the entity is unavailable. */
     private fun singleButton(
@@ -221,10 +232,11 @@ internal object EntityRowControls {
             run.text = row.actionName ?: HaText.ui("ui.card.script.run")
             run.contentDescription = "${run.text} ${name()}".trim()
             setEnabled(ctx, run, s != null && s.state != "unavailable" && canRun(s), brandText(ctx))
-            // The last visible button reaches past the row's content.
-            (cancel.layoutParams as LinearLayout.LayoutParams).marginEnd =
-                if (showRun) 0 else -(6.83f * ctx.dp).roundToInt()
-            cancel.requestLayout()
+            // The last visible button reaches past the row's content. Set through setLayoutParams, which resolves an end
+            // margin into the right one (changed in place, an update would keep the margin of the first bind).
+            cancel.layoutParams = (cancel.layoutParams as LinearLayout.LayoutParams).apply {
+                marginEnd = if (showRun) 0 else -(6.83f * ctx.dp).roundToInt()
+            }
         })
     }
 
@@ -337,7 +349,8 @@ internal object EntityRowControls {
         }
         return Control(field, hideName = true, rowHeightDp = 56f, update = { s ->
             current = s
-            field.label.text = name()
+            // The field's visible label is the drawn name: `name: ""` or `name: []` leaves it empty. name() is the spoken one.
+            field.label.text = if (row.nameFor(s) == "") "" else name()
             val opts = options(s)
             field.value.text = when {
                 s == null -> ""
@@ -737,7 +750,7 @@ internal object EntityRowControls {
             setPadding(0, 0, 0, 0)
             val sp = ctx.scaledSp(14f)
             textSize = sp
-            typeface = VitroFonts.typeface(ctx.context, Inter.REGULAR, sp)
+            cssTypeface = VitroFonts.typeface(ctx.context, Inter.REGULAR, sp)
             includeFontPadding = false
             setTextColor(ctx.theme.primaryTextColor)
             gravity = Gravity.END or Gravity.CENTER_VERTICAL

@@ -530,7 +530,7 @@ class Manager:
             self.draft_store.drafts.pop(draft_id, None)
             await self.draft_store.async_save()
         return [], {"pane": pane_id, "name": pane["name"], "widgets": len(pane["widgets"]), "replaced": bool(replace),
-                    "next": "Open Glass Panes in the sidebar to see it and edit it by hand, or show it on a display with show_pane."}
+                    "next": "Open Lemon Glass Panes in the sidebar to see it and edit it by hand, or show it on a display with show_pane."}
 
     async def discard_draft(self, draft_id: Any) -> bool:
         async with self._lock:
@@ -893,10 +893,10 @@ class Manager:
                 await self._remove_login(record)                  # replacing: the old token stops working
             # read-only: it can see everything a pane shows and change nothing in the house; the one change it makes, the pane it shows
             # after a swipe, goes through Glass Panes' own address for its own display only (api.DisplayPaneView)
-            user = await self.hass.auth.async_create_user(f"Glass Panes: {record['name']}"[:80], group_ids=[GROUP_ID_READ_ONLY], local_only=True)
+            user = await self.hass.auth.async_create_user(f"Lemon Glass Panes: {record['name']}"[:80], group_ids=[GROUP_ID_READ_ONLY], local_only=True)
             try:
                 refresh = await self.hass.auth.async_create_refresh_token(
-                    user, client_name=f"Glass Panes display {display_id}", token_type=TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN,
+                    user, client_name=f"Lemon Glass Panes display {display_id}", token_type=TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN,
                     access_token_expiration=timedelta(days=3650))
                 token = self.hass.auth.async_create_access_token(refresh)
             except Exception:
@@ -1211,6 +1211,26 @@ class Manager:
 
         async def work(endpoint, key):
             data = await mirror.call(self.hass, endpoint, key, f"/esphome/{path}/{'on' if on else 'off'}")
+            return {"ok": True, "esphome": mirror_lib.shape_esphome((data or {}).get("esphome"))}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_esphome_lock(self, display_id: Any, on: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """The mirror's ESPHome lock (switch.py EsphomeLock): on (the mirror's default), port 6053 takes connections only from the
+        Home Assistant address the mirror was paired with; off, from any address (still encrypted once Home Assistant has the key)."""
+        if not isinstance(on, bool):
+            return "on must be true or false", None
+
+        async def work(endpoint, key):
+            data = await mirror.call(self.hass, endpoint, key, f"/esphome/lock/{'on' if on else 'off'}")
+            return {"ok": True, "esphome": mirror_lib.shape_esphome((data or {}).get("esphome"))}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_esphome_forget_key(self, display_id: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Make the mirror forget the encryption key Home Assistant's ESPHome integration handed it (button.py ForgetEsphomeKey). For a
+        mirror whose ESPHome entry was deleted and added again, or that moved to another Home Assistant: the next Home Assistant to
+        connect hands over a new key. Before this, it needed the mirror's control key, which Lemon Glass Panes never shows."""
+        async def work(endpoint, key):
+            data = await mirror.call(self.hass, endpoint, key, "/esphome/key/forget")
             return {"ok": True, "esphome": mirror_lib.shape_esphome((data or {}).get("esphome"))}
         return await self._mirror_run(display_id, work)
 

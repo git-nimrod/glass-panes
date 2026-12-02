@@ -1,6 +1,6 @@
-# How Glass Panes works
+# How Lemon Glass Panes works
 
-This page describes the parts of Glass Panes and how they connect.
+This page describes the parts of Lemon Glass Panes and how they connect.
 
 ## The big picture
 
@@ -37,11 +37,11 @@ A **display** is a screen, usually a mirror. Each display gets one **`select` en
 
 ## Signing a display in
 
-A display signs in once with its own limited login. Pairing with the code on the mirror's screen creates the login and sends it to the mirror. For a browser or an older app, **Set up a sign-in link…** shows the link and token once, and Glass Panes does not store the token. The login is a separate read-only Home Assistant user, allowed only from your home network: it can read, not control. The one change it may make is which pane its own display shows, after a swipe.
+A display signs in once with its own limited login. Pairing with the code on the mirror's screen creates the login and sends it to the mirror. For a browser or an older app, **Set up a sign-in link…** shows the link and token once, and Lemon Glass Panes does not store the token. The login is a separate read-only Home Assistant user, allowed only from your home network: it can read, not control. The one change it may make is which pane its own display shows, after a swipe.
 
 ## The mirror app and the Linux kiosk
 
-The Mirror Kiosk app runs on the Android Lululemon Studio mirror. It shows the pane full screen, plays video with Android's own player, and runs a small control server on your home network (brightness, reload, presence on and off) that Home Assistant and the mirror's **Settings** page use. From app 1.0.0 it draws most widgets with Android's own views; a widget it cannot draw runs in a small browser box in its place. The Linux kiosk does the same job on a Mirror 1.1 and uses the same Glass Panes entities. Camera presence looks for changes in light and sends a few numbers to Home Assistant. It never stores or sends a picture. [The mirror's camera](camera.md) says exactly what happens to its pictures.
+The Mirror Kiosk app runs on the Android Lululemon Studio mirror. It shows the pane full screen, plays video with Android's own player, and runs a small control server on your home network (brightness, reload, presence on and off) that Home Assistant and the mirror's **Settings** page use. From app 1.0.0 it draws most widgets with Android's own views; a widget it cannot draw runs in a small browser box in its place. The Linux kiosk does the same job on a Mirror 1.1 and uses the same Lemon Glass Panes entities. Camera presence looks for changes in light and sends a few numbers to Home Assistant. It never stores or sends a picture. [The mirror's camera](camera.md) says exactly what happens to its pictures.
 
 ## Agents
 
@@ -49,7 +49,7 @@ An AI agent can design a pane for you through Home Assistant's MCP Server, worki
 
 ## Where your data lives
 
-Glass Panes stores its data in Home Assistant's storage (`config/.storage/glass_panes.*`) and its uploads in a media folder. It sends nothing about your house to anyone else. A normal Home Assistant backup includes all of it. Some widgets download public data (radar, the moon photo, news feeds) when a pane uses them.
+Lemon Glass Panes stores its data in Home Assistant's storage (`config/.storage/glass_panes.*`) and its uploads in a media folder. It sends nothing about your house to anyone else. A normal Home Assistant backup includes all of it. Some widgets download public data (radar, the moon photo, news feeds) when a pane uses them.
 
 ## Updates
 
@@ -57,4 +57,4 @@ The integration and the mirror app have separate version numbers. The player's p
 
 ## How it's checked
 
-[How Glass Panes is tested](testing.md) lists the checks each release goes through.
+[How Lemon Glass Panes is tested](testing.md) lists the checks each release goes through.

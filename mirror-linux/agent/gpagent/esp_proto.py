@@ -253,7 +253,7 @@ class DeviceInfo:
 
 
 def device_info_response(d: DeviceInfo) -> bytes:
-    w = (Writer().string(2, d.name).string(3, d.mac).string(4, d.version).string(6, d.model).string(12, "Glass Panes")
+    w = (Writer().string(2, d.name).string(3, d.mac).string(4, d.version).string(6, d.model).string(12, "Lemon Glass Panes")
          .string(13, d.friendly_name).uint(15, d.bt_flags).uint(17, d.voice_flags))
     if d.bt_flags:
         w.string(18, d.bt_mac)

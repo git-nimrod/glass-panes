@@ -1,6 +1,6 @@
 # Board page: `MIR63A0-00-P1` RevP21 (Qualcomm MSM8916)
 
-One page per board revision: how to recognise it, what works on it with Glass Panes, and the exact commands. This is the board the lemon glass panes 2AO image and the Mirror Kiosk app are tested on (one unit, stock software 1.25.0). Other revisions and what people reported for them are in [Which mirrors work](../compatibility.md#which-mirrors-work).
+One page per board revision: how to recognise it, what works on it with Lemon Glass Panes, and the exact commands. This is the board the lemon glass panes 2AO image and the Mirror Kiosk app are tested on (one unit, stock software 1.25.0). Other revisions and what people reported for them are in [Which mirrors work](../compatibility.md#which-mirrors-work).
 
 ## Recognise it
 
@@ -24,10 +24,10 @@ With the `mirror-android-2` images and the Mirror Kiosk app, on the tested unit:
 |---|---|
 | Android 6.0.1 (API 23, 64-bit ARM) | Boots; the first boot takes about 5 minutes |
 | Screen | 1080 x 1920 portrait (the panel is landscape-native; the rotation is set once, below) |
-| Backlight | Glass Panes' Brightness control works. Android refuses a level below about 4 %, so 0 means "as dark as it goes" |
+| Backlight | Lemon Glass Panes' Brightness control works. Android refuses a level below about 4 %, so 0 means "as dark as it goes" |
 | Sleep | Fully dark: the panel switches off with no backlight glow (the older `mirror-android-1` images left a faint glow) |
 | Wi-Fi | Connects by itself, about 2.5 minutes after a cold power-on (the first try fails once) |
-| Glass Panes player | Loads and runs in the app |
+| Lemon Glass Panes player | Loads and runs in the app |
 | Camera presence | Works (numbers only, never pictures) |
 | Video | Played natively by the app above the page |
 | Speaker | Plays audio through the app |
@@ -39,7 +39,7 @@ What does **not** work, or is limited:
 |---|---|
 | Touch | None at all: nothing on the glass responds to touch. Anything Android asks on screen has to be answered over `adb` or `scrcpy` over USB |
 | `adb` over Wi-Fi | Never authorized on this unit with `mirror-android-2` |
-| Time zone | Stuck on UTC. Glass Panes shows your Home Assistant's time zone, so you don't need to change it |
+| Time zone | Stuck on UTC. Lemon Glass Panes shows your Home Assistant's time zone, so you don't need to change it |
 | A soft reboot | Can leave stripes in thin text. A full power cut fixes it, and the app turns off the display feature that causes it |
 | Root | None (`adb` runs as the `shell` user) |
 | The bootloader | Locked. It refuses reads (no backup of the original software is possible) and accepts writes to `system` and `userdata` only. There is no way back to the lululemon software |
@@ -93,7 +93,7 @@ adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 3
 ```
 
-Use `user_rotation 1` instead of `3` if the picture comes out upside down. Join Wi-Fi in Settings with `scrcpy`, then go on to [part 2: install the Glass Panes app](install-app-lululemon-studio.md).
+Use `user_rotation 1` instead of `3` if the picture comes out upside down. Join Wi-Fi in Settings with `scrcpy`, then go on to [part 2: install the Lemon Glass Panes app](install-app-lululemon-studio.md).
 
 **Updating `system` only** (from image 1 to image 2; it keeps the app, its settings, Wi-Fi and the key). Going to image 3 or the lemon glass panes 2AO image is a fresh install with the installer, because its userdata changed:
 
