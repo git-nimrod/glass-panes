@@ -60,13 +60,80 @@ export function moved(widget, rect, dx, dy, grid = GRID, anchorMoves = false) {
   return placed(widget, { x, y, w, h: widget.h }, { rect, anchorMoves });
 }
 
-/** Drag a handle ('nw','ne','sw','se','n','s','e','w') by (dx, dy): the dragged edges snap to the grid, the others stay put. */
-export function resized(widget, rect, handle, dx, dy, grid = GRID) {
+/**
+ * Guide lines (owner, Dec 2: a pane an agent laid out has widgets BETWEEN the grid's lines, a margin of 24 px, say, and a drag
+ * that snaps only to the grid can never put one back). So a drag also lands on these: the canvas' edges and middle, and the edges
+ * and middles of the widgets that are not being dragged. `rects` are those widgets where they are shown.
+ * x and y are lines an EDGE of the dragged widget may meet; cx and cy are lines its MIDDLE may meet.
+ */
+export function guideLines(rects = []) {
+  const x = new Set([0, CANVAS_W]), y = new Set([0, CANVAS_H]), cx = new Set([CANVAS_W / 2]), cy = new Set([CANVAS_H / 2]);
+  for (const r of rects) {
+    if (!r) continue;
+    x.add(r.x); x.add(r.x + r.w); cx.add(r.x + r.w / 2);
+    y.add(r.y); y.add(r.y + r.h); cy.add(r.y + r.h / 2);
+  }
+  return { x: [...x], y: [...y], cx: [...cx], cy: [...cy] };
+}
+
+/** The nearest of `spots` to `raw` within `near`, or null. */
+function magnet(raw, spots, near) {
+  let best = null, dist = near;
+  for (const s of spots) { const d = Math.abs(s - raw); if (d <= dist && (best === null || d < dist)) { best = s; dist = d; } }
+  return best;
+}
+
+/**
+ * How far a drag of (dx, dy) really moves the widget shown at `rect`: to where it BEGAN when the drag is back within `near` of it
+ * (so a widget can always go home, on each axis by itself: dragged straight down, it keeps its place across), else to a guide
+ * line within `near` (an edge or its middle), else to the grid. Kept on the canvas. Returns { dx, dy }; with several widgets
+ * selected the one under the pointer decides and the rest move by the same amount, so they keep their places among themselves.
+ * `origin` ({x, y}) is where the widget was when editing began: it stays a place to land on however often it has been dropped
+ * since. `lines` null = the grid alone.
+ */
+export function snappedMove(rect, dx, dy, grid = GRID, lines = null, near = 0, origin = null) {
+  const axis = (start, size, d, max, edges, mids, first) => {
+    const raw = start + d;
+    let pos = null;
+    if (lines && near > 0) {
+      // its own places first (where this drag began, and where it was when editing began: an agent's spot stays reachable after a
+      // drop), and only then the guide lines: a neighbour a few pixels from home must not win the widget's own spot
+      pos = magnet(raw, first != null ? [start, first] : [start], near);
+      if (pos === null) {
+        const spots = [];
+        for (const g of edges) { spots.push(g); spots.push(g - size); }
+        for (const g of mids) spots.push(g - size / 2);
+        pos = magnet(raw, spots, near);
+      }
+    }
+    if (pos === null) pos = snap(raw, grid);
+    return clamp(Math.round(pos), 0, max - size) - start;
+  };
+  return {
+    dx: axis(rect.x, rect.w, dx, CANVAS_W, lines ? lines.x : [], lines ? lines.cx : [], origin ? origin.x : null),
+    dy: axis(rect.y, rect.h, dy, CANVAS_H, lines ? lines.y : [], lines ? lines.cy : [], origin ? origin.y : null),
+  };
+}
+
+/**
+ * Drag a handle ('nw','ne','sw','se','n','s','e','w') by (dx, dy): the dragged edges snap to the grid, the others stay put.
+ * With `lines` (guideLines) a dragged edge first tries where it began and the guide lines within `near`, so a size that is not
+ * on the grid can be got back.
+ */
+export function resized(widget, rect, handle, dx, dy, grid = GRID, lines = null, near = 0, origin = null) {
   let left = rect.x, top = rect.y, right = rect.x + rect.w, bottom = rect.y + rect.h;
-  if (handle.includes('w')) left = snap(left + dx, grid);
-  if (handle.includes('e')) right = snap(right + dx, grid);
-  if (handle.includes('n')) top = snap(top + dy, grid);
-  if (handle.includes('s')) bottom = snap(bottom + dy, grid);
+  const edge = (start, d, guides, firsts) => {
+    if (!(lines && near > 0)) return snap(start + d, grid);
+    const own = magnet(start + d, [start, ...firsts], near);              // its own edges first, then the guide lines
+    const pos = own === null ? magnet(start + d, guides, near) : own;
+    return pos === null ? snap(start + d, grid) : pos;
+  };
+  // the edges it had when editing began (`origin`: {x, y, w, h}) stay places an edge can go back to
+  const ox = origin ? [origin.x, origin.x + origin.w] : [], oy = origin ? [origin.y, origin.y + origin.h] : [];
+  if (handle.includes('w')) left = edge(left, dx, lines ? lines.x : [], ox);
+  if (handle.includes('e')) right = edge(right, dx, lines ? lines.x : [], ox);
+  if (handle.includes('n')) top = edge(top, dy, lines ? lines.y : [], oy);
+  if (handle.includes('s')) bottom = edge(bottom, dy, lines ? lines.y : [], oy);
   left = clamp(left, 0, right - MIN_W); right = clamp(right, left + MIN_W, CANVAS_W);
   top = clamp(top, 0, bottom - MIN_H); bottom = clamp(bottom, top + MIN_H, CANVAS_H);
   const heightByHand = /[ns]/.test(handle) && (top !== rect.y || bottom !== rect.y + rect.h);
@@ -238,7 +305,7 @@ export function candidatesFor(entityId, state, registry) {
     if (slots.length !== 1 || !DEFAULTS[type]) continue;
     const [slot, def] = slots[0];
     if (def.kind !== 'entity' && def.kind !== 'entities' && def.kind !== 'feeds') continue;
-    if (type === 'message' || type === 'icon' || type === 'table') continue;        // offered from Facets, not for every entity
+    if (type === 'message' || type === 'icon' || type === 'table') continue;        // offered under Add > Widgets, not for every entity
     const generic = def.domains.length === 0;
     if (!generic && !def.domains.includes(domain)) continue;
     if (type === 'sports' && !looksLikeSports(state)) continue;
@@ -253,13 +320,6 @@ export function candidatesFor(entityId, state, registry) {
   // The ring goes first only for something that really is a percentage (battery, humidity, a % unit); otherwise the plain value wins.
   const rank = (c) => (c.type === 'camera' ? -3 : c.type === 'image' ? -2 : c.type === 'sports' ? -1 : c.type === 'progress_ring' ? (looksPercent(state) ? 0 : 3) : c.generic ? 2 : 0);
   return out.sort((a, b) => rank(a) - rank(b));
-}
-
-/** Widgets with no entity at all: always available. */
-export function plainElements(registry) {
-  return Object.entries(registry)
-    .filter(([type, spec]) => DEFAULTS[type] && (Object.keys(spec.slots || {}).length === 0 || type === 'message' || type === 'image' || type === 'icon'))
-    .map(([type, spec]) => ({ type, label: spec.label }));
 }
 
 /** Remove a widget. Whatever flowed after it now flows after what it followed, so the layout closes up instead of breaking. */
@@ -514,7 +574,7 @@ export function mediaWarnings(info) {
       out.push(`It is ${info.width} x ${info.height}. Bigger than 1080p is more than the mirror needs and may stutter; 1080 x 1920 (portrait) is ideal.`);
     }
     if (info.duration > 0 && (info.size * 8) / info.duration > 12e6) {
-      out.push(`It streams about ${Math.round((info.size * 8) / info.duration / 1e6)} Mbit/s. Over Wi-Fi the mirror is happiest under about 8.`);
+      out.push(`It streams about ${Math.round((info.size * 8) / info.duration / 1e6)} Mbit/s. Over Wi-Fi, under 8 plays smoothly.`);
     }
   }
   return out;

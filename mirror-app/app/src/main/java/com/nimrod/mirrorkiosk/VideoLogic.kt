@@ -15,7 +15,33 @@ object VideoLogic {
     /** The longest the held frame stays up after the new video has opened, in case the device never reports its first frame. */
     const val STILL_MAX_MS = 3_000L
 
+    /** How long after a video opens the layer checks that it really plays (see [health]). */
+    const val HEALTH_CHECK_MS = 6_000L
+
+    /** Below this many frames a second (after opening) a video counts as stuck. Real videos, even slow ones, stay well above it. */
+    const val MIN_FPS = 5
+
+    /** How often one start may be opened again before the layer leaves it as it is. */
+    const val MAX_REOPENS = 2
+
     enum class Start { IGNORE, NEW_LAYER, SWAP }
+
+    enum class Health { OK, REOPEN, GIVE_UP }
+
+    /**
+     * Whether a video that opened [HEALTH_CHECK_MS] ago really plays. Seen on the tested mirror (Dec 2, 2026): coming back to a
+     * video pane about 1.5 s after leaving it, the player opened with no picture size (0x0), showed a green box and drew 1-2 frames
+     * a second for minutes; the same address opened afresh played at 30 fps. So a video with no size, or far too few frames, is
+     * opened again, at most [MAX_REOPENS] times, then left alone (it may simply be a video this device decodes slowly).
+     */
+    fun health(sizeKnown: Boolean, frames: Long, reopens: Int): Health {
+        val stuck = !sizeKnown || frames < MIN_FPS * HEALTH_CHECK_MS / 1000
+        return when {
+            !stuck -> Health.OK
+            reopens < MAX_REOPENS -> Health.REOPEN
+            else -> Health.GIVE_UP
+        }
+    }
 
     /**
      * What /video/start should do. The address already playing (or opening) changes nothing, so the page can ask again safely.

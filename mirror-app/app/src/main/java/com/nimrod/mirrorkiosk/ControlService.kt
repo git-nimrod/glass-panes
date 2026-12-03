@@ -110,7 +110,7 @@ class ControlService : Service() {
             acquire()
         }
         serverThread = thread(name = "mirror-control-http", isDaemon = true) { serve() }
-        if (Kiosk.prefs(this).getBoolean("presence", true)) Presence.start(this)
+        Presence.sync(this)                       // the camera: for presence, or for swipes alone
         EspServer.init(this)                      // starts nothing unless a switch is on
         CastServer.start(this)                    // casting from phones: nothing unless switched on (setting "fcast")
         AppUpdate.watchHealth(this)               // a new version that keeps falling over goes back to the last good one
@@ -547,6 +547,9 @@ class ControlService : Service() {
                         else { Presence.setExternal(on == "1"); reply(s, 200, "{\"ok\":true,\"external\":${Presence.externalOn()}}") }
                     }
                     path == "/gesture" -> reply(s, 200, Gestures.json(this))
+                    // the black box, numbers only: what the swipe detector was given (from=N: 1500 rows from row N) and what became of each stroke
+                    path == "/gesture/looks" -> reply(s, 200, Gestures.looksJson(params(query)["from"]?.toLongOrNull() ?: 0L))
+                    path == "/gesture/strokes" -> reply(s, 200, Gestures.strokesJson())
                     path == "/gesture/tune" -> {
                         // arms=0|1, hands=0|1, sensitivity=low|normal|high, rot=0|90|180|270 (how the camera picture is turned), mirror=0|1
                         val q = params(query)
@@ -556,8 +559,18 @@ class ControlService : Service() {
                             listOf("arms", "hands", "mirror").any { q[it] != null && flag(it) == null } -> "arms, hands and mirror must be 0 or 1"
                             q["sensitivity"] != null && q["sensitivity"] !in SwipeLogic.SENSITIVITY -> "sensitivity must be low, normal or high"
                             q["rot"] != null && rot !in SwipeLogic.ROTATIONS -> "rot must be 0, 90, 180 or 270"
-                            listOf("arms", "hands", "sensitivity", "rot", "mirror").none { q.containsKey(it) } -> "give arms, hands, sensitivity, rot or mirror"
-                            else -> Gestures.tune(this, flag("arms"), flag("hands"), q["sensitivity"], rot, flag("mirror"))
+                            // the gesture zone (band=50..100 per cent of the picture's width, close=0|1), up and down (updown=off|event|
+                            // panes|both, updown_panes=a,b,c), how a pane change looks (transition=none|fade|slide), the arrow sign (arrows=0|1),
+                            // the pose check (pose=0|1: a swipe counts only with someone standing at the mirror; PoseCheck.kt)
+                            listOf("close", "arrows", "pose").any { q[it] != null && flag(it) == null } -> "close, arrows and pose must be 0 or 1"
+                            q["band"] != null && q["band"]?.toIntOrNull() !in 50..100 -> "band must be 50 to 100"
+                            q["updown"] != null && q["updown"] !in Gestures.UP_DOWN -> "updown must be off, event, panes or both"
+                            q.containsKey("updown_panes") && Gestures.parsePanes(q["updown_panes"] ?: "") == null -> "updown_panes must be up to 30 pane ids (a-z, 0-9, _), comma separated"
+                            q["transition"] != null && q["transition"] !in Gestures.TRANSITIONS -> "transition must be none, fade or slide"
+                            listOf("arms", "hands", "sensitivity", "rot", "mirror", "band", "close", "updown", "updown_panes", "transition", "arrows", "pose").none { q.containsKey(it) } ->
+                                "give arms, hands, sensitivity, rot, mirror, band, close, updown, updown_panes, transition, arrows or pose"
+                            else -> Gestures.tune(this, Gestures.Change(flag("arms"), flag("hands"), q["sensitivity"], rot, flag("mirror"),
+                                q["band"]?.toIntOrNull(), flag("close"), q["updown"], q["updown_panes"]?.let { Gestures.parsePanes(it) }, q["transition"], flag("arrows"), flag("pose")))
                         }
                         if (problem != null) reply(s, 400, "{\"ok\":false,\"error\":\"" + problem + "\"}")
                         else reply(s, 200, Gestures.json(this))
@@ -566,12 +579,22 @@ class ControlService : Service() {
                         // start=1 shows the guided setup on the mirror's own screen; stop=1 ends it (nothing saved); forget=1 drops
                         // every sample and fitted number. With none of them it answers the /gesture JSON (its "setup" block).
                         val q = params(query)
-                        val asked = listOf("start", "stop", "forget").filter { q[it] == "1" }
+                        // step=<gesture id> picks the gesture to teach; keep=1 keeps the sweep just caught, redo=1 throws it away;
+                        // finish=1 fits what was kept and saves it (app 1.1: one sweep at a time)
+                        val asked = listOf("start", "stop", "forget", "keep", "redo", "finish", "mark", "skip").filter { q[it] == "1" } +
+                            listOfNotNull(q["step"]?.let { "step" }, q["place"]?.let { "place" })     // place=<spot id>, then mark=1 or skip=1: where to stand and the edges
                         val problem = when {
-                            asked.size > 1 -> "give one of start, stop or forget"
+                            asked.size > 1 -> "give one of start, stop, forget, step, keep, redo or finish"
                             asked == listOf("start") -> GestureSetupScreen.start(this)
                             asked == listOf("stop") -> GestureSetupScreen.stop()
                             asked == listOf("forget") -> GestureSetupScreen.forget(this)
+                            asked == listOf("step") -> GestureSetupScreen.pick(q["step"] ?: "")
+                            asked == listOf("keep") -> GestureSetupScreen.keep()
+                            asked == listOf("redo") -> GestureSetupScreen.redo()
+                            asked == listOf("finish") -> GestureSetupScreen.finishNow()
+                            asked == listOf("place") -> GestureSetupScreen.place(q["place"] ?: "")
+                            asked == listOf("mark") -> GestureSetupScreen.mark()
+                            asked == listOf("skip") -> GestureSetupScreen.skip()
                             else -> null
                         }
                         if (problem != null) reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem) + "\"}")
@@ -587,18 +610,19 @@ class ControlService : Service() {
                             val ed = Kiosk.prefs(this).edit()
                             q["on"]?.let { ed.putBoolean("swipes", it == "1") }
                             list?.let { ed.putString("swipe_panes", it.joinToString(",")) }
-                            ed.apply()
+                            ed.commit()
+                            if (q["on"] != null) Presence.sync(this)        // swipes need the camera even with presence off
                             reply(s, 200, Gestures.json(this))
                         }
                     }
                     path == "/presence/on" -> {
-                        Kiosk.prefs(this).edit().putBoolean("presence", true).apply()
-                        Presence.start(this)
+                        Kiosk.prefs(this).edit().putBoolean("presence", true).commit()
+                        Presence.sync(this)
                         reply(s, 200, """{"ok":true,"presence":"on"}""")
                     }
                     path == "/presence/off" -> {
-                        Kiosk.prefs(this).edit().putBoolean("presence", false).apply()
-                        Presence.stop()
+                        Kiosk.prefs(this).edit().putBoolean("presence", false).commit()
+                        Presence.sync(this)                 // the camera stays on if swipes need it; nobody is "there" either way
                         reply(s, 200, """{"ok":true,"presence":"off"}""")
                     }
                     path == "/presence/tune" -> {
@@ -613,6 +637,11 @@ class ControlService : Service() {
                         val away = args.firstOrNull { it[0] == "away" }?.getOrNull(1)?.toIntOrNull()
                         val fade = args.firstOrNull { it[0] == "fade" }?.getOrNull(1)?.toIntOrNull()      // ms the light rises over
                         val swipes = args.firstOrNull { it[0] == "swipes" }?.getOrNull(1)?.toIntOrNull()  // swipe between panes (Gestures)
+                        // the zone (PresenceZone): margins left out of the camera's view, per cent of the upright picture, and the tall rule
+                        val margins = listOf("zone_floor", "zone_top", "zone_left", "zone_right").associateWith { k -> args.firstOrNull { it[0] == k }?.getOrNull(1) }
+                        val tall = args.firstOrNull { it[0] == "tall" }?.getOrNull(1)
+                        val zoneBad = margins.values.any { it != null && it.toIntOrNull() !in 0..PresenceZone.MAX } || (tall != null && tall != "0" && tall != "1")
+                        if (zoneBad) { reply(s, 400, """{"ok":false,"error":"zone_floor, zone_top, zone_left and zone_right 0-45 per cent, tall 0 or 1"}"""); return }
                         if ((hold != null && hold !in 5..600) || (thr != null && thr !in 2..60) ||
                             (scans != null && scans !in 1..240) || (vscans != null && vscans !in 1..240) ||
                             (fps != null && fps !in 0..30) || (report != null && report !in 10..3600) ||
@@ -625,13 +654,16 @@ class ControlService : Service() {
                             if (away != null) ed.putInt("away_brightness", away)
                             if (fade != null) ed.putInt("presence_fade_ms", fade)
                             if (swipes != null) ed.putBoolean("swipes", swipes == 1)
+                            margins.forEach { (k, v) -> if (v != null) ed.putInt(k, v.toInt()) }
+                            if (tall != null) ed.putBoolean("presence_tall", tall == "1")
                             if (scans != null) ed.putInt("scans_per_min", scans)
                             if (vscans != null) ed.putInt("video_scans_per_min", vscans)
                             if (fps != null) ed.putInt("preview_fps", fps)
                             if (report != null) ed.putInt("report_interval_s", report)
                             if (hold != null) ed.putInt("presence_hold_s", hold)
                             if (thr != null) ed.putInt("motion_thr", thr)
-                            ed.apply()
+                            ed.commit()
+                            if (swipes != null) Presence.sync(this)         // swipes need the camera even with presence off
                             if (screen != null || away != null) {
                                 Kiosk.applyLight()                // ?screen= and ?away= take effect straight away
                                 if (screen != null) Kiosk.log("presence_screen", if (screen == 1) "on" else "off")

@@ -15,7 +15,10 @@ from . import mirror_lib
 SCHEMA_VERSION = 1
 MAX_DISPLAYS = 20
 _SLUG = re.compile(r"^[a-z0-9_]{1,64}\Z")
-_FIELDS = {"id", "name", "timezone", "pane", "endpoint", "key", "update_style", "fade_in", "presence_sensor"}
+_FIELDS = {"id", "name", "timezone", "pane", "endpoint", "key", "update_style", "fade_in", "presence_sensor", "walk_up_pane", "walk_up_after"}
+# walk-up: the pane shown when someone walks up to the mirror (none: stay on the same pane), and the minutes after they leave before
+# the mirror goes back to what it showed before (see walk_up.py)
+WALK_UP_AFTER = (1, 2, 5, 10)
 # another presence sensor for the display (optional; for a room too dark for the camera): a binary sensor, or none
 _PRESENCE_SENSOR = re.compile(r"^binary_sensor\.[a-z0-9_]{1,128}\Z")
 
@@ -60,6 +63,10 @@ def validate_fields(display: Any) -> list[str]:
         errors.append("fade_in must be " + ", ".join(mirror_lib.FADE_INS))
     if display.get("presence_sensor") not in (None, "") and (not isinstance(display["presence_sensor"], str) or not _PRESENCE_SENSOR.match(display["presence_sensor"])):
         errors.append("presence_sensor must be a binary sensor's entity id (binary_sensor.<name>), or empty for the camera alone")
+    if display.get("walk_up_pane") not in (None, "") and (not isinstance(display["walk_up_pane"], str) or not _SLUG.match(display["walk_up_pane"])):
+        errors.append("walk_up_pane must be a pane id, or empty to stay on the same pane")
+    if display.get("walk_up_after") is not None and (isinstance(display["walk_up_after"], bool) or display["walk_up_after"] not in WALK_UP_AFTER):
+        errors.append("walk_up_after must be " + ", ".join(str(m) for m in WALK_UP_AFTER) + " (minutes)")
     if "pane" in display and (not isinstance(display["pane"], str) or not _SLUG.match(display["pane"])):
         errors.append("pane must be a pane id")
     if display.get("endpoint") not in (None, ""):

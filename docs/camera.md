@@ -54,7 +54,7 @@ Pictures stay in memory as above; the numbers are kept only until the app restar
 
 ## Switching it off
 
-- Switch **Presence detection** off for a mirror (its switch in Home Assistant, or on the mirror's Settings page in Lemon Glass Panes) and
+- Switch **Presence detection** off for a mirror (its switch in Home Assistant, or on the mirror's page in Lemon Glass Panes) and
   the app closes the camera. **Someone there** then stays off, and swipes stop.
 - **Swipe between panes** is off until you switch it on, and it needs presence on.
 - To stop the camera seeing anything, cover it. Lemon Glass Panes works without presence; panes still switch from your

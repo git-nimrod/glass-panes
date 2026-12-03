@@ -112,6 +112,134 @@ object PoseLogic {
     fun shoulderShare(p: Pose?): Float =
         if (p == null || !p.ok(L_SHOULDER) || !p.ok(R_SHOULDER)) -1f else abs(p.u[L_SHOULDER] - p.u[R_SHOULDER]) / p.uw
 
+    // ---------------------------------------------------------------- the pose check for swipes (PoseCheck.kt)
+
+    /** Both shoulders as one look found them: how wide apart ([widthPm]) and where their middle is ([centrePm]), in thousandths of
+     *  the upright picture's width. */
+    data class Shoulders(val widthPm: Int, val centrePm: Int,
+                         /** Where the head is up and down the picture (the highest of nose, eyes and ears that was found), thousandths
+                          *  of its height from the top; -1 = not found. Gesture setup keeps it as the head line (PresenceZone). */
+                         val headPm: Int = -1)
+
+    /** The shoulders in [p], or null when either was not found surely enough. */
+    fun shoulders(p: Pose?): Shoulders? {
+        if (p == null || !p.ok(L_SHOULDER) || !p.ok(R_SHOULDER) || p.uw <= 0) return null
+        val head = (NOSE..4).filter { p.ok(it) }.minOfOrNull { p.v[it] }
+        return Shoulders(Math.round(abs(p.u[L_SHOULDER] - p.u[R_SHOULDER]) * 1000 / p.uw),
+            Math.round((p.u[L_SHOULDER] + p.u[R_SHOULDER]) * 500 / p.uw),
+            if (head == null || p.uh <= 0) -1 else Math.round(head * 1000 / p.uh).coerceIn(0, 1000))
+    }
+
+    /** A hand raised to the top of the head (gesture setup's "keep it"): a wrist the model is sure of, at or above the nose, or,
+     *  with no nose found, a shoulder width above the shoulders. */
+    fun handOnHead(p: Pose?): Boolean {
+        if (p == null || !p.ok(L_SHOULDER) || !p.ok(R_SHOULDER)) return false
+        val shoulders = (p.v[L_SHOULDER] + p.v[R_SHOULDER]) / 2
+        val line = if (p.ok(NOSE)) p.v[NOSE] else shoulders - abs(p.u[L_SHOULDER] - p.u[R_SHOULDER])
+        return listOf(L_WRIST, R_WRIST).any { p.ok(it) && p.v[it] <= line }
+    }
+
+    /** The lines of the stick figure gesture setup draws: pairs of body points (MoveNet's order). */
+    val BONES = listOf(5 to 6, 5 to 7, 7 to 9, 6 to 8, 8 to 10, 5 to 11, 6 to 12, 11 to 12, 11 to 13, 13 to 15, 12 to 14, 14 to 16)
+
+    // ---------------------------------------------------------------- where to stand, and the areas a person marks (owner, Dec 2)
+
+    /** What gesture setup tells the person about where they stand in the camera's view. */
+    enum class Place { NOT_SEEN, STEP_BACK, STEP_CLOSER, TOWARDS_PICTURE_LEFT, TOWARDS_PICTURE_RIGHT, GOOD }
+
+    /**
+     * Is this a good place to teach from? The shoulders must both be in view and not fill it ([s] wider than 650 of 1000, or the
+     * head cut off at the top: step back), not be tiny (under 120: step closer), and sit near the middle (within 130 of it).
+     */
+    fun place(s: Shoulders?): Place = when {
+        s == null -> Place.NOT_SEEN
+        s.widthPm > 650 || s.headPm in 0..20 -> Place.STEP_BACK
+        s.widthPm < 120 -> Place.STEP_CLOSER
+        s.centrePm < 370 -> Place.TOWARDS_PICTURE_RIGHT
+        s.centrePm > 630 -> Place.TOWARDS_PICTURE_LEFT
+        else -> Place.GOOD
+    }
+
+    /**
+     * The swipe area from where the person stood at its two side edges ([a] and [b], either order): where a sweep may BEGIN (the
+     * hand reaches a shoulder width past the person's middle) and where the pose check wants the person's middle (the two marks,
+     * with a little slack). Both as low..high along the picture's width, 0..1000.
+     */
+    fun swipeArea(a: Shoulders, b: Shoulders): Pair<IntRange, IntRange> {
+        val lo = min(a.centrePm, b.centrePm); val hi = max(a.centrePm, b.centrePm)
+        val reach = max(a.widthPm, b.widthPm)
+        return (max(0, lo - reach)..min(1000, hi + reach)) to (max(0, lo - 60)..min(1000, hi + 60))
+    }
+
+    /** The narrowest shoulders that still count, from where the person stood at the back of the swipe area (a tenth of slack). */
+    fun farShoulders(back: Shoulders): Int = max(40, back.widthPm * 9 / 10)
+
+    /**
+     * Presence's side margins from where the person stood at the two side edges of where they should still be noticed: what lies
+     * beyond their outer shoulder is left out. Per cent of the picture from its left and from its right, 0..[PresenceZone.MAX].
+     */
+    fun presenceMargins(a: Shoulders, b: Shoulders): Pair<Int, Int> {
+        val left = if (a.centrePm <= b.centrePm) a else b; val right = if (a.centrePm <= b.centrePm) b else a
+        return ((left.centrePm - left.widthPm / 2) / 10).coerceIn(0, PresenceZone.MAX) to
+            ((1000 - right.centrePm - right.widthPm / 2) / 10).coerceIn(0, PresenceZone.MAX)
+    }
+
+    enum class Standing { OK, NO_PERSON, TOO_FAR, OFF_CENTRE }
+
+    /** Someone may stand this much further back than when gesture setup measured them: their shoulders then look this share as wide. */
+    const val FAR_SHARE = 0.6f
+    /** With no measurement: shoulders an eighth of the picture wide, about two to three metres from the tested mirror (an estimate). */
+    const val DEFAULT_SHOULDERS_PM = 125
+
+    /** The narrowest shoulders (thousandths of the picture's width) that still count as "at the mirror", from what setup measured. */
+    fun minShoulders(trainedPm: Int): Int = if (trainedPm > 0) max(40, (trainedPm * FAR_SHARE).toInt()) else DEFAULT_SHOULDERS_PM
+
+    /**
+     * Is someone standing at the mirror? Shoulders found, at least [minPm] wide, their middle between [bandLo] and [bandHi] (the
+     * gesture zone). A person walking past is side-on, so their shoulders are narrow however near they are: "too far" covers both.
+     */
+    fun standing(s: Shoulders?, minPm: Int, bandLo: Int, bandHi: Int): Standing = when {
+        s == null -> Standing.NO_PERSON
+        s.widthPm < minPm -> Standing.TOO_FAR
+        s.centrePm < bandLo || s.centrePm > bandHi -> Standing.OFF_CENTRE
+        else -> Standing.OK
+    }
+
+    /**
+     * Swipes are ARMED by a person standing still (research report, Dec 2: the most reliable way to keep walkers out). Fed the
+     * body-outline model's looks, about one a second while something moves and every two seconds while someone stands there:
+     * two looks [minGapMs]..[maxGapMs] apart that both find a person in the swipe area, at the same place and the same size, arm
+     * it for [holdMs]. Someone walking through is never at the same place twice. A sweep then counts only while armed, and only
+     * if the look taken during it still finds the shoulders where they were ([still]): an arm moved, not a body.
+     */
+    class Arming(val minGapMs: Long = 400, val maxGapMs: Long = 2500, val holdMs: Long = 4500) {
+        private var prev: Shoulders? = null; private var prevMs = 0L
+        var where: Shoulders? = null; private set
+        private var armedMs = Long.MIN_VALUE / 2
+
+        /** The same person at the same place: middle within a quarter of the shoulders' width (at least 40), width within a quarter. */
+        fun same(a: Shoulders, b: Shoulders): Boolean =
+            abs(a.centrePm - b.centrePm) <= max(40, a.widthPm / 4) && abs(a.widthPm - b.widthPm) <= max(30, a.widthPm / 4)
+
+        /** One look at [ms]: [s] as found (null = nobody), judged against the swipe area ([minPm] wide, middle in [lo]..[hi]). */
+        fun look(ms: Long, s: Shoulders?, minPm: Int, lo: Int, hi: Int) {
+            if (s == null || standing(s, minPm, lo, hi) != Standing.OK) { prev = null; return }
+            val p = prev
+            if (p != null && ms - prevMs in minGapMs..maxGapMs && same(p, s)) { where = s; armedMs = ms }
+            if (p == null || ms - prevMs >= minGapMs || !same(p, s)) { prev = s; prevMs = ms }
+        }
+
+        fun armed(ms: Long): Boolean = where != null && ms - armedMs <= holdMs
+
+        /** The shoulders are where they were when it armed: what moved was an arm. */
+        fun still(s: Shoulders?): Boolean = s != null && where?.let { same(it, s) } == true
+
+        fun reset() { prev = null; where = null; armedMs = Long.MIN_VALUE / 2 }
+    }
+
+    /** The middle one of [values] (the lower middle of an even count), or null when there are none. */
+    fun median(values: List<Int>): Int? = values.sorted().let { if (it.isEmpty()) null else it[(it.size - 1) / 2] }
+
     /** The test's line of what the camera finds right now (the person's own left and right). */
     fun seen(p: Pose?): String {
         if (p == null) return "No picture from the camera"

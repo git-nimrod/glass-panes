@@ -32,19 +32,19 @@ export const RULES_CSS = `
 .rulemenu .item .name { max-width: 150px; }
 `;
 
-export const FORCE_LABELS = { auto: 'Auto', show: 'Shown', hide: 'Hidden' };
+export const FORCE_LABELS = { auto: 'Follow rules', show: 'Show', hide: 'Hide' };
 
 /** The plain-language line under a widget: what it is doing right now. `status` comes from the engine (renderer.statusOf). */
 export function statusLine(status) {
   if (!status) return '';
-  if (status.forced === 'show') return 'Preview: forced ON (not saved).';
-  if (status.forced === 'hide') return 'Preview: forced OFF (not saved).';
-  if (status.state === 'off') return status.why === 'divider' ? 'Off right now: a divider only shows between two things that have content.' : 'Off right now: its rule does not hold.';
-  if (status.state === 'empty') return 'On, but it has nothing to show, so it takes no space (unless you keep the space).';
-  return 'On right now.';
+  if (status.forced === 'show') return 'Preview: shown (not saved).';
+  if (status.forced === 'hide') return 'Preview: hidden (not saved).';
+  if (status.state === 'off') return status.why === 'divider' ? 'Hidden now: a divider only shows between two things that have content.' : 'Hidden now by its rule.';
+  if (status.state === 'empty') return 'Nothing to show, so it takes no space.';
+  return 'Showing now.';
 }
 
-/** One three-way control: Auto | Shown | Hidden. */
+/** One three-way control: Follow rules | Show | Hide. */
 export function forceControl(h, current, onPick) {
   return h('div', { class: 'seg' }, ['auto', 'show', 'hide'].map((m) => h('button', { class: (current || 'auto') === m ? 'on' : '', 'data-force': m, onClick: () => onPick(m), text: FORCE_LABELS[m] })));
 }
@@ -72,7 +72,7 @@ export function ruleSection(ctx) {
   const showing = conditions.length > 0 || ctx.open;
   const root = h('div', { class: 'rules' });
 
-  root.append(h('label', { class: 'lbl', text: 'Show when' }),
+  root.append(h('label', { class: 'lbl', text: 'When it shows' }),
     h('div', { class: 'seg' },
       h('button', { class: showing ? '' : 'on', 'data-rule': 'always', text: 'Always', onClick: () => {
         ctx.setOpen(false);
@@ -105,7 +105,7 @@ export function ruleSection(ctx) {
       : h('div', { class: 'hint', text: 'That is the most conditions a widget can have (' + MAX_CONDITIONS + ').' }));
 
     const loops = findRuleLoops(widgets).filter((l) => l.includes(w.id));
-    if (loops.length) root.append(h('div', { class: 'warnbox poor' }, h('b', { text: 'These rules wait on each other. ' }), 'They can never settle, so Save will refuse them: ' + loops[0].map(nameOf).join(' → ') + '. Change one of them.'));
+    if (loops.length) root.append(h('div', { class: 'warnbox poor' }, h('b', { text: 'These rules each wait for the other, so they can’t settle: ' }), loops[0].map(nameOf).join(' → ') + '. Change one before you save.'));
   }
 
   // when it is off or has nothing to show
@@ -117,7 +117,7 @@ export function ruleSection(ctx) {
     h('div', { class: 'hint', text: keep ? 'It holds its box height, so widgets below it stay where they are.' : 'It takes no space, so widgets that flow below it move up.' }));
   const auto = h('input', { type: 'checkbox', 'data-field': 'auto-height', onChange: () => ctx.edit((x) => { if (auto.checked) x.auto_height = true; else delete x.auto_height; }) });
   auto.checked = !!w.auto_height;
-  root.append(h('label', { class: 'check', title: 'Off: the box is always its full height. On: the widget is only as tall as what it shows, and takes no space when it shows nothing.' }, auto, 'Height follows its content'));
+  root.append(h('label', { class: 'check' }, auto, 'Height follows its content'), h('div', { class: 'hint', text: 'Shrinks to fit what it shows.' }));
 
   // place below another widget
   root.append(placeBelow(ctx, others, nameOf));
@@ -183,14 +183,14 @@ function conditionCard(ctx, c, index, others, nameOf) {
       h('input', { class: 'field', style: 'width:auto', type: 'time', value: c.from, 'data-field': 'from', onChange: (ev) => { if (ev.target.value) set({ from: ev.target.value }); } }),
       h('span', { class: 'hint', text: 'and' }),
       h('input', { class: 'field', style: 'width:auto', type: 'time', value: c.to, 'data-field': 'to', onChange: (ev) => { if (ev.target.value) set({ to: ev.target.value }); } }), remove));
-    if (c.from === c.to) card.append(h('div', { class: 'warnbox poor' }, 'Start and end are the same time. Pick two different times, or Save will refuse it.'));
+    if (c.from === c.to) card.append(h('div', { class: 'warnbox poor' }, 'Start and end are the same. Pick two different times.'));
     card.append(h('div', { class: 'hint', text: 'The mirror’s own time zone. A start later than the end runs through midnight.' }));
   } else if (c.kind === 'presence') {
     card.append(h('div', { class: 'row' },
       h('select', { class: 'field', style: 'width:auto', 'data-field': 'presence', onChange: (ev) => set({ test: ev.target.value }) },
         h('option', { value: 'is', selected: c.test !== 'is_not', text: 'Someone is at the mirror' }),
         h('option', { value: 'is_not', selected: c.test === 'is_not', text: 'Nobody is at the mirror' })), remove),
-      h('div', { class: 'hint', text: 'Uses the mirror’s own presence (its Someone there sensor, Settings > Presence). The widget fades in and out. In this preview nobody is there: use the eye button to see it.' }));
+      h('div', { class: 'hint', text: 'Fades in when the mirror notices someone. Use the eye to preview it.' }));
   } else if (c.kind === 'days') {
     card.append(h('div', { class: 'row' }, h('span', { class: 'hint', text: 'On these days' }), remove),
       h('div', { class: 'daybtns' }, DAYS.map((d) => h('button', {
@@ -233,7 +233,7 @@ function placeBelow(ctx, others, nameOf) {
       h('input', { class: 'field', type: 'number', min: 0, max: 400, step: 10, value: w.flow.gap || 0, 'data-field': 'flow-gap',
         onChange: (ev) => { const n = parseInt(ev.target.value, 10); if (Number.isFinite(n)) ctx.edit((x) => { x.flow.gap = Math.max(0, Math.min(400, n)); }); } }))),
     h('button', { class: 'btn sm ghost', style: 'margin-top:6px', 'data-field': 'flow-unlink', title: 'Stop following that widget and stay where it is now', onClick: () => ctx.edit(unlink) }, 'Unlink'),
-    h('div', { class: 'hint', text: 'It sits below that widget wherever it ends up, and anything empty above is skipped, so there is no gap. Dragging it up or down changes the gap, sideways moves it across; the link stays until you press Unlink.' }));
+    h('div', { class: 'hint', text: 'Stays under that widget and moves up when it’s empty. Drag to change the gap; press Unlink to free it.' }));
   }
   return wrap;
 }
@@ -263,7 +263,7 @@ export function styleRulesSection(ctx, hasEntitySlot) {
   const rules = own(w).style_rules || [];
   const root = h('details', { class: 'fold stylerules', open: rules.length > 0 || ctx.styleOpen === true },
     h('summary', { onClick: (ev) => { if (ctx.setStyleOpen) ctx.setStyleOpen(!ev.currentTarget.parentElement.open); } }, h('span', { class: 'lbl', style: 'display:inline;margin:0', text: ctx.title || 'Colors and sizes by value' })));
-  root.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Change how this widget looks depending on its entity. The first rule that holds wins.' }));
+  root.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Change the look by the entity’s value. The first rule that matches wins.' }));
   rules.forEach((r, i) => {
     const set = (patch) => ctx.edit((x) => { Object.assign(own(x).style_rules[i], patch); });
     const setStyle = (key, value) => ctx.edit((x) => {

@@ -103,7 +103,7 @@ class DisplayScreen(MirrorControl, SwitchEntity):
     async def _switch(self, on: bool) -> None:
         forced = self._forced()
         if forced is not None and (forced == "on") != on:
-            raise HomeAssistantError(f"This display's Screen mode is Always {forced}. Set Screen mode to Manual or Auto to switch the screen yourself.")
+            raise HomeAssistantError(f"This mirror's screen is set to Always {forced}. Change Screen on the mirror's page to switch it yourself.")
         await self._command(lambda: self._manager.mirror_set_screen(self._display_id, on))
 
     async def async_turn_on(self, **kwargs: Any) -> None:

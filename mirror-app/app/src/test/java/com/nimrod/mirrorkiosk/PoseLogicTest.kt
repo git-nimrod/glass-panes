@@ -10,6 +10,37 @@ class PoseLogicTest {
     private val w = 320
     private val h = 240
 
+    /** A pose with only the shoulders set, in a 240 x 320 upright picture: [l] and [r] are their places across it (pixels). */
+    private fun person(l: Float, r: Float, score: Float = 0.8f): PoseLogic.Pose {
+        val u = FloatArray(17); val v = FloatArray(17); val s = FloatArray(17)
+        u[PoseLogic.L_SHOULDER] = l; u[PoseLogic.R_SHOULDER] = r; s[PoseLogic.L_SHOULDER] = score; s[PoseLogic.R_SHOULDER] = score
+        return PoseLogic.Pose(u, v, s, 240, 320)
+    }
+
+    @Test fun theSwipePoseCheckWantsSomeoneStandingCloseAndInTheMiddle() {
+        // gesture setup measured shoulders 400 thousandths of the picture wide: 240 or more still counts (up to 1.67 times as far away)
+        val need = PoseLogic.minShoulders(400)
+        assertEquals(240, need)
+        assertEquals(PoseLogic.DEFAULT_SHOULDERS_PM, PoseLogic.minShoulders(0))          // never measured: the built-in estimate
+        // standing where they were measured, in the middle
+        val here = PoseLogic.shoulders(person(72f, 168f))
+        assertEquals(PoseLogic.Shoulders(400, 500), here)
+        assertEquals(PoseLogic.Standing.OK, PoseLogic.standing(here, need, 100, 900))
+        // across the room: the same person, a third as wide
+        assertEquals(PoseLogic.Standing.TOO_FAR, PoseLogic.standing(PoseLogic.shoulders(person(104f, 136f)), need, 100, 900))
+        // walking past close by, side-on: the shoulders nearly line up, so they are narrow however near
+        assertEquals(PoseLogic.Standing.TOO_FAR, PoseLogic.standing(PoseLogic.shoulders(person(118f, 130f)), need, 100, 900))
+        // close, but at the edge of the picture: outside the gesture zone
+        assertEquals(PoseLogic.Standing.OFF_CENTRE, PoseLogic.standing(PoseLogic.shoulders(person(0f, 30f)), 100, 100, 900))
+        assertEquals(PoseLogic.Standing.OFF_CENTRE, PoseLogic.standing(PoseLogic.Shoulders(300, 950), need, 100, 900))
+        // nobody the model is sure of: an unsure pair of shoulders is no person
+        assertEquals(null, PoseLogic.shoulders(person(72f, 168f, score = 0.2f)))
+        assertEquals(PoseLogic.Standing.NO_PERSON, PoseLogic.standing(null, need, 100, 900))
+        // what setup keeps of its looks while the person stands still
+        assertEquals(400, PoseLogic.median(listOf(380, 400, 410, 395, 520)))
+        assertEquals(null, PoseLogic.median(emptyList()))
+    }
+
     @Test fun everyRotationVisitsEveryCameraPixelOnce() {
         for (rot in intArrayOf(0, 90, 180, 270)) {
             val (uw, uh) = PoseLogic.upright(w, h, rot)

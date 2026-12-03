@@ -5,7 +5,7 @@
 # Lemon Glass Panes
 
 [![CI](https://github.com/git-nimrod/glass-panes/actions/workflows/ci.yml/badge.svg)](https://github.com/git-nimrod/glass-panes/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-1.0.1-a3df90)
+![Version](https://img.shields.io/badge/version-1.1.0-a3df90)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/ueUDvpYGU)
 
 Lemon Glass Panes is a Home Assistant integration for taking over a Lululemon Studio mirror and turning it into something you actually want on your wall. I wanted the mirror to be fun, not just smart, so you design every screen yourself. Each screen is a **pane**, you build it in a drag-and-drop builder right in the Home Assistant sidebar, and your automations decide which pane the mirror shows and when.

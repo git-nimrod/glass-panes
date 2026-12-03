@@ -49,7 +49,7 @@ For the Bluetooth proxy, Android's **Location** setting must also be on.
 Each mirror has three switches in Home Assistant. Use either place:
 
 - **Settings > Devices & services > Lemon Glass Panes**, then the mirror's device (named **Glass Panes** and the mirror's name). Under **Controls**, switch on **Voice**, **Bluetooth proxy**, or both.
-- Or open **Lemon Glass Panes** in the sidebar, press **Settings**, pick the mirror, and use the **Voice and Bluetooth** section (**Voice assistant**, **Wake word**, **Bluetooth proxy**).
+- Or open **Lemon Glass Panes** in the sidebar, open the mirror's page (the gear on its chip in the top bar), and use the **Speaker and voice** section (**Voice assistant**, **Wake word**, **Bluetooth proxy**).
 
 Leave **Wake word** off for now; it comes in step 5.
 

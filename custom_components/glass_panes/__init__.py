@@ -31,7 +31,7 @@ from .services import async_register_services, async_remove_services
 from .storage import BindingsStore, DisplayStore, DraftStore, MediaStore, PaneStore
 
 PLATFORMS = [Platform.SELECT, Platform.BUTTON, Platform.MEDIA_PLAYER, Platform.NUMBER, Platform.SWITCH, Platform.TIME, Platform.UPDATE,
-             Platform.BINARY_SENSOR, Platform.SENSOR]
+             Platform.BINARY_SENSOR, Platform.SENSOR, Platform.EVENT]
 
 # The folders handed out over the web (without a login) are listed, with the reasons, in assets.py.
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -27,6 +28,7 @@ from .manager import Manager
 from . import mirror_lib
 from .mirror_entities import MirrorControl, ScheduleSetting, async_setup_controls
 from .screen_lib import MODES
+from .walk_up import WalkUp
 
 
 async def async_setup_entry(
@@ -51,7 +53,7 @@ async def async_setup_entry(
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DISPLAY_ADDED, display_added))
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DISPLAY_REMOVED, display_removed))
     await async_setup_controls(hass, entry, async_add_entities, "select", DisplayScreenMode.suffix, DisplayScreenMode)
-    for cls in (PresenceSensitivity, PresenceHold, UpdateStyle, FadeIn):
+    for cls in (PresenceSensitivity, PresenceHold, UpdateStyle, FadeIn, WalkUpPane, WalkUpAfter):
         await async_setup_controls(hass, entry, async_add_entities, "select", cls.suffix, cls)
 
 
@@ -163,7 +165,7 @@ class PresenceSensitivity(MirrorControl, SelectEntity):
 
 
 class PresenceHold(MirrorControl, SelectEntity):
-    """How long "someone there" lasts after the last movement: 30 s, 1, 2 or 5 minutes."""
+    """How long "someone there" lasts after the last movement: 30 s, 1, 2, 5 or 10 minutes (600 s, the most the mirror takes)."""
 
     suffix = "presence_hold"
     _attr_name = "Presence stays on for"
@@ -177,7 +179,7 @@ class PresenceHold(MirrorControl, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         if option not in mirror_lib.PRESENCE_HOLD:
-            raise ServiceValidationError("Choose 30 seconds, 1, 2 or 5 minutes")
+            raise ServiceValidationError("Choose 30 seconds, 1, 2, 5 or 10 minutes")
         await self._command(lambda: self._manager.mirror_tune(self._display_id, {"hold": mirror_lib.PRESENCE_HOLD[option]}))
 
 
@@ -234,3 +236,79 @@ class FadeIn(UpdateStyle):
         problem = await self._manager.set_fade_in(self._display_id, option)
         if problem:
             raise ServiceValidationError(problem)
+
+
+WALK_UP_STAY = "Stay on the same pane"            # the walk-up pane option for "no walk-up" (a pane id is lowercase, so it can't be this)
+WALK_UP_AFTER = {"m1": 1, "m2": 2, "m5": 5, "m10": 10}
+
+
+class WalkUpPane(UpdateStyle):
+    """The pane shown when someone walks up to the mirror, or "Stay on the same pane". While this entity exists and is enabled it
+    also runs the walk-up (walk_up.py), so disabling it stops walk-up, like the Screen mode entity and its schedule."""
+
+    suffix = "walk_up_pane"
+    _attr_name = "Pane when someone walks up"
+    _attr_icon = "mdi:walk"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = None
+
+    def __init__(self, manager: Manager, display_id: str) -> None:
+        super().__init__(manager, display_id)
+        self._runner = WalkUp(manager.hass, manager, display_id)
+
+    @property
+    def options(self) -> list[str]:
+        return [WALK_UP_STAY, *self._manager.pane_ids()]
+
+    async def async_added_to_hass(self) -> None:
+        @callback
+        def changed(display_id: str) -> None:
+            if display_id == self._display_id:
+                self._runner.start()          # the Someone there sensor may have come or gone with the mirror
+                self.async_write_ha_state()
+
+        @callback
+        def panes_changed(*_args) -> None:
+            self.async_write_ha_state()
+
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_DISPLAY_UPDATED, changed))
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_PANES_CHANGED, panes_changed))
+        self._runner.start()
+        self.async_on_remove(self._runner.stop)
+
+    @property
+    def current_option(self) -> str | None:
+        record = self._manager.display_store.displays.get(self._display_id) or {}
+        pane = record.get("walk_up_pane")
+        return pane if pane in self._manager.pane_ids() else WALK_UP_STAY
+
+    async def async_select_option(self, option: str) -> None:
+        if option != WALK_UP_STAY and option not in self._manager.pane_ids():
+            raise ServiceValidationError(f"There is no pane '{option}'")
+        errors, _ = await self._manager.save_display({"id": self._display_id, "walk_up_pane": "" if option == WALK_UP_STAY else option})
+        if errors:
+            raise ServiceValidationError("; ".join(errors))
+
+
+class WalkUpAfter(UpdateStyle):
+    """How long after the last person leaves the mirror goes back to what it showed before the walk-up: 1, 2, 5 or 10 minutes."""
+
+    suffix = "walk_up_after"
+    _attr_name = "Go back after"
+    _attr_icon = "mdi:timer-sand"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_options = list(WALK_UP_AFTER)
+    _attr_translation_key = "walk_up_after"
+
+    @property
+    def current_option(self) -> str | None:
+        record = self._manager.display_store.displays.get(self._display_id) or {}
+        minutes = record.get("walk_up_after") or 2
+        return next((k for k, v in WALK_UP_AFTER.items() if v == minutes), "m2")
+
+    async def async_select_option(self, option: str) -> None:
+        if option not in WALK_UP_AFTER:
+            raise ServiceValidationError("Choose 1, 2, 5 or 10 minutes")
+        errors, _ = await self._manager.save_display({"id": self._display_id, "walk_up_after": WALK_UP_AFTER[option]})
+        if errors:
+            raise ServiceValidationError("; ".join(errors))

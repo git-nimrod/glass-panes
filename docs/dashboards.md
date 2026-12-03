@@ -13,7 +13,7 @@ A pane can show one of your Home Assistant dashboards: a whole dashboard view wi
 ## Add a dashboard next to other widgets
 
 1. Open the pane and press **Edit**.
-2. Open the **Facets** drawer and add **Home Assistant dashboard**.
+2. Press **Add**, and on the **Widgets** tab add **Home Assistant dashboard**.
 3. In the panel on the right, pick the **Dashboard** and **View**, or type the end of the dashboard's address (the part after the host, such as `lovelace/0` or `dashboard-mirror/kitchen`).
 4. Size the box and press **Save**.
 

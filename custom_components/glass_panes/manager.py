@@ -41,6 +41,7 @@ from .const import (
     SIGNAL_DISPLAY_ADDED,
     SIGNAL_DISPLAY_REMOVED,
     SIGNAL_DISPLAY_UPDATED,
+    SIGNAL_GESTURE,
     SIGNAL_PANES_CHANGED,
 )
 from . import groups as groups_lib
@@ -766,6 +767,7 @@ class Manager:
         return {"id": display_id, "name": record["name"], "timezone": record.get("timezone"), "pane": record["pane"], "entity_id": entity_id,
                 "update_style": record.get("update_style") or "live", "fade_in": record.get("fade_in") or "off", "entities": entities,
                 "presence_sensor": record.get("presence_sensor"),
+                "walk_up_pane": record.get("walk_up_pane"), "walk_up_after": record.get("walk_up_after") or 2,
                 # Home Assistant's own zone: a display with no zone of its own shows times in this one (read live, so a change follows)
                 "ha_timezone": self.hass.config.time_zone,
                 "has_login": bool(record.get("login_user_id")),
@@ -781,7 +783,8 @@ class Manager:
         "update_style": ("select", "update_style"), "fade_in": ("select", "fade_in"),
         "screen_follows_presence": ("switch", "screen_follows_presence"), "away_brightness": ("number", "away_brightness"),
         "swipe_between_panes": ("switch", "swipe_between_panes"),
-        "screen_player": ("media_player", "screen"),
+        "walk_up_pane": ("select", "walk_up_pane"), "walk_up_after": ("select", "walk_up_after"),
+        "screen_player": ("media_player", "screen"), "speaker": ("media_player", "audio"), "app_update": ("update", "app_update"),
         "brightness_now": ("sensor", "brightness_now"), "voice": ("switch", "voice"), "bluetooth_proxy": ("switch", "bluetooth_proxy"),
         "wake_word": ("switch", "wake_word"), "page_loaded": ("binary_sensor", "page_loaded"),
         "memory_available": ("sensor", "memory_available"), "app_memory": ("sensor", "app_memory"),
@@ -840,6 +843,15 @@ class Manager:
                 record["fade_in"] = data["fade_in"]
             if "presence_sensor" in data:                      # given empty: back to the camera alone
                 record["presence_sensor"] = data["presence_sensor"] or None
+            if "walk_up_pane" in data:                         # given empty: stay on the same pane when someone walks up
+                if data["walk_up_pane"] and data["walk_up_pane"] not in self.pane_ids():
+                    return [f"pane '{data['walk_up_pane']}' does not exist"], None
+                if data["walk_up_pane"]:
+                    record["walk_up_pane"] = data["walk_up_pane"]
+                else:
+                    record.pop("walk_up_pane", None)
+            if data.get("walk_up_after") is not None:
+                record["walk_up_after"] = data["walk_up_after"]
             if record["pane"] not in self.pane_ids():
                 return [f"pane '{record['pane']}' does not exist"], None
             existing[display_id] = record
@@ -937,6 +949,16 @@ class Manager:
         """The HA user id of a display's own login, or None (no such display, or no login)."""
         record = self.display_store.displays.get(display_id)
         return record.get("login_user_id") if record else None
+
+    def display_gesture(self, display_id: str, gesture: Any) -> str | None:
+        """A mirror says a gesture was made in front of it (a swipe left, right, up or down): the display's Gesture event entity
+        fires, for automations. Only the word arrives, never a number or a picture. Returns the reason it cannot, or None."""
+        if display_id not in self.display_store.displays:
+            return f"there is no display '{display_id}'"
+        if gesture not in mirror_lib.GESTURES:
+            return "gesture must be one of " + ", ".join(mirror_lib.GESTURES)
+        async_dispatcher_send(self.hass, SIGNAL_GESTURE, display_id, gesture)
+        return None
 
     async def set_display_pane(self, display_id: str, pane_id: str) -> str | None:
         """Make a display show a pane. Returns the reason it cannot, or None."""

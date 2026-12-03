@@ -172,7 +172,8 @@ class GestureSetupTest {
         // a short sweep (travel about 300) misses with the built-in 350 but counts once setup fitted 250
         fun sweep(sw: SwipeLogic.Swipes): List<Int> {
             (0 until 15).forEach { i -> sw.update(i * 67L, 1, 500, 500, 500, false, 400) }
-            return (0 until 7).map { i -> val p = 350 + 300 * i / 6; sw.update(2000L + i * 67, 30, p, p - 10, p + 10, false, 400) }.filter { it != 0 }
+            return (0 until 7).map { i -> val p = 350 + 300 * i / 6; sw.update(2000L + i * 67, 30, p, p - 10, p + 10, false, 400) }.filter { it != 0 } +
+                (1..6).map { sw.update(2402L + it * 67, 0, -1, -1, -1, false, 400) }.filter { it != 0 }      // the hand stops: answered now
         }
         assertEquals(emptyList<Int>(), sweep(SwipeLogic.Swipes(tuning = SwipeLogic.Tuning(hands = false))))
         assertEquals(listOf(1), sweep(SwipeLogic.Swipes(tuning = SwipeLogic.Tuning(hands = false, armTravel = 250))))

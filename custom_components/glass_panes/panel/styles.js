@@ -107,6 +107,9 @@ a { color: var(--ui-accent-text); text-decoration: none; font-size: 13px; font-w
 .showing::-webkit-scrollbar { display: none; }
 .chip { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 2px 4px 2px 12px; border-radius: 999px; border: 1px solid var(--ui-line); background: var(--ui-sunken); font-size: 12.5px; white-space: nowrap; }
 .chip .cname { color: var(--ui-muted); font-weight: 600; }
+.chip .chipgo { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0 2px; border-radius: 999px; }
+.chip .chipgo:hover .cname { color: var(--ui-text); text-decoration: underline; }
+.railhead { margin: 0; padding: 14px 16px 2px; font-size: 13px; font-weight: 650; color: var(--ui-muted); text-transform: none; }
 .chip select { border: 0; background: transparent; color: var(--ui-text); font: inherit; font-weight: 650; max-width: 170px; cursor: pointer; padding: 4px 2px; }
 .chip.addchip { cursor: pointer; color: var(--ui-accent-text); padding-right: 12px; gap: 6px; }
 .showtags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
@@ -215,7 +218,7 @@ details.more .opt .hint { margin-top: 3px; }
 .mirrorview #glass { border-radius: 0; background:
   linear-gradient(118deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 22%, rgba(255,255,255,.05) 48%, rgba(255,255,255,0) 70%),
   linear-gradient(180deg, #2b3034 0%, #141719 55%, #1d2124 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.10), inset 0 0 40px rgba(0,0,0,.5); }
-.mirrorview #preview { background: transparent; border-radius: 0; outline: 2px dashed rgba(180, 196, 85, .75); outline-offset: 3px; }
+.mirrorview #preview { background: transparent; border-radius: 0; outline: 2px solid rgba(180, 196, 85, .75); outline-offset: 3px; }
 .mirrorview #stage { mix-blend-mode: screen; }
 .mirrorview .caption { display: block; }
 /* a cream wall and a floor behind the mirror, and the stand it rests on (switched on and off with "Stand & wall") */
@@ -375,7 +378,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
 /* a middle-width window: the top bar's buttons keep their icons and tooltips, so the mirror picker and the name keep their room */
 @media (max-width: 1180px) { #issuebtn .btntext, #themebtn .btntext { display: none; } }
 @media (max-width: 560px) {
-  .brandname, #themebtn .btntext, #settingsbtn .btntext, #issuebtn .btntext { display: none; }      /* a phone: the logo and the moon icon are enough */
+  .brandname, #themebtn .btntext, #issuebtn .btntext { display: none; }      /* a phone: the logo and the moon icon are enough */
   .chip .cname { display: none; }
   .chip select { max-width: 120px; }
   .dock { width: calc(100% - 16px); }                                    /* a phone: the toolbar's rows use the whole width */
@@ -386,7 +389,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
   .scrim { position: fixed; }
 }
 
-/* the Settings page (the gear next to Dark mode): its own page in place of the builder, one card per part of the mirror */
+/* the mirror page (the gear on a mirror's chip): its own page in place of the builder, one card per part of the mirror */
 .settingspage { display: none; overflow: auto; min-height: 0; padding: 22px 16px 64px; }
 :host(.insettings) .layout { display: none; }
 :host(.insettings) .settingspage { display: block; }
@@ -397,13 +400,30 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
 .settingspage .vol { width: 100%; }
 .settingspage .switch { white-space: normal; align-items: flex-start; }
 .settingspage .switch input { margin-top: 1px; }
-.settingspage .futurerow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--ui-line); }
-.settingspage .futurerow:first-of-type { border-top: 0; }
-#settingsbtn[aria-pressed="true"] { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); border-color: var(--ui-accent); }
+.chip.here { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); border-color: var(--ui-accent); }
+.settingspage details.fold > summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; }
+.settingspage .settingshead h2 { margin: 0; font-size: 20px; }
 
 /* inline text editing on the canvas (double-click a Text or Message widget) */
 .box .inlineedit { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; margin: 0; padding: calc(2px * var(--inv, 3)) calc(4px * var(--inv, 3));
   border: calc(2px * var(--inv, 3)) solid var(--ui-edit); border-radius: calc(4px * var(--inv, 3)); background: rgba(0,0,0,.72); color: #fff; resize: none; overflow: hidden;
   font-family: inherit; line-height: 1.1; z-index: 6; outline: none; }
 .editingtext .box:not(.sel) { pointer-events: none; }
+.insptabs { display: grid; grid-template-columns: repeat(3, 1fr); margin: 12px 0 4px; position: sticky; top: 0; z-index: 2; }
+.insptabs button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; padding: 6px 6px; white-space: nowrap; font-size: 13px; }
+.insptabs { grid-template-columns: auto 1.6fr auto; }
+.insptabs .tabdot { width: 7px; height: 7px; border-radius: 50%; background: var(--ui-accent); }
+.insppanel[hidden] { display: none; }
+.box:focus-visible { outline: calc(3px * var(--inv, 3)) solid var(--ui-accent); outline-offset: calc(2px * var(--inv, 3)); }
+/* touch screens: every control is at least 44 px to hit. Small canvas dots keep their look and get a larger invisible hit area. */
+@media (pointer: coarse) {
+  .btn, .btn.sm, .btn.icon, .seg button, .chip .chipgo, .chip select, .chip button, select.field, input.field { min-height: 44px; }
+  .btn.icon, .chip button { min-width: 44px; }
+  .swatch { width: 44px; height: 44px; }
+  input[type=checkbox], input[type=radio] { width: 22px; height: 22px; }
+  label.check { min-height: 44px; display: flex; align-items: center; gap: 10px; }
+  .handle::before, .box .x::before, .box .eye::before { content: ''; position: absolute; inset: calc(-14px * var(--inv, 3)); border-radius: 50%; }
+  .mdel::before { content: ''; position: absolute; inset: -11px; border-radius: 50%; }
+  .box .x, .box .eye { overflow: visible; }
+}
 `;

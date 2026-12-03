@@ -15,7 +15,7 @@ The speaker plays sound only. To show a video or a picture on the mirror, use it
 1. Pair the mirror. Lemon Glass Panes adds **`media_player.glass_panes_<display>_speaker`** to the mirror's device (**Settings > Devices & services > Lemon Glass Panes**, then the mirror's device). A display with no mirror connected has no speaker.
 2. Try it: open **Developer tools > Actions**, choose `media_player.play_media`, pick the mirror's **Speaker**, and give it a link to an audio file (`http://` or `https://`) with the content type `music`. Or pick a song from **Media** in the sidebar and play it on the mirror's Speaker.
 
-The mirror's **Settings** page (open **Lemon Glass Panes** in the sidebar, press **Settings**, pick the mirror) has a **Speaker** section with what is playing, the volume, and Pause, Resume and Stop.
+The mirror's page (open **Lemon Glass Panes** in the sidebar, then the gear on the mirror's chip in the top bar) has a **Speaker and voice** section with what is playing, the volume, and Pause, Resume and Stop.
 
 ## What works
 

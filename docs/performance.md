@@ -6,7 +6,7 @@ Most of it is about the 2AO mirror (Android). The VPY mirror (Linux) draws every
 
 ## See what the mirror is using
 
-- **On the mirror's Settings page:** open **Lemon Glass Panes** in the sidebar, press **Settings**, pick the mirror, and open **Diagnostics**: **Memory available**, **Mirror app memory**, how long the app has been running, and its version.
+- **On the mirror's page:** open **Lemon Glass Panes** in the sidebar, open the mirror's page (the gear on its chip in the top bar), and open **Diagnostics**: **Memory available**, **Mirror app memory**, how long the app has been running, and its version.
 - **In Home Assistant:** the same readings are sensors on the mirror's device, under **Diagnostic**. Automations and history graphs can use them.
 - **With a plain verdict:** in **Developer tools > Actions**, run `glass_panes.get_mirror_status` with the mirror's display id. Its `verdict` says **ok**, **tight** (little room above the level where Android calls memory low) or **low** (Android says memory is low right now), with the numbers.
 
@@ -32,7 +32,7 @@ This is the `native` renderer. To compare with the old way, run `glass_panes.set
 
 ### Update style
 
-On the mirror's Settings page, **Update style** sets how often the pane redraws:
+On the mirror's page, **Update style** sets how often the pane redraws:
 
 - **Live** redraws as things change.
 - **Calm** gathers changes and redraws at most every 10 seconds.
@@ -62,7 +62,7 @@ Change one at a time and read **Memory available** before and after.
 
 ### Measure what presence costs
 
-On the mirror's Settings page, under **Advanced**, **Measure what presence costs…** asks first, then turns presence off for about 20 seconds, compares the memory before and after, and turns presence back on. It shows the numbers the mirror reported. The `glass_panes.measure_presence_cost` action does the same.
+On the mirror's page, under **Advanced**, **Measure what presence costs…** asks first, then turns presence off for about 20 seconds, compares the memory before and after, and turns presence back on. It shows the numbers the mirror reported. The `glass_panes.measure_presence_cost` action does the same.
 
 ## Signs the mirror is short of memory
 

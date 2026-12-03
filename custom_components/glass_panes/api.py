@@ -131,6 +131,36 @@ class DisplayPaneView(HomeAssistantView):
         return self.json({"display": display_id, "pane": pane}, headers=NO_STORE)
 
 
+class DisplayGestureView(HomeAssistantView):
+    """POST {"gesture": "swipe_up"}: a gesture made in front of a display's mirror (swipe_left, swipe_right, swipe_up, swipe_down).
+    The display's Gesture event entity fires, so automations can act on it. Like the pane address, a display's own login may call
+    it for its own display only, and administrators for any."""
+
+    url = f"/api/{DOMAIN}/displays/{{display_id}}/gesture"
+    name = f"api:{DOMAIN}:display_gesture"
+    requires_auth = True
+
+    def __init__(self, manager: Manager) -> None:
+        self._manager = manager
+
+    async def post(self, request, display_id: str):
+        user = request.get(KEY_HASS_USER)
+        own = user is not None and user.id == self._manager.display_login_user(display_id)
+        if user is None or not (user.is_admin or own):
+            return self.json_message("Only this display's own login or an administrator can report its gestures", HTTPStatus.FORBIDDEN, "forbidden")
+        try:
+            body = await request.json()
+        except ValueError:
+            return self.json_message("The body must be JSON", HTTPStatus.BAD_REQUEST, "bad_json")
+        gesture = body.get("gesture") if isinstance(body, dict) else None
+        if self._manager.get_display(display_id) is None:
+            return self.json_message("There is no such display", HTTPStatus.NOT_FOUND, "not_found")
+        problem = self._manager.display_gesture(display_id, gesture)
+        if problem:
+            return self.json_message(problem, HTTPStatus.BAD_REQUEST, "bad_gesture")
+        return self.json({"display": display_id, "gesture": gesture}, headers=NO_STORE)
+
+
 class MediaListView(HomeAssistantView):
     """GET returns the uploaded images and videos, each with an expiring signed address a display can load without a login."""
 
@@ -250,5 +280,5 @@ class FeedView(HomeAssistantView):
 
 
 def views(manager: Manager) -> list[HomeAssistantView]:
-    return [BindingsView(manager), PaneView(manager), DisplaysView(manager), DisplayView(manager), DisplayPaneView(manager), MediaListView(manager), MediaFileView(manager),
+    return [BindingsView(manager), PaneView(manager), DisplaysView(manager), DisplayView(manager), DisplayPaneView(manager), DisplayGestureView(manager), MediaListView(manager), MediaFileView(manager),
             SlideshowListView(manager), PhotoView(manager), PictureUrlView(manager), PictureView(manager), FeedView(manager)]

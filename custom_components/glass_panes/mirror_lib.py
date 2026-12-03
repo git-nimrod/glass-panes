@@ -32,6 +32,9 @@ TUNE_RANGES: dict[str, tuple[int, int]] = {
     "away": (0, 100),      # the light level while nobody is there, when the screen follows presence
     "fade": (0, 3000),     # ms the light takes to rise when someone walks up (the display's Fade in, sent by Home Assistant)
     "swipes": (0, 1),      # 1 = swipe between panes (needs the kiosk's swipes capability)
+    # the zone (kiosk capability presence_zone): margins left out of the camera's view, per cent of the upright picture
+    "zone_floor": (0, 45), "zone_top": (0, 45), "zone_left": (0, 45), "zone_right": (0, 45),
+    "tall": (0, 1),        # 1 = presence turns on only for movement that reaches the head line gesture setup measured
 }
 SWIPE_PANES_MAX = 30
 _PANE_ID = re.compile(r"^[a-z0-9_]{1,64}\Z")
@@ -59,7 +62,7 @@ PRESENCE_SENSITIVITY: dict[str, dict[str, int]] = {      # a slider, from "only 
     "wide": {"thr": 6, "scans": 120},
     "anything": {"thr": 3, "scans": 120},   # small changes too: someone across the room (and more false alarms)
 }
-PRESENCE_HOLD: dict[str, int] = {"s30": 30, "s60": 60, "s120": 120, "s300": 300}     # how long "someone there" lasts after the last movement
+PRESENCE_HOLD: dict[str, int] = {"s30": 30, "s60": 60, "s120": 120, "s300": 300, "s600": 600}     # how long "someone there" lasts after the last movement
 UPDATE_STYLES = ("live", "calm", "still")   # how often a display redraws what changed (the player, engine.js setUpdateStyle)
 # how long the pane takes to fade in when the screen light comes on (player/fadein.js has the same choices in milliseconds)
 FADE_INS = ("off", "half", "s1", "s2", "s3")
@@ -285,7 +288,8 @@ def _bool(value: Any) -> bool | None:
 
 _MEMORY_NUMBERS = ("total_mb", "available_mb", "threshold_mb", "free_mb", "cached_mb", "app_pss_mb", "engine_pss_mb", "app_total_pss_mb")
 _SETTINGS_NUMBERS = ("scans_per_min", "video_scans_per_min", "hold_s", "threshold", "preview_w", "preview_fps", "report_interval_s",
-                     "away_brightness", "fade_ms")      # kiosks with presence_screen
+                     "away_brightness", "fade_ms",      # kiosks with presence_screen
+                     "zone_floor", "zone_top", "zone_left", "zone_right", "head_line", "low_ignored")      # kiosks with presence_zone
 
 
 # ------------------------------------------------------------------ the kiosk API contract (schema/kiosk_api.json, docs/mirror-app/api.md)
@@ -295,8 +299,8 @@ _SETTINGS_NUMBERS = ("scans_per_min", "video_scans_per_min", "hold_s", "threshol
 KIOSK_API = 1
 REQUIRED_CAPABILITIES = frozenset({"status", "reload", "log", "pair", "brightness"})
 KNOWN_CAPABILITIES = REQUIRED_CAPABILITIES | frozenset({
-    "screen", "presence", "presence_screen", "presence_external", "swipes", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test",
-    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup"})
+    "screen", "presence", "presence_screen", "presence_external", "presence_zone", "swipes", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test",
+    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone"})
 PLATFORMS = ("android", "linux")
 _BOARD = re.compile(r"^[a-z0-9_.-]{1,40}\Z")
 
@@ -385,6 +389,7 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
     settings.update({"enabled": _bool(settings_raw.get("enabled")), "webhook_set": _bool(settings_raw.get("webhook_set")),
                      "screen_follows": _bool(settings_raw.get("screen_follows")),      # presence_screen kiosks; others send none
                      "swipes": _bool(settings_raw.get("swipes")),                        # swipes kiosks
+                     "tall_only": _bool(settings_raw.get("tall_only")),                  # presence_zone kiosks
                      "swipe_panes": swipe_panes(settings_raw.get("swipe_panes"))})
     screen_raw = raw.get("screen") if isinstance(raw.get("screen"), dict) else {}          # app 0.13.0 and later; older apps send none
     update_raw = raw.get("update") if isinstance(raw.get("update"), dict) else {}          # app 0.13.0 and later (the self-updater)
@@ -459,7 +464,14 @@ def shape_esphome(raw: Any) -> dict[str, Any] | None:
 AUDIO_STATES = ("idle", "buffering", "playing", "paused", "error")
 SWIPE_SENSITIVITIES = ("low", "normal", "high")
 SWIPE_ROTATIONS = (0, 90, 180, 270)
-SWIPE_MISS_REASONS = ("short", "slow", "few_looks", "arm_back", "same_sweep", "body", "moving")
+SWIPE_MISS_REASONS = ("short", "slow", "few_looks", "arm_back", "same_sweep", "body", "moving",
+                      # app 1.1: walking is told from sweeping, and the gesture zone
+                      "kept_going", "came_in", "walked_out", "still_moving", "outside", "far", "diagonal")
+POSE_COUNTS = ("passed", "no_person", "too_far", "off_centre", "not_armed", "torso_moved", "dim", "not_ready", "look_ms")
+SWIPE_UP_DOWN = ("off", "event", "panes", "both")          # what a swipe up or down does
+PANE_TRANSITIONS = ("none", "fade", "slide")               # how a pane change looks on the mirror
+SWIPE_BAND = (50, 100)                                     # the gesture zone: per cent of the picture's width, centred
+GESTURES = ("swipe_left", "swipe_right", "swipe_up", "swipe_down")      # what a mirror may report (the display's Gesture event)
 
 
 def shape_gesture(raw: Any) -> dict[str, Any] | None:
@@ -480,12 +492,25 @@ def shape_gesture(raw: Any) -> dict[str, Any] | None:
     tuning = None
     if tuning_raw is not None:
         rot = _whole_number(tuning_raw.get("rotation"))
+        band = _whole_number(tuning_raw.get("band"))
         tuning = {
             "arms": _bool(tuning_raw.get("arms")),
             "hands": _bool(tuning_raw.get("hands")),
             "sensitivity": tuning_raw.get("sensitivity") if tuning_raw.get("sensitivity") in SWIPE_SENSITIVITIES else None,
             "rotation": rot if rot in SWIPE_ROTATIONS else None,
             "mirrored": _bool(tuning_raw.get("mirrored")),
+            # the gesture zone, up and down, and the look of a pane change (app 1.1, capability gesture_zone; None on an older app)
+            "band": band if band is not None and SWIPE_BAND[0] <= band <= SWIPE_BAND[1] else None,
+            "close_only": _bool(tuning_raw.get("close_only")),
+            "up_down": tuning_raw.get("up_down") if tuning_raw.get("up_down") in SWIPE_UP_DOWN else None,
+            "up_down_panes": swipe_panes(tuning_raw.get("up_down_panes")),
+            "transition": tuning_raw.get("transition") if tuning_raw.get("transition") in PANE_TRANSITIONS else None,
+            "arrows": _bool(tuning_raw.get("arrows")),
+            # the pose check: on or off, and how wide gesture setup measured the shoulders (thousandths of the picture; 0 = never)
+            "pose_check": _bool(tuning_raw.get("pose_check")),
+            "pose_shoulders": count(tuning_raw.get("pose_shoulders")),
+            # the swipe area the person marked in gesture setup (None = the Gesture zone width): where a sweep may begin, and its back edge
+            "band_lo": count(tuning_raw.get("band_lo")), "band_hi": count(tuning_raw.get("band_hi")), "pose_far": count(tuning_raw.get("pose_far")),
             # fitted by gesture setup on this mirror (None = the built-in numbers)
             **{k: _fitted(tuning_raw.get(k), lo, hi) for k, (lo, hi) in GESTURE_FIT_RANGES.items()},
         }
@@ -494,10 +519,14 @@ def shape_gesture(raw: Any) -> dict[str, Any] | None:
         "swipes_on": raw["swipes_on"],
         "swipes": count(raw.get("swipes")),
         "hand_swipes": count(raw.get("hand_swipes")),
-        "last": raw.get("last") if raw.get("last") in ("next", "previous") else None,
+        "up_down_swipes": count(raw.get("up_down_swipes")),
+        "last": raw.get("last") if raw.get("last") in ("next", "previous", "up", "down") else None,
         "seconds_since_swipe": since if since is not None and since >= 0 else None,
-        "near_misses": {**misses(near), "too_early": count(near.get("too_early")), "hand": misses(near.get("hand"))},
+        "near_misses": {**misses(near), "too_early": count(near.get("too_early")), "hand": misses(near.get("hand")),
+                        **({"up_down": misses(near.get("up_down"))} if isinstance(near.get("up_down"), dict) else {})},
         "tuning": tuning,
+        # what the pose check made of the swipes (counts only): passed, no_person, too_far, off_centre, dim (stepped aside), not_ready
+        "pose": ({k: c for k in POSE_COUNTS if (c := count(raw["pose"].get(k))) is not None} if isinstance(raw.get("pose"), dict) else None),
         "setup": shape_gesture_setup(raw.get("setup")),
     }
 
@@ -505,11 +534,19 @@ def shape_gesture(raw: Any) -> dict[str, Any] | None:
 # ------------------------------------------------------------------ gesture setup (the kiosk's gesture_setup capability)
 # The mirror's own screen leads it; Home Assistant only starts, stops or forgets it, and reads the `setup` block of /gesture.
 
-GESTURE_SETUP_ACTIONS = ("start", "stop", "forget")
+# app 1.1: setup is one sweep at a time. "status" only reads; "step:<gesture>" picks the gesture to teach; keep / redo answer
+# the sweep just caught; finish fits what was kept and saves it.
+# "place:<spot>" starts a place step (where to stand, or an edge of the swipe or presence area); mark / skip answer it.
+GESTURE_SETUP_ACTIONS = ("start", "stop", "forget", "status", "keep", "redo", "finish", "mark", "skip")
+GESTURE_SETUP_SPOTS = ("spot", "swipe_left", "swipe_right", "swipe_far", "presence_left", "presence_right")
+GESTURE_PLACE_HINTS = ("not_seen", "step_back", "step_closer", "towards_picture_left", "towards_picture_right", "good")
+GESTURE_SETUP_GESTURES = ("arm_left", "arm_right", "up", "down", "hand_left", "hand_right")
+GESTURE_SETUP_PHASES = ("pick", "settle", "go", "caught")
 GESTURE_SETUP_STATES = ("idle", "running", "done", "failed", "stopped")
-GESTURE_SETUP_STEPS = ("ready", "still", "arm_left", "arm_right", "hand_left", "hand_right")
+GESTURE_SETUP_STEPS = ("ready", "still", "arm_left", "arm_right", "up", "down", "hand_left", "hand_right")
 # the clamps GestureSetup.fit keeps fitted numbers in (of 1000 for travel, ms for time); anything outside is not a fitted number
-GESTURE_FIT_RANGES = {"arm_travel": (200, 500), "arm_ms": (600, 2500), "hand_travel": (120, 350), "hand_ms": (400, 1500)}
+GESTURE_FIT_RANGES = {"arm_travel": (200, 500), "arm_ms": (600, 2500), "hand_travel": (120, 350), "hand_ms": (400, 1500),
+                      "up_travel": (200, 500), "up_ms": (400, 1500)}
 
 
 def _fitted(value: Any, lo: int, hi: int) -> int | None:
@@ -541,6 +578,21 @@ def shape_gesture_setup(raw: Any) -> dict[str, Any] | None:
             "target": count(raw.get("target")),
             "seconds_left": count(raw.get("seconds_left")),
         })
+        if raw.get("manual") is True:              # app 1.1: one sweep at a time
+            caught = raw.get("caught") if isinstance(raw.get("caught"), dict) else None
+            kept = raw.get("counts") if isinstance(raw.get("counts"), dict) else {}
+            out.update({
+                "manual": True,
+                "phase": raw.get("phase") if raw.get("phase") in GESTURE_SETUP_PHASES else None,
+                "counts": {g: count(kept.get(g)) or 0 for g in GESTURE_SETUP_GESTURES},
+                "caught": {"travel": count(caught.get("travel")), "ms": count(caught.get("ms"))} if caught else None,
+                "redone": count(raw.get("redone")), "missed": count(raw.get("missed")),
+                "person_seen": _bool(raw.get("person_seen")),
+                # where to stand and the edges the person marks: the step, the hint the mirror shows, and what is marked
+                "place": raw.get("place") if raw.get("place") in GESTURE_SETUP_SPOTS else None,
+                "place_hint": raw.get("place_hint") if raw.get("place_hint") in GESTURE_PLACE_HINTS else None,
+                "marked": [m for m in (raw.get("marked") if isinstance(raw.get("marked"), list) else []) if m in GESTURE_SETUP_SPOTS],
+            })
     last = raw.get("last") if isinstance(raw.get("last"), dict) else None
     if last is not None and isinstance(last.get("ok"), bool):
         rot = _whole_number(last.get("rotation"))
@@ -548,6 +600,9 @@ def shape_gesture_setup(raw: Any) -> dict[str, Any] | None:
             "ok": last["ok"],
             "problem": None if last["ok"] else clean_text(last.get("problem"), 200),
             **{k: count(last.get(k)) for k in ("caught_arm", "arms", "caught_hand", "hands", "still_max", "samples", "sessions")},
+            # app 1.1: kept sweeps per gesture, how many of them were learned from, and what the person measured
+            **{k: {g: count(last[k].get(g)) or 0 for g in GESTURE_SETUP_GESTURES} for k in ("kept", "used") if isinstance(last.get(k), dict)},
+            **{k: count(last.get(k)) for k in ("redone", "missed", "shoulders", "head_line") if k in last},
             "at": at if (at := _whole_number(last.get("at"))) is not None and at > 0 else None,      # when it finished (Unix seconds)
             "rotation": rot if rot in SWIPE_ROTATIONS else None,
             "mirrored": _bool(last.get("mirrored")),
@@ -561,18 +616,31 @@ def shape_gesture_setup(raw: Any) -> dict[str, Any] | None:
 
 def validate_gesture_setup(action: Any) -> tuple[dict[str, Any], list[str]]:
     """A gesture setup action as /gesture/setup takes it: (query, problems)."""
+    if isinstance(action, str) and action.startswith("step:"):
+        gesture = action[5:]
+        if gesture not in GESTURE_SETUP_GESTURES:
+            return {}, ["step must be one of " + ", ".join(GESTURE_SETUP_GESTURES)]
+        return {"step": gesture}, []
+    if isinstance(action, str) and action.startswith("place:"):
+        spot = action[6:]
+        if spot not in GESTURE_SETUP_SPOTS:
+            return {}, ["place must be one of " + ", ".join(GESTURE_SETUP_SPOTS)]
+        return {"place": spot}, []
+    if action == "status":
+        return {}, []                      # no question asked: the mirror answers how the setup stands
     if action not in GESTURE_SETUP_ACTIONS:
-        return {}, ["action must be start, stop or forget"]
+        return {}, ["action must be start, stop, forget, status, keep, redo, finish or step:<gesture>"]
     return {action: 1}, []
 
 
 def validate_gesture_tune(values: Any) -> tuple[dict[str, Any], list[str]]:
-    """Swipe tuning as /gesture/tune takes it, from {arms, hands, sensitivity, rotation, mirrored}: (query, problems)."""
+    """Swipe tuning as /gesture/tune takes it, from {arms, hands, sensitivity, rotation, mirrored} and, for app 1.1 (capability
+    gesture_zone), {band, close_only, up_down, up_down_panes, transition, arrows}: (query, problems)."""
     if not isinstance(values, dict):
         return {}, ["give arms, hands, sensitivity, rotation or mirrored"]
     out: dict[str, Any] = {}
     problems: list[str] = []
-    for key, arg in (("arms", "arms"), ("hands", "hands"), ("mirrored", "mirror")):
+    for key, arg in (("arms", "arms"), ("hands", "hands"), ("mirrored", "mirror"), ("close_only", "close"), ("arrows", "arrows"), ("pose_check", "pose")):
         if key in values:
             if isinstance(values[key], bool):
                 out[arg] = 1 if values[key] else 0
@@ -591,6 +659,28 @@ def validate_gesture_tune(values: Any) -> tuple[dict[str, Any], list[str]]:
             out["rot"] = int(rot)
         else:
             problems.append("rotation must be 0, 90, 180 or 270")
+    if "band" in values:
+        band = values["band"]
+        if isinstance(band, (int, float)) and not isinstance(band, bool) and SWIPE_BAND[0] <= band <= SWIPE_BAND[1]:
+            out["band"] = int(band)
+        else:
+            problems.append(f"band must be {SWIPE_BAND[0]} to {SWIPE_BAND[1]}")
+    if "up_down" in values:
+        if values["up_down"] in SWIPE_UP_DOWN:
+            out["updown"] = values["up_down"]
+        else:
+            problems.append("up_down must be off, event, panes or both")
+    if "up_down_panes" in values:
+        ids = swipe_panes(values["up_down_panes"])
+        if ids is None:
+            problems.append(f"up_down_panes must be a list of up to {SWIPE_PANES_MAX} pane ids")
+        else:
+            out["updown_panes"] = ",".join(ids)
+    if "transition" in values:
+        if values["transition"] in PANE_TRANSITIONS:
+            out["transition"] = values["transition"]
+        else:
+            problems.append("transition must be none, fade or slide")
     if out.get("arms") == 0 and out.get("hands") == 0:
         problems.append("keep arm or hand swipes on (switch swipes off instead)")
     if not out and not problems:

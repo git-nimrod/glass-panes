@@ -18,7 +18,7 @@ You need all of these:
 - [ ] **A mirror that already runs the replacement Android** from part 1, with Wi-Fi on and the picture upright.
 - [ ] **A computer with `adb`.** It comes in Google's free "SDK Platform-Tools" download. Unzip it, then open a terminal in that folder. On Windows, click the folder's address bar, type `cmd` and press Enter.
 - [ ] **A data micro-USB cable** from the mirror to the computer. Wi-Fi `adb` never authorizes on this mirror, so use the cable.
-- [ ] **Lemon Glass Panes installed in Home Assistant.** For the older sign-in method (app older than 0.12), also add a **display** on the **Mirrors** tab.
+- [ ] **Lemon Glass Panes installed in Home Assistant.** For the older sign-in method (app older than 0.12), also add the mirror with **Add mirror** in the builder's top bar.
 - [ ] **The app file**: `mirror-kiosk-v<version>.apk`, from the newest release on this project's [Releases page](https://github.com/git-nimrod/glass-panes/releases) whose tag starts with **`app-v`**. App releases are marked *pre-release* so that HACS ignores them. Releases up to `v0.10.4` also carry an identical copy.
 
 Placeholders used below:
@@ -26,7 +26,7 @@ Placeholders used below:
 | Placeholder | What it is |
 |---|---|
 | `<HA address>` | Your Home Assistant address **as the mirror can reach it**, for example `http://homeassistant.local:8123` or its IP. Not `localhost` |
-| `<display id>` | The id of your display: **lowercase** letters, digits and underscores only. In Lemon Glass Panes, open **Mirrors**: the small grey text under your display's name reads `select.glass_panes_hall_mirror`, and the id is what comes after `select.glass_panes_` (here `hall_mirror`). It is **not** the name you typed, and capital letters make the player say it can't find the display. Step 7 shows how to copy it exactly |
+| `<display id>` | The id of your display: **lowercase** letters, digits and underscores only. In Home Assistant, open **Settings > Devices & services > Lemon Glass Panes** and the mirror's device: its pane select reads `select.glass_panes_hall_mirror`, and the id is what comes after `select.glass_panes_` (here `hall_mirror`). It is **not** the name you typed, and capital letters make the player say it can't find the display. Step 7 shows how to copy it exactly |
 | `<mirror address>` | The mirror's IP address on your network (see your router's device list) |
 
 ### What can go wrong, and how to undo it
@@ -105,8 +105,8 @@ Skip this step if you do not want presence detection. The rest of the app works 
 
 With app 0.12.0 or newer, skip this step and pair with a code in step 7.
 
-1. In Home Assistant, open **Lemon Glass Panes** in the sidebar, then **Mirrors**.
-2. On your display, press **Set up a sign-in link…**.
+1. In Home Assistant, open **Lemon Glass Panes** in the sidebar and open the mirror's page (the gear on the mirror's chip in the top bar).
+2. Under **Connection**, open **Fine-tune** and press **Make a sign-in link…**.
 3. The builder shows a link that contains the display's access token. **It is shown once.** Keep that tab open for the next step. Paste the token only into the command below, never into a chat, a forum post or an issue. If you close the tab before you use it, or the token was pasted somewhere public, press **Set up a sign-in link…** again (or **Replace**); this stops the old token working.
 
 ## 7. Start the app and point it at your display
@@ -116,7 +116,7 @@ With app 0.12.0 or newer, skip this step and pair with a code in step 7.
 With app 0.12.0 or newer, use this method and skip steps 7a to 7c. You do not make a login or run a long command.
 
 1. Start the app on the mirror (restart the mirror, or run `adb shell am start -n com.nimrod.mirrorkiosk/.MainActivity`). A mirror that is not set up shows **a six-digit code and its own address** on the screen.
-2. In Home Assistant open **Lemon Glass Panes**, then **Mirrors**, and press **Add mirror** (the first time, the form is already open). A mirror you already added has **Pair with a code…** on its card instead.
+2. In Home Assistant open **Lemon Glass Panes** and press **Add mirror** in the top bar (the first time, the form is already open). A mirror you already added has **Pair with a code…** under **Connection** on its page instead.
 3. Type the six digits and the mirror's address (shown under the code, with or without `:8099`), and give it a name. The Home Assistant address is under **Advanced** and is filled in for you. Change it only if it starts with `https`: type the local `http` address instead, such as `http://homeassistant.local:8123` (never `localhost`). Press **Add and pair**.
 4. **Expected:** "Paired. Waiting for it to load its page…", and within a minute the mirror's card says it loaded its page, and your pane is on the mirror. Home Assistant created the display's login and sent it to the mirror. If the card says it has its login but has not loaded its page, the mirror cannot reach the Home Assistant address: fix it under **Advanced** and press **Pair again**.
 
@@ -132,7 +132,7 @@ This method uses the login from step 6 and one `adb` command, in three parts. Mo
 
 The address contains your display's id, and the id is **lowercase**. Copy it from Lemon Glass Panes instead of typing it.
 
-1. In Home Assistant, open **Lemon Glass Panes**, then **Mirrors**, and press **Open this display's player** under your display.
+1. In Home Assistant, open **Lemon Glass Panes**, open the mirror's page (the gear on the mirror's chip in the top bar), and under **Connection** > **Fine-tune** press **Open this mirror’s page in a tab**.
 2. **Expected:** a new tab with a sign-in screen asking for a token (don't enter anything yet), or, if this browser has signed in before, your pane. An error page or a blank page means a problem with the display or with Home Assistant; fix that before you continue on the mirror.
 3. Copy the address from the browser's address bar. It looks like `http://homeassistant.local:8123/glass_panes/player/index.html?display=hall_mirror`. That whole address, up to and including `display=hall_mirror`, is your `<player address>` below.
 4. It has to be an address **the mirror** can reach, so it must not be `localhost`. If your browser shows a cloud or `https://` address, use your local `http://` address instead (the same address, with `http://`, your Home Assistant's IP or `homeassistant.local`, and port `8123`). Android 6 on the mirror does not trust many modern HTTPS certificates.
@@ -179,7 +179,7 @@ Choose **Mirror Kiosk**. If **Always** isn't offered the first time, run the key
 | The launch animation, then your pane | It works. |
 | "Waiting for Wi-Fi or Home Assistant" | The mirror can't reach Home Assistant yet. After a cold power-up, the first Wi-Fi connection can take about two and a half minutes. If it never goes away, open `<HA address>` in a browser on another computer to check it is up, and check the mirror's Wi-Fi. |
 | "Not set up yet" | Step 7 wasn't done, or the address was cut short (check the quotes). |
-| A plain **white** screen | Open `http://<mirror address>:8099/status` and look at **`seconds_since_heartbeat`**. If it is **`-1`**, the page is not the working player: the address or display id is wrong (check it is lowercase and copied from **Open this display's player**), the token is wrong or was replaced, or the mirror can't reach Home Assistant. Redo 7a and 7b. If it is a **small number** (a few seconds up to a minute), the player is running and the pane has nothing to draw: in Lemon Glass Panes, on the **Mirrors** tab, set the display to a pane with content (**House** or **Looping video**). |
+| A plain **white** screen | Open `http://<mirror address>:8099/status` and look at **`seconds_since_heartbeat`**. If it is **`-1`**, the page is not the working player: the address or display id is wrong (check it is lowercase and copied from **Open this mirror’s page in a tab**), the token is wrong or was replaced, or the mirror can't reach Home Assistant. Redo 7a and 7b. If it is a **small number** (a few seconds up to a minute), the player is running and the pane has nothing to draw: in Lemon Glass Panes, on the **Mirrors** tab, set the display to a pane with content (**House** or **Looping video**). |
 | Android's Settings app or its home screen | The app isn't running. See the home-key command above. |
 
 **If the picture is sideways**, the screen is still in landscape. Turn it upright (use `1` instead of `3` if it comes out upside down):
@@ -217,7 +217,7 @@ The mirror plays video with Android's own player on top of the page. Check it on
 1. In Home Assistant, open **Lemon Glass Panes**, then **Panes**, and choose **Looping video**.
 2. Press **Edit pane**, click the video in the preview, and in the panel on the right choose **Upload**. Pick a video from your computer or phone (MP4, MOV or WebM, up to 100 MB). Use a short, low-resolution clip for the first test.
 3. Press **Save**.
-4. Open **Mirrors** and set your display to **Looping video**.
+4. On the mirror's chip in the top bar, set the mirror to **Looping video**.
 
 **Expected:** the video fills the mirror and loops. Brightness goes to 100 while that pane shows.
 
@@ -273,7 +273,7 @@ You can combine several: `/presence/tune?scans=30&vscans=6&hold=60`. You can als
 - **Stop presence only:** open `http://<mirror address>:8099/presence/off`.
 - **Stop the app for now:** `adb shell am force-stop com.nimrod.mirrorkiosk` (Android starts it again if it is the home screen).
 - **Remove the app:** `adb uninstall com.nimrod.mirrorkiosk`. This erases its settings. The mirror goes back to whatever home screen the Android build has.
-- **Revoke the display's login:** in Lemon Glass Panes, on the **Mirrors** tab, press **Revoke** on the display.
+- **Revoke the display's login:** in Lemon Glass Panes, on the mirror's page, under **Connection** > **Fine-tune**, press **Revoke**.
 
 ## Troubleshooting
 

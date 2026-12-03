@@ -35,7 +35,7 @@ import kotlin.math.abs
  *
  * Another presence sensor (optional, chosen in Home Assistant; capability presence_external): Home Assistant can say someone is
  * there with /presence/external?on=1, for a room too dark for the camera (a radar sensor, for example). That counts exactly as the
- * camera seeing someone (the screen lights, swipes unlock, "someone there" holds for presence_hold_s after it says nobody). It
+ * camera seeing someone (the screen lights, "someone there" holds for presence_hold_s after it says nobody). It
  * lasts EXTERNAL_MS unless Home Assistant says it again, so it can never stick on if Home Assistant goes away. Without it, the
  * camera alone decides, as before.
  */
@@ -59,6 +59,23 @@ object Presence {
     @Volatile var thresholdNow = 10        // the change a square had to make in the last look
     private val darkMode = PresenceDark.Mode()
     private var streak = 0                 // changed looks in a row
+    /** Movement seen while nobody was there that did not reach the head line ("only notice something tall"): a pet, most likely. */
+    @Volatile var lowIgnored = 0; private set
+    private var zoneKey = ""; private var zoneMask: BooleanArray? = null; private var zoneHeights = IntArray(0); private var zoneCount = 1
+
+    /** The margins the owner set (PresenceZone), from the settings. */
+    fun zone(c: Context): PresenceZone.Zone = Kiosk.prefs(c).let {
+        PresenceZone.Zone(it.getInt("zone_floor", 0), it.getInt("zone_top", 0), it.getInt("zone_left", 0), it.getInt("zone_right", 0))
+    }
+
+    /** The head line gesture setup measured (thousandths of the picture's height from the top), 0 = never measured. */
+    fun headLine(c: Context): Int = Kiosk.prefs(c).getInt("pose_head_pm", 0)
+
+    /** The mask for a [gw] x [gh] grid with the saved margins and camera turn, or null when no margin is set. */
+    fun maskFor(c: Context, gw: Int, gh: Int): BooleanArray? {
+        val z = zone(c)
+        return if (z.any) PresenceZone.mask(z, gw, gh, Kiosk.prefs(c).getInt("gesture_rot", 270)) else null
+    }
     private var presentSinceMs = 0L        // when "someone there" last turned on (0 = nobody)
     @Volatile private var externalUntil = 0L  // Home Assistant's own presence sensor says someone is there until then (0 = it does not)
     private const val EXTERNAL_MS = 15 * 60_000L
@@ -104,6 +121,27 @@ object Presence {
     }
     private var failures = 0               // reopen attempts in a row without a picture arriving (for backoff)
     private var reopenPending = false
+
+    /** Gesture setup asks for the camera's quickest frame rate while it runs, so a sweep is seen in more looks (owner, Dec 2). */
+    @Volatile var fast = false; private set
+
+    fun useFast(context: Context, on: Boolean) {
+        if (fast == on) return
+        fast = on
+        if (thread != null) restart(context)
+    }
+
+    /** "Notice people" is on. Off, the camera may still run for swipes or a gesture setup, but nobody is ever "there". */
+    private fun detecting(): Boolean = ctx?.let { Kiosk.prefs(it).getBoolean("presence", true) } ?: true
+
+    /** Should the camera run? For presence, for swipes (which only borrow its frames), or for a gesture setup. */
+    fun wanted(context: Context): Boolean = Kiosk.prefs(context).let { it.getBoolean("presence", true) || it.getBoolean("swipes", false) } || GestureSetupScreen.running()
+
+    /** Start or stop the camera to match the settings. Call after "presence" or "swipes" changes, and round a gesture setup. */
+    fun sync(context: Context) {
+        if (wanted(context)) start(context) else stop()
+        if (!detecting()) { lastMotionMs = 0L; present = false }
+    }
 
     fun start(context: Context) {
         if (thread != null) return             // already on (running, starting, stalled or retrying after an error)
@@ -228,6 +266,7 @@ object Presence {
         val wantFps = (ctx?.let { Kiosk.prefs(it).getInt("preview_fps", 0) } ?: 0) * 1000
         val ranges = p.supportedPreviewFpsRange
         val chosen = if (darkRoom) ranges?.minWithOrNull(compareBy({ it[0] }, { -it[1] }))
+                     else if (fast) ranges?.maxWithOrNull(compareBy({ it[1] }, { it[0] }))            // gesture setup: the quickest
                      else if (wantFps > 0) ranges?.minWithOrNull(compareBy({ abs(it[1] - wantFps) }, { it[0] }))
                      else ranges?.minWithOrNull(compareBy({ it[1] }, { it[0] }))
         if (chosen != null) {
@@ -258,10 +297,10 @@ object Presence {
         GestureProbe.onFrame(data, w, h, now)          // gesture research recording (test builds); does nothing unless asked
         HandPose.onFrame(data, w, h)                   // gesture research hand cursor (test builds); copies a frame only when asked
         ctx?.let { c ->                                // swipes look at every frame, not only presence's looks
-            val savedThr = Kiosk.prefs(c).getInt("motion_thr", 10)
-            Gestures.onFrame(c, data, w, h, now, PresenceDark.threshold(brightness, savedThr, dark),
-                if (present && presentSinceMs > 0) now - presentSinceMs else 0L, slow)
+            // swipes get the camera's frames and the room's brightness, never "someone there" or presence's own sensitivity
+            Gestures.onFrame(c, data, w, h, now, PresenceDark.threshold(brightness, Gestures.threshold(c), dark), slow)
         }
+        if (!detecting()) { prevGrid = null; return }      // "Notice people" is off: the frames were only for swipes
         val prefs = ctx?.let { Kiosk.prefs(it) }
         var perMin = (prefs?.getInt("scans_per_min", 120) ?: 120).coerceIn(1, 240)
         if (slow) perMin = minOf(perMin, (prefs?.getInt("video_scans_per_min", 12) ?: 12).coerceIn(1, 240))
@@ -291,14 +330,38 @@ object Presence {
             val saved = ctx?.let { Kiosk.prefs(it).getInt("motion_thr", 10) } ?: 10
             val thr = PresenceDark.threshold(brightness, saved, dark)
             thresholdNow = thr
-            var changed = 0
-            for (i in grid.indices) if (abs(grid[i] - prev[i] - shift) > thr) changed++
-            motion = changed.toDouble() / grid.size
+            // the zone: squares in a margin the owner set are left out, and the highest changed square is noted for the tall rule
+            val c = ctx
+            if (c != null) {
+                val z = zone(c); val rot = Kiosk.prefs(c).getInt("gesture_rot", 270)
+                val key = "$z|$rot"
+                if (key != zoneKey) {
+                    zoneKey = key
+                    zoneMask = if (z.any) PresenceZone.mask(z, gw, gh, rot) else null
+                    zoneHeights = PresenceZone.heights(gw, gh, rot)
+                    zoneCount = maxOf(1, zoneMask?.count { it } ?: grid.size)
+                }
+            }
+            val mask = zoneMask
+            var changed = 0; var highest = -1
+            for (i in grid.indices) {
+                if (mask != null && !mask[i]) continue
+                if (abs(grid[i] - prev[i] - shift) <= thr) continue
+                changed++
+                val up = zoneHeights.getOrElse(i) { -1 }
+                if (up >= 0 && (highest < 0 || up < highest)) highest = up
+            }
+            motion = changed.toDouble() / (if (mask != null) zoneCount else grid.size)
             DarkProbe.onLook(now, prev, grid, brightness, present, dark)          // test builds: the dark-room recording, numbers only
             streak = if (motion > PresenceDark.shareNeeded(saved, dark)) streak + 1 else 0
             if (streak >= PresenceDark.looksNeeded(thr, saved)) {
-                lastMotionMs = now
-                if (!present) { present = true; presentSinceMs = now; tell(true) }       // light the screen now, not on the next tick
+                // "only notice something tall": nobody there yet, and the movement stays below the head line = a pet, not an arrival
+                val tall = c == null || present || !Kiosk.prefs(c).getBoolean("presence_tall", false) || PresenceZone.arrives(highest, motion, headLine(c))
+                if (!tall) lowIgnored++
+                else {
+                    lastMotionMs = now
+                    if (!present) { present = true; presentSinceMs = now; tell(true) }       // light the screen now, not on the next tick
+                }
             }
         }
         prevGrid = grid
@@ -320,7 +383,7 @@ object Presence {
         // no picture for 30 s while "running" (the slowest look is every 5 s): the camera went quiet
         if (state == "running" && now - lastFrameMs > 30000) reopen("stalled")
         val holdMs = (ctx?.let { Kiosk.prefs(it).getInt("presence_hold_s", 30) } ?: 30) * 1000L
-        present = now - lastMotionMs < holdMs || externalOn()
+        present = detecting() && (now - lastMotionMs < holdMs || externalOn())
         if (!present) presentSinceMs = 0L else if (presentSinceMs == 0L) presentSinceMs = now
         if (state == "running") tell(present)
         val changed = present != sentPresent
@@ -369,6 +432,9 @@ object Presence {
             "\"screen_follows\":${p.getBoolean("presence_screen", false)}," +
             "\"away_brightness\":${p.getInt("away_brightness", 0)}," +
             "\"swipes\":${p.getBoolean("swipes", false)},\"swipe_panes\":[${Gestures.panes(ctx!!).joinToString(",") { "\"$it\"" }}]," +
+            "\"zone_floor\":${p.getInt("zone_floor", 0)},\"zone_top\":${p.getInt("zone_top", 0)},\"zone_left\":${p.getInt("zone_left", 0)}," +
+            "\"zone_right\":${p.getInt("zone_right", 0)},\"tall_only\":${p.getBoolean("presence_tall", false)},\"head_line\":${p.getInt("pose_head_pm", 0)}," +
+            "\"low_ignored\":$lowIgnored," +
             "\"fade_ms\":${p.getInt("presence_fade_ms", 0)}}"
     }
 

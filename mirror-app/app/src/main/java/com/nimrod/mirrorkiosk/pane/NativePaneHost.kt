@@ -70,6 +70,47 @@ class NativePaneHost(
         root.addView(v, 1, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
+    // ---- the pane change (setting "pane_transition": none, fade or slide; Gestures.transition)
+    private var leaving: PaneView? = null          // the pane going off the screen while the change is drawn
+    private var viewLight = false                  // the pane on screen may be moved: no video, camera, dashboard or browser box
+
+    private fun atRest(v: View) { v.animate().cancel(); v.alpha = 1f; v.translationX = 0f; v.translationY = 0f }
+
+    /** End a pane change that is still being drawn: the new pane in place, the old one off the screen. Main thread. */
+    private fun settle() {
+        val old = leaving ?: return
+        leaving = null
+        atRest(old); atRest(view)
+        retire(old)
+    }
+
+    /**
+     * [old] gives way to [view]. "slide": after a swipe the new pane comes in from the side the hand came from and the old one
+     * leaves the way the hand went (up and down too); any other change fades. "fade": always a cross-fade. "none", the Still
+     * update style, or either pane holding a video, a camera, a dashboard or a browser box (one decoder, a live stream, a browser:
+     * they must stop before the next starts): at once, as before.
+     */
+    private fun change(old: PaneView, light: Boolean) {
+        val mode = if (!light || !viewLight || still || root.width == 0 || old.visibility != View.VISIBLE) "none" else com.nimrod.mirrorkiosk.Gestures.transition(ctx)
+        if (mode == "none") { retire(old); return }
+        val dir = if (mode == "slide") com.nimrod.mirrorkiosk.Gestures.recentDir() else null
+        leaving = old
+        val done = Runnable { if (leaving === old) settle() }
+        val ease = android.view.animation.DecelerateInterpolator(1.6f)
+        if (dir == null) {
+            view.alpha = 0f
+            old.animate().alpha(0f).setDuration(FADE_MS).withLayer().start()
+            view.animate().alpha(1f).setDuration(FADE_MS).withLayer().withEndAction(done).start()
+            return
+        }
+        val w = root.width.toFloat(); val h = root.height.toFloat()
+        val dx = when (dir) { "left" -> -w; "right" -> w; else -> 0f }
+        val dy = when (dir) { "up" -> -h; "down" -> h; else -> 0f }
+        view.translationX = -dx; view.translationY = -dy
+        old.animate().translationX(dx).translationY(dy).setDuration(SLIDE_MS).setInterpolator(ease).withLayer().start()
+        view.animate().translationX(0f).translationY(0f).setDuration(SLIDE_MS).setInterpolator(ease).withLayer().withEndAction(done).start()
+    }
+
     private fun dispose(v: PaneView) { try { v.clear() } catch (e: Exception) { }; root.removeView(v) }
 
     /** Off the screen: kept views pause (their views and pictures stay), any other is taken apart. */
@@ -80,6 +121,7 @@ class NativePaneHost(
 
     /** Memory is low (or the browser needs it): take apart every hidden kept pane. Main thread. */
     fun trim(why: String) {
+        settle()
         val hidden = kept.entries.filter { it.value !== view }
         if (hidden.isEmpty()) return
         hidden.forEach { kept.remove(it.key); dispose(it.value) }
@@ -136,6 +178,7 @@ class NativePaneHost(
         val boxes = if (why == null) NativeSupport.islands(pane, client.fonts) else emptyMap()
         Kiosk.main.post {
             if (!active) return@post
+            settle()
             if (why != null) { Kiosk.shownPane = pane.str("id") ?: ""; park("pane '" + Kiosk.shownPane + "' needs the web player: " + why); return@post }
             if (parked) {                          // back from the web player: close its page first, so its memory is free before we draw
                 parked = false
@@ -145,6 +188,7 @@ class NativePaneHost(
             val key = (pane.str("id") ?: "") + "|" + pane.hashCode() + "|" + bindings.hashCode()
             val keep = boxes.isEmpty() && pane["widgets"].list().none { it.obj().str("type") in UNKEPT }
             var built: PaneView? = null
+            var outgoing: PaneView? = null
             try {
                 // an edited pane: its older builds go (the one on screen is retired below, as it is no longer kept)
                 kept.keys.filter { it != key && it.startsWith((pane.str("id") ?: "") + "|") }.forEach { k -> kept.remove(k)?.let { if (it !== view) dispose(it) } }
@@ -152,7 +196,7 @@ class NativePaneHost(
                 val next = if (hit != null) hit.also { built = it; Kiosk.log("native", "showing kept " + (pane.str("id") ?: "?")); it.resume() }
                     else makeView().also { built = it; Kiosk.log("native", "drawing " + (pane.str("id") ?: "?")); it.show(pane, bindings) }
                 if (keep) kept[key] = next
-                if (next !== view) retire(view)
+                if (next !== view) outgoing = view          // it leaves once the new pane is up (change, below)
                 view = next
                 view.setStill(still)
                 while (kept.count { it.value !== view } > KEEP - 1) kept.entries.first { it.value !== view }.let { kept.remove(it.key); dispose(it.value) }
@@ -160,6 +204,7 @@ class NativePaneHost(
                 Runtime.getRuntime().let { if (it.totalMemory() - it.freeMemory() > it.maxMemory() / 2) trim("the app's heap is over half full") }
             } catch (e: Throwable) {
                 built?.let { if (it !== view) dispose(it) }
+                outgoing?.let { if (it !== view) retire(it) }
                 if (e is OutOfMemoryError) { trim("out of memory while drawing"); throw e }
                 // a native drawing bug (or a call this Android version lacks) must never take the app down: hand the pane to the web player and say what happened
                 val at = e.stackTrace.take(3).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber }
@@ -167,6 +212,8 @@ class NativePaneHost(
                 return@post
             }
             view.visibility = View.VISIBLE
+            outgoing?.let { change(it, keep) }
+            viewLight = keep
             // the pane's own brightness, as the web player sets it (player.js: /brightness/<pane.brightness> inside the kiosk app)
             (pane["brightness"] as? Double)?.let { b ->
                 val pct = Math.round(b).toInt()
@@ -215,6 +262,7 @@ class NativePaneHost(
         status = "web player for this pane: $why"
         Kiosk.log("native", status)
         if (parked) return
+        settle()
         parked = true
         Kiosk.main.removeCallbacks(alive)
         kept.values.filter { it !== view }.forEach { dispose(it) }   // the browser needs the memory more than the cache does
@@ -226,6 +274,8 @@ class NativePaneHost(
     companion object {
         /** Panes kept built: the one on screen plus two hidden (each pane is a few MB of views and pictures; the mirror has ~950 MB). */
         const val KEEP = 3
+        const val FADE_MS = 320L
+        const val SLIDE_MS = 360L
         private val COMMON_WEIGHTS = listOf(300, 400, 500, 600, 700)
         // video and camera hold a decoder or a stream; a dashboard keeps its own live HA connection while hidden (its zoom is remembered)
         private val UNKEPT = setOf("video", "camera", "ha_dashboard")

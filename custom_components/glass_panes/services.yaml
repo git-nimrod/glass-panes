@@ -115,6 +115,19 @@ save_display:
       selector:
         entity:
           domain: binary_sensor
+    walk_up_pane:
+      example: morning
+      selector:
+        text:
+    walk_up_after:
+      example: 2
+      selector:
+        select:
+          options:
+            - "1"
+            - "2"
+            - "5"
+            - "10"
 
 delete_display:
   fields:
@@ -182,6 +195,41 @@ set_mirror_swipes:
     mirrored:
       selector:
         boolean:
+    band:
+      selector:
+        number:
+          min: 50
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+    close_only:
+      selector:
+        boolean:
+    up_down:
+      selector:
+        select:
+          options:
+            - "off"
+            - event
+            - panes
+            - both
+    up_down_panes:
+      example: '["weather", "calendar"]'
+      selector:
+        object:
+    transition:
+      selector:
+        select:
+          options:
+            - none
+            - fade
+            - slide
+    arrows:
+      selector:
+        boolean:
+    pose_check:
+      selector:
+        boolean:
 
 set_up_mirror_gestures:
   fields:
@@ -194,8 +242,27 @@ set_up_mirror_gestures:
       default: start
       selector:
         select:
+          custom_value: true
           options:
             - start
+            - status
+            - keep
+            - redo
+            - finish
+            - "step:arm_left"
+            - "step:arm_right"
+            - "step:up"
+            - "step:down"
+            - "step:hand_left"
+            - "step:hand_right"
+            - mark
+            - skip
+            - "place:spot"
+            - "place:swipe_left"
+            - "place:swipe_right"
+            - "place:swipe_far"
+            - "place:presence_left"
+            - "place:presence_right"
             - stop
             - forget
 
@@ -320,6 +387,40 @@ tune_mirror_presence:
           max: 3600
           mode: box
           unit_of_measurement: s
+    zone_floor:
+      selector:
+        number:
+          min: 0
+          max: 45
+          step: 5
+          unit_of_measurement: "%"
+    zone_top:
+      selector:
+        number:
+          min: 0
+          max: 45
+          step: 5
+          unit_of_measurement: "%"
+    zone_left:
+      selector:
+        number:
+          min: 0
+          max: 45
+          step: 5
+          unit_of_measurement: "%"
+    zone_right:
+      selector:
+        number:
+          min: 0
+          max: 45
+          step: 5
+          unit_of_measurement: "%"
+    tall:
+      selector:
+        number:
+          min: 0
+          max: 1
+          mode: box
 
 set_mirror_brightness:
   fields:

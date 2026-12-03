@@ -21,6 +21,18 @@ class VideoLogicTest {
         assertEquals(VideoLogic.Start.NEW_LAYER, VideoLogic.decide(false, a, "error 1/-1004", a))
     }
 
+    @Test fun aStuckVideoIsOpenedAgainAtMostTwice() {
+        val enough = (VideoLogic.MIN_FPS * VideoLogic.HEALTH_CHECK_MS / 1000).toLong()
+        assertEquals(VideoLogic.Health.OK, VideoLogic.health(true, 180, 0))                  // 30 fps for 6 s
+        assertEquals(VideoLogic.Health.OK, VideoLogic.health(true, 59, 0))                   // a slow video (9.8 fps) is left alone
+        assertEquals(VideoLogic.Health.OK, VideoLogic.health(true, enough, 0))
+        assertEquals(VideoLogic.Health.REOPEN, VideoLogic.health(true, enough - 1, 0))       // 1-2 fps: the green box
+        assertEquals(VideoLogic.Health.REOPEN, VideoLogic.health(false, 180, 0))             // opened as 0x0
+        assertEquals(VideoLogic.Health.REOPEN, VideoLogic.health(false, 0, 1))
+        assertEquals(VideoLogic.Health.GIVE_UP, VideoLogic.health(false, 0, VideoLogic.MAX_REOPENS))
+        assertEquals(VideoLogic.Health.OK, VideoLogic.health(true, 180, VideoLogic.MAX_REOPENS))
+    }
+
     @Test fun theVideoKeepsItsShape() {
         assertArrayEquals(intArrayOf(1080, 1920), VideoLogic.fit(1080, 1920, 1080, 1920))     // the mirror's own shape fills it exactly
         assertArrayEquals(intArrayOf(1080, 1920), VideoLogic.fit(1080, 1920, 540, 960))       // same shape, smaller video

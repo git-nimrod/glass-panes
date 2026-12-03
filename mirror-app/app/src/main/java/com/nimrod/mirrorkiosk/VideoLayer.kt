@@ -43,6 +43,11 @@ class VideoLayer(
     private var still: ImageView? = null          // the old video's last picture, up while the new one opens
     private var stillSinceMs = 0L
 
+    // ---- the health check (VideoLogic.health): a video that opens with no picture size or far too few frames is opened again
+    private var sizeKnown = false                 // the player has told us the picture's size
+    private var framesAtPrepared = 0L             // framesShown when the current player opened
+    private var reopens = 0                       // times the current start was opened again by the check
+
     /** A video (or one opening) is on screen, covering what is under it, such as the listening sign. */
     val isUp: Boolean get() = view != null
 
@@ -118,6 +123,7 @@ class VideoLayer(
             }
             VideoLogic.Start.SWAP -> {
                 url = wanted
+                reopens = 0                       // another video (or a failed one tried again): a new start
                 val t0 = SystemClock.elapsedRealtime()
                 val held = holdPicture()
                 val t1 = SystemClock.elapsedRealtime()
@@ -141,6 +147,7 @@ class VideoLayer(
         dropStill(null)
         view = null                               // before removeView, so onSurfaceTextureDestroyed knows it was us
         url = null
+        reopens = 0                               // a new start of a video gets its own reopens
         if (v != null) {
             root.removeView(v)
             if (finalState == "stopped") note("stop")
@@ -159,6 +166,7 @@ class VideoLayer(
         val s = surface ?: return
         val target = url ?: return
         val g = gate.newPlayer()
+        sizeKnown = false
         val mp = MediaPlayer()
         readRotation(target)
         player = mp
@@ -175,6 +183,9 @@ class VideoLayer(
                 p.start()
                 set("playing")
                 startReport()
+                sizeKnown = sizeKnown || (p.videoWidth > 0 && p.videoHeight > 0)   // the size may also have come in before this
+                framesAtPrepared = framesShown
+                main.postDelayed({ checkHealth(g) }, VideoLogic.HEALTH_CHECK_MS)
                 note("playing " + p.videoWidth + "x" + p.videoHeight + if (turn != 0) " turned $turn degrees to fill the tall screen" else if (rotation != 0) " turned $rotation degrees by its flag" else "")
                 // a device that never reports its first frame must not keep the old picture up for long
                 main.postDelayed({ if (gate.stillTimedOut(g)) dropStill("no first-frame report") }, VideoLogic.STILL_MAX_MS)
@@ -189,6 +200,7 @@ class VideoLayer(
             // upright as 1080x1920): the player reports the stored size, so the box is fitted to the turned one.
             mp.setOnVideoSizeChangedListener { _, w, h ->
                 if (g != gate.gen || w <= 0 || h <= 0) return@setOnVideoSizeChangedListener
+                sizeKnown = true
                 // a wide video on a tall screen (and no rotation flag of its own): turn it to fill the screen
                 turn = if (rotation == 0 && w > h && root.height > root.width) 90 else 0
                 view?.turn = turn
@@ -219,6 +231,28 @@ class VideoLayer(
                 rotation = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
             } catch (e: Exception) { } finally { try { r.release() } catch (e: Exception) { } }
         }, "video-rotation").start()
+    }
+
+    /**
+     * [VideoLogic.HEALTH_CHECK_MS] after player [g] opened: if it still has no picture size or draws far too few frames (the green
+     * box seen when coming back to a video pane quickly), take the layer down and open the same address afresh, which plays.
+     */
+    private fun checkHealth(g: Int) {
+        if (g != gate.gen || view == null) return            // another player, a stop or a sleeping screen since then
+        val frames = framesShown - framesAtPrepared
+        when (VideoLogic.health(sizeKnown, frames, reopens)) {
+            VideoLogic.Health.OK -> reopens = 0
+            VideoLogic.Health.REOPEN -> {
+                val u = url ?: return
+                val n = reopens + 1
+                note("stuck (" + (if (!sizeKnown) "no picture size" else "$frames frames in ${VideoLogic.HEALTH_CHECK_MS / 1000} s") +
+                    "): opening it again, try $n of ${VideoLogic.MAX_REOPENS}")
+                stop("starting")                              // "starting", not "stopped": the page should not think it ended
+                reopens = n                                   // stop() starts the count over; this reopen keeps it
+                play(u)                                       // the same address on a fresh layer
+            }
+            VideoLogic.Health.GIVE_UP -> note("still stuck after ${VideoLogic.MAX_REOPENS} reopens: leaving it playing as it is")
+        }
     }
 
     private fun fail(what: String) {

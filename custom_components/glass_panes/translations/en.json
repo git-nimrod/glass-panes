@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Lemon Glass Panes",
-        "description": "Add Lemon Glass Panes to Home Assistant. Add displays afterwards with the glass_panes.save_display action."
+        "description": "Add Lemon Glass Panes. Then open Lemon Glass Panes in the sidebar and press Add mirror."
       }
     },
     "abort": {
@@ -27,11 +27,11 @@
     },
     "show_pane": {
       "name": "Show pane",
-      "description": "Make a display show a pane. Does the same as choosing it on the display's select entity.",
+      "description": "Make a mirror show a pane. Does the same as choosing it on the mirror's select entity.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id, as shown in its player address."
+          "name": "Mirror",
+          "description": "The mirror's id, as shown in its player address."
         },
         "pane": {
           "name": "Pane",
@@ -40,16 +40,16 @@
       }
     },
     "save_display": {
-      "name": "Save display",
-      "description": "Create a display, or change one that has the given id. Administrators only.",
+      "name": "Save mirror",
+      "description": "Create a mirror, or change one that has the given id. Administrators only.",
       "fields": {
         "name": {
           "name": "Name",
-          "description": "What to call the display."
+          "description": "What to call the mirror."
         },
         "id": {
           "name": "Id",
-          "description": "Leave empty to make one from the name. Give an existing id to change that display."
+          "description": "Leave empty to make one from the name. Give an existing id to change that mirror."
         },
         "timezone": {
           "name": "Timezone",
@@ -61,21 +61,29 @@
         },
         "endpoint": {
           "name": "Mirror address",
-          "description": "Where the display's Mirror Kiosk app listens, such as mirror.local:8099 (host and port only). Empty removes it. The mirror key cannot be set here; use the builder."
+          "description": "Where the mirror's Mirror Kiosk app listens, such as mirror.local:8099 (host and port only). Empty removes it. The mirror key cannot be set here; use the builder."
         },
         "presence_sensor": {
           "name": "Other presence sensor",
           "description": "Optional: a binary sensor (a radar presence sensor, for example) that also counts as someone at the mirror, for a room too dark for the camera. Empty: the camera alone."
+        },
+        "walk_up_pane": {
+          "name": "Pane when someone walks up",
+          "description": "The pane id to show when someone walks up to the mirror. Empty: stay on the same pane. Same as the mirror's Pane when someone walks up entity."
+        },
+        "walk_up_after": {
+          "name": "Go back after",
+          "description": "Minutes after the last person leaves before the mirror goes back to what it showed before: 1, 2, 5 or 10."
         }
       }
     },
     "delete_display": {
-      "name": "Delete display",
-      "description": "Remove a display and its select entity. Administrators only.",
+      "name": "Delete mirror",
+      "description": "Remove a mirror and its select entity. Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         }
       }
     },
@@ -153,7 +161,7 @@
     },
     "delete_pane": {
       "name": "Delete pane",
-      "description": "Delete a pane you saved (a built-in one you changed goes back to the original). Refused while a display is showing it. Administrators only.",
+      "description": "Delete a pane you saved (a built-in one you changed goes back to the original). Refused while a mirror is showing it. Administrators only.",
       "fields": {
         "pane": {
           "name": "Pane",
@@ -163,21 +171,21 @@
     },
     "get_mirror_status": {
       "name": "Get mirror status",
-      "description": "Read the live status of a display's mirror: page loaded, presence, real measured memory and a plain verdict. Administrators only. Never returns the key.",
+      "description": "Read the live status of a mirror: page loaded, presence, real measured memory and a plain verdict. Administrators only. Never returns the key.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         }
       }
     },
     "set_mirror_swipes": {
       "name": "Set mirror swipes",
-      "description": "Turn swipe between panes on or off on a display's mirror, choose the panes a swipe steps through, in order (an empty list: all of them), and tune it. Needs a mirror app with swipes (tuning: Mirror app 1.0.0 or the Linux kiosk). Administrators only.",
+      "description": "Turn swipe between panes on or off on a mirror, choose the panes a swipe steps through, in order (an empty list: all of them), and tune it. Needs a mirror app with swipes (tuning: Mirror app 1.0.0 or the Linux kiosk). Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         },
         "enabled": {
           "name": "Enabled",
@@ -206,16 +214,44 @@
         "mirrored": {
           "name": "Camera mirrored",
           "description": "The camera picture already looks like a mirror (swipes go the wrong way otherwise)."
+        },
+        "band": {
+          "name": "Gesture zone width",
+          "description": "A sweep must begin inside the middle part of the camera picture this wide, in per cent (50 to 100; 100 = anywhere). Needs Mirror app 1.1."
+        },
+        "close_only": {
+          "name": "Close to the mirror only",
+          "description": "Only sweeps big enough to be made near the mirror count; small ones from across the room do not. Needs Mirror app 1.1."
+        },
+        "up_down": {
+          "name": "Swipes up and down",
+          "description": "off, event (only told to Home Assistant: the mirror's Gesture event), panes (step through the up and down panes) or both. Needs Mirror app 1.1."
+        },
+        "up_down_panes": {
+          "name": "Up and down panes",
+          "description": "Pane ids a swipe up steps forward through and a swipe down back through."
+        },
+        "transition": {
+          "name": "Pane change",
+          "description": "How a new pane comes onto the mirror: none, fade, or slide (slides the way the hand went after a swipe, fades otherwise). Needs Mirror app 1.1."
+        },
+        "arrows": {
+          "name": "Swipe arrow",
+          "description": "Show an arrow for a moment when a swipe is taken."
+        },
+        "pose_check": {
+          "name": "Check someone is standing there",
+          "description": "A swipe counts only when the mirror finds a person standing close and in the middle (one look of a body-outline model, numbers only). Gesture setup measures where you stand and switches this on. Needs Mirror app 1.1."
         }
       }
     },
     "set_up_mirror_gestures": {
       "name": "Set up mirror gestures",
-      "description": "Start the gesture setup on a display's mirror. The mirror's own screen leads it: stand still, sweep an arm ten times towards your left and ten towards your right, then flick a hand ten times each way. It keeps only movement numbers, never a picture, and tunes swipes to the people who did it. Stop ends it with nothing saved; forget drops everything it learned. Needs Mirror app 1.0.0 or newer. Administrators only.",
+      "description": "Start the gesture setup on a mirror. The mirror's own screen leads it: stand still, sweep an arm ten times towards your left and ten towards your right, then flick a hand ten times each way. It keeps only movement numbers, never a picture, and tunes swipes to the people who did it. Stop ends it with nothing saved; forget drops everything it learned. Needs Mirror app 1.0.0 or newer. Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         },
         "action": {
           "name": "Action",
@@ -225,11 +261,11 @@
     },
     "set_mirror_presence": {
       "name": "Set mirror presence",
-      "description": "Turn camera presence on or off on a display's mirror. Administrators only.",
+      "description": "Turn camera presence on or off on a mirror. Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         },
         "enabled": {
           "name": "Enabled",
@@ -242,8 +278,8 @@
       "description": "Change the mirror browser engine's memory settings; give any of them. They apply when the mirror app starts again (set Restart now). 0 puts Firefox's own value back. Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         },
         "gpu_process": {
           "name": "Separate GPU process",
@@ -284,8 +320,8 @@
       "description": "Put back the last version of the mirror app that ran well (or the one built into the mirror's image). The mirror also does this by itself when a new version keeps stopping before it has run 3 minutes. Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         }
       }
     },
@@ -294,8 +330,8 @@
       "description": "How the mirror draws panes. native (the default from Mirror app 1.0.0) draws them with Android views and uses the browser engine only for the widgets it can't draw itself, each in a small box over its spot; web draws every pane in the browser engine. Applies when the mirror app starts again. Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         },
         "mode": {
           "name": "Renderer",
@@ -312,18 +348,18 @@
       "description": "Ask the mirror's browser engine to free what it can now: caches, decoded pictures, unused script memory. Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         }
       }
     },
     "tune_mirror_presence": {
       "name": "Tune mirror presence",
-      "description": "Change presence settings on a display's mirror; give any of them. Same ranges as the mirror app. Administrators only.",
+      "description": "Change presence settings on a mirror; give any of them. Same ranges as the mirror app. Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         },
         "scans": {
           "name": "Looks per minute",
@@ -348,16 +384,36 @@
         "report": {
           "name": "Seconds between reports",
           "description": "10 to 3600."
+        },
+        "zone_floor": {
+          "name": "Ignore the floor",
+          "description": "Per cent of the camera's view, from the floor up, that does not count for presence or swipes (0 to 45). For pets near the mirror. Needs Mirror app 1.1."
+        },
+        "zone_top": {
+          "name": "Ignore the top",
+          "description": "Per cent of the view, from the top down, that does not count (0 to 45)."
+        },
+        "zone_left": {
+          "name": "Ignore the left",
+          "description": "Per cent of the view, from the left side, that does not count (0 to 45)."
+        },
+        "zone_right": {
+          "name": "Ignore the right",
+          "description": "Per cent of the view, from the right side, that does not count (0 to 45)."
+        },
+        "tall": {
+          "name": "Only notice something tall",
+          "description": "1: presence turns on only for movement that reaches head height, as gesture setup measured it, so a pet does not wake the mirror. 0: any movement. Needs Mirror app 1.1 and a gesture setup."
         }
       }
     },
     "set_mirror_brightness": {
       "name": "Set mirror brightness",
-      "description": "Set the backlight of a display's mirror, 0 to 100 percent. Administrators only.",
+      "description": "Set the backlight of a mirror, 0 to 100 percent. Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         },
         "brightness": {
           "name": "Brightness",
@@ -370,8 +426,8 @@
       "description": "Reads memory, turns presence off for about 20 seconds, reads again, and always turns presence back on. Returns the measured difference. Administrators only.",
       "fields": {
         "display": {
-          "name": "Display",
-          "description": "The display's id."
+          "name": "Mirror",
+          "description": "The mirror's id."
         },
         "confirm": {
           "name": "Confirm",
@@ -781,7 +837,7 @@
       "screen_mode": {
         "state": {
           "manual": "Manual",
-          "auto": "Auto (quiet hours)",
+          "auto": "Off in quiet hours",
           "on": "Always on",
           "off": "Always off"
         }
@@ -800,7 +856,8 @@
           "s30": "30 seconds",
           "s60": "1 minute",
           "s120": "2 minutes",
-          "s300": "5 minutes"
+          "s300": "5 minutes",
+          "s600": "10 minutes"
         }
       },
       "update_style": {
@@ -818,13 +875,21 @@
           "s2": "2 seconds",
           "s3": "3 seconds"
         }
+      },
+      "walk_up_after": {
+        "state": {
+          "m1": "1 minute",
+          "m2": "2 minutes",
+          "m5": "5 minutes",
+          "m10": "10 minutes"
+        }
       }
     }
   },
   "issues": {
     "mirror_offline": {
       "title": "Mirror {name} isn't answering",
-      "description": "Home Assistant hasn't reached the Lemon Glass Panes app on {name} for 15 minutes. Check that the mirror has power and Wi-Fi. If it is on, open the mirror's Settings in the Glass Panes builder to see its last status. This message goes away by itself once the mirror answers again."
+      "description": "Home Assistant hasn't reached the Lemon Glass Panes app on {name} for 15 minutes. Check that the mirror has power and Wi-Fi. If it is on, open the mirror's page in Lemon Glass Panes to see its last status. This message goes away by itself once the mirror answers again."
     }
   }
 }

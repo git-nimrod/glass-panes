@@ -529,7 +529,7 @@
     "status_summary": {
       "label": "Status summary",
       "description": "A warning line for things that need attention, such as an open door.",
-      "needs": "checks (set up in the rule editor)",
+      "needs": "warnings you add with Add a warning",
       "slots": {
         "checks": {
           "kind": "checks",

@@ -1,65 +1,80 @@
 # Swipe between panes
 
-Sweep a hand sideways in front of the mirror and it shows the next pane, or the one before. The mirror's camera sees only movement, counted as numbers, never a picture.
+Sweep an arm sideways in front of the mirror and it shows the next pane, or the one before. The mirror's camera sees only movement, counted as numbers, never a picture.
 
 ## What you need
 
-- **2AO mirror (Android):** Mirror app 1.0.0 or newer.
-- **Mirror 1.1, VPY board (Linux):** the Linux kiosk.
-- **Presence detection** switched on for the mirror. Swipes use the same camera, and they count only once the mirror has noticed someone in front of it.
+- **2AO mirror (Android):** Mirror app 1.0.0 or newer. Everything marked *(app 1.1)* below needs Mirror app 1.1.0.
+- **Mirror 1.1, VPY board (Linux):** the Linux kiosk. It has sideways swipes and tuning, without gesture setup or the app 1.1 features.
 
-With an older app, the **Swipe between panes** switch shows as unavailable and the Settings page says it needs a newer app.
+With an older app, the **Swipe between panes** switch shows as unavailable and the mirror's page says it needs a newer app.
 
 ## Switch it on
 
-1. Open **Lemon Glass Panes** in the sidebar, press **Settings** and pick the mirror.
-2. In the **Gestures** section, switch on **Swipe between panes**.
+1. Open **Lemon Glass Panes** in the sidebar and open the mirror's page (the gear on its chip in the top bar).
+2. Under **Gestures**, switch on **Swipe between panes**.
 3. Optional: under **Panes to swipe through**, add the panes you want, in the order you want. With none chosen, a swipe steps through every pane in the order of the pane list.
 
 The same switch is `switch.glass_panes_<display>_swipe_between_panes` on the mirror's device in Home Assistant. Its `panes` attribute lists the chosen panes.
 
 ## How to swipe
 
-1. Stand in front of the mirror for a moment, so it notices you.
-2. Sweep a hand sideways across your chest:
+1. Stand still in front of the mirror for a moment.
+2. Sweep an arm sideways across your body, and stop:
    - **towards your left** shows the next pane;
    - **towards your right** shows the one before.
-3. A large arrow shows on the mirror for a moment when a swipe counts.
+3. An arrow shows on the mirror for a moment when a swipe counts, and the pane slides in *(app 1.1)*.
 
-Swipes work best with the room light on.
+With Mirror app 1.1 a swipe has to start from stillness, end, and come from someone standing in front of the mirror, so walking through the room does not change the pane. The arm coming back does not count. With Mirror app 1.0 and the Linux kiosk, swipes count once presence has noticed you.
+
+Swipes work best with the room light on. See [Presence and gestures](getting-started.md) for how they hold up in low light.
 
 ## Teach the mirror your swipes (2AO mirror)
 
-**Set up gestures** has the mirror's own screen lead you through a short practice, and tunes swipes to the way you move.
+**Set up gestures** tunes swipes to the way you move. With Mirror app 1.1 you teach one sweep at a time:
 
 1. Stand in front of the mirror.
-2. On the mirror's Settings page, in **Gestures**, press **Start on the mirror**.
-3. Follow the steps on the mirror's screen: stand still, ten arm swipes to each side, then ten hand flicks to each side. It takes about two minutes.
+2. On the mirror's page, under **Gestures**, press **Set up gestures…**. The mirror shows the same steps on its own screen, with a stick figure of what it sees.
+3. Follow the steps for where to stand and for the edges of your swipe area.
+4. Press **Teach** next to a gesture and make one sweep. Press **Keep** or **Redo**, or raise a hand to your head to keep it. Swipes to your left and to your right are needed; up and down are optional.
+5. Press **Finish and save** when you have enough of each.
 
-The mirror keeps movement numbers only, never a picture. Each setup adds to what it already knows, so someone else in the house can run it too. **Forget setup** puts swipes back to the built-in settings.
+Only sweeps you kept are learned from. The mirror keeps movement numbers only, never a picture. **Forget setup** puts swipes back to the built-in settings.
+
+With Mirror app 1.0 the setup is timed: the mirror's screen leads you through standing still and a set of swipes each way.
 
 Gesture setup is not on the Linux kiosk yet. Its Gestures section says "Needs a newer kiosk".
 
+## Swipes up and down *(app 1.1)*
+
+Up and down are off until you turn them on under **Gestures** > **Fine-tune**. They can tell Home Assistant only, move through a second list of panes, or both.
+
+Every counted swipe fires the mirror's **Gesture** event entity (`swipe_left`, `swipe_right`, `swipe_up`, `swipe_down`), so an automation can react to it.
+
 ## Tuning
 
-The **Tuning** part of the **Gestures** section changes how swipes are counted:
+**Fine-tune** under **Gestures** changes how swipes are counted:
 
 | Setting | What it does |
 |---|---|
-| **Arm swipes** | Count a sweep of the whole arm across your body |
-| **Hand swipes** | Count a small, quick flick of the hand at chest height. Never down by the floor, where a pet walks by |
 | **Sensitivity** | Low, Normal or High. High counts shorter, slower sweeps. Turn it up if your swipes are missed, down if panes change when nobody meant them to |
-| **Camera turned** | How far the camera's picture is turned from upright: 0°, 90°, 180° or 270°. 270° is right for the tested 2AO mirror. Change it only if swipes never come, or up-and-down moves count as swipes |
+| **Gesture zone** *(app 1.1)* | Swipes count only in a centre band of the picture, and only close to the mirror |
+| **Check someone is standing there** *(app 1.1)* | In a lit room, a swipe counts only when a person is standing in front of the mirror. Switch it off if your swipes are often missed |
+| **Pane change** *(app 1.1)* | Slide, fade or none |
+| **Camera turned** | How far the camera's picture is turned from upright: 0°, 90°, 180° or 270°. 270° is right for the tested 2AO mirror. Change it only if swipes never come, or up-and-down moves count as sideways swipes |
 | **Camera picture is mirrored** | Switch this if every swipe goes the wrong way |
 
-Below the settings, **Not counted** lists why recent sweeps didn't count: too short, too slow, too quick to see, the arm coming back, the same sweep twice, or a whole body walking by. Use it to decide which way to move **Sensitivity**.
+Quick hand flicks were removed in Mirror app 1.1: they were the main source of swipes nobody meant.
+
+Below the settings, **Not counted** lists why recent sweeps didn't count: too short, too slow, still moving, the arm coming back, the same sweep twice, nobody standing there, or a whole body walking by.
 
 ## Troubleshooting
 
-- **Nothing happens.** Check that **Presence detection** and **Swipe between panes** are both on, that the mirror has noticed you (stand still for a moment first), and that the room is lit.
-- **Panes change when nobody meant them to.** Lower **Sensitivity**, or switch **Hand swipes** off.
+- **Nothing happens.** Check that **Swipe between panes** is on, that you stood still for a moment first, and that the room is lit.
+- **Swipes are often missed** *(app 1.1)*. Run **Set up gestures…** again where you normally stand, or switch **Check someone is standing there** off.
+- **Panes change when nobody meant them to.** Lower **Sensitivity**. On Mirror app 1.0, update to 1.1.
 - **Every swipe goes the wrong way.** Switch **Camera picture is mirrored**.
-- **Swipes never count, or up-and-down moves count.** Try another **Camera turned** value, one at a time.
+- **Swipes never count, or up-and-down moves count as sideways.** Try another **Camera turned** value, one at a time.
 - **VPY mirror:** you can also set the camera's turn and mirroring over SSH on the mirror, then restart the agent:
 
   ```bash
@@ -78,7 +93,7 @@ Below the settings, **Not counted** lists why recent sweeps didn't count: too sh
 
 ## Automations and agents
 
-- `glass_panes.set_mirror_swipes` switches swipes on or off and sets the panes and the tuning (`arms`, `hands`, `sensitivity`, `rotation`, `mirrored`).
+- `glass_panes.set_mirror_swipes` switches swipes on or off and sets the panes and the tuning.
 - `glass_panes.set_up_mirror_gestures` starts, stops or forgets gesture setup. Someone has to stand at the mirror and swipe, so start it only when a person asks.
 
 Details: [Agents and automations](agents.md). How the camera is used: [The mirror's camera](camera.md).

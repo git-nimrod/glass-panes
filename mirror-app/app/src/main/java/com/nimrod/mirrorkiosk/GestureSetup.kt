@@ -31,7 +31,8 @@ object GestureSetup {
     /** One stroke as the camera saw it along one of its own axes ('x' or 'y'), before we know which way the person faces. */
     data class Stroke(val axis: Char, val dir: Int, val travel: Int, val ms: Int, val looks: Int, val peak: Int, val up: Int)
 
-    /** One sweep the person made, as it is kept on the mirror: [kind] "arm" or "hand", [dir] -1 = towards their left, +1 = right. */
+    /** One sweep the person made, as it is kept on the mirror: [kind] "arm", "hand" or "up" (a sweep up or down), [dir] -1 =
+     *  towards their left (or upwards), +1 = right (or downwards). */
     data class Sample(val kind: String, val dir: Int, val travel: Int, val ms: Int, val looks: Int, val peak: Int, val up: Int)
 
     /**
@@ -124,7 +125,8 @@ object GestureSetup {
     const val SKIP_AFTER_MS = 20_000L
 
     /**
-     * One setup run, driven by time ([tick]) and camera looks ([look]). The screen reads [step], [count], [target], [secondsLeft],
+     * The earlier, timed script (app 1.0: not used by the mirror's screen since Dec 2, kept with its tests until the one-at-a-time
+     * setup below has proved itself). One setup run, driven by time ([tick]) and camera looks ([look]). The screen reads [step], [count], [target], [secondsLeft],
      * [gotItMs]; when [done] it has [strokes] per step for [fit].
      */
     class Session(val startMs: Long) {
@@ -292,11 +294,227 @@ object GestureSetup {
             caught("arm", arm, 350, 1500), armL + armR, caught("hand", hand, 200, 800), fresh.count { it.kind == "hand" })
     }
 
+    // ---------------------------------------------------------------- one sweep at a time (owner, Dec 2)
+
+    /**
+     * The timed script above counted the arm coming back, and anything else that moved, as sweeps (the tested mirror took 40
+     * "sweeps" in two minutes and fitted the loosest numbers it allows). So setup became one sweep at a time: the person picks a
+     * gesture, stands still, makes ONE sweep, sees what was caught, and keeps it (a click in Home Assistant, or a hand raised to
+     * their head) or does it again. Only kept sweeps are learned from, and each is labelled with the gesture it was meant to be.
+     */
+    data class Gesture(val id: String, val title: String, val detail: String,
+                       /** "arm", "hand" or "up" (a sweep up or down). */ val kind: String,
+                       /** -1 = towards the person's left, or upwards; +1 = their right, or downwards. */ val dir: Int)
+
+    val GESTURES = listOf(
+        Gesture("arm_left", "Swipe towards your left", "Sweep your whole arm across your chest, then let it come back", "arm", -1),
+        Gesture("arm_right", "Swipe towards your right", "Sweep your whole arm across your chest, then let it come back", "arm", 1),
+        Gesture("up", "Swipe up", "Raise your hand from your waist to your shoulder, quickly, then let it drop", "up", -1),
+        Gesture("down", "Swipe down", "Start with your hand at your shoulder and bring it down to your waist, quickly", "up", 1),
+    )       // hand flicks were taken out (owner, Dec 2): major movements only
+
+    /** The longest a fitted sweep may take, whatever setup saw (also applied to numbers saved before this limit). */
+    const val ARM_MS_MAX = 1500
+    const val UP_MS_MAX = 1200
+
+    /** Sweeps of one gesture a setup asks for; [MIN_PER_DIR] are enough to learn from. */
+    const val TARGET = 10
+
+    /** What the camera caught of one sweep: along each of its axes, the first stroke that went most of the way of the longest one
+     *  (so the arm being lifted before the sweep, and its coming back after, are not it). */
+    data class Capture(val x: Stroke?, val y: Stroke?) {
+        val best: Stroke? get() = listOfNotNull(x, y).maxByOrNull { it.travel }
+        fun on(axis: Char): Stroke? = if (axis == 'x') x else y
+    }
+
+    /** The sweep among [strokes] of one axis: the first that travelled at least 70 % as far as the longest. */
+    fun sweepOf(strokes: List<Stroke>): Stroke? {
+        val longest = strokes.maxOfOrNull { it.travel } ?: return null
+        return strokes.first { it.travel * 10 >= longest * 7 }
+    }
+
+    /**
+     * One setup, a sweep at a time. Driven by camera looks ([look]) and by the person ([pick], [keep], [redo]). Phases: PICK (no
+     * gesture chosen, or every gesture has its [TARGET]), SETTLE (wait until the picture has been still for [settleMs]), GO (the
+     * sweep: everything that moves is recorded until it has been still again for [endMs], at most [maxMs]), CAUGHT (waiting for
+     * keep or redo; what moves now is ignored, so the hand going up to the head is not a sweep).
+     */
+    class Manual(val settleMs: Long = 600, val endMs: Long = 500, val maxMs: Long = 5000, val busyMin: Int = 5, val caughtForMs: Long = 20_000) {
+        enum class Phase { PICK, SETTLE, GO, CAUGHT }
+        var phase = Phase.PICK; private set
+        var gesture: Gesture? = null; private set
+        var caught: Capture? = null; private set
+        var done = false; private set
+        /** Kept sweeps per gesture id. */
+        val kept = linkedMapOf<String, MutableList<Capture>>()
+        /** Sweeps made but not kept (done again, or left too long). */
+        var redone = 0; private set
+        /** Tries where nothing that could be a sweep was seen. */
+        var missed = 0; private set
+        var phaseMs = 0L; private set
+        private var lastBusyMs = Long.MIN_VALUE / 2
+        private var firstMoveMs = 0L; private var moved = false
+        private var recX = Recorder('x'); private var recY = Recorder('y')
+        private val seenX = ArrayList<Stroke>(); private val seenY = ArrayList<Stroke>()
+
+        fun count(id: String): Int = kept[id]?.size ?: 0
+
+        private fun settle(ms: Long) { phase = Phase.SETTLE; phaseMs = ms; lastBusyMs = ms; caught = null }
+
+        /** Choose the gesture to teach next. False for an id that is not one. */
+        fun pick(id: String, ms: Long): Boolean {
+            gesture = GESTURES.firstOrNull { it.id == id } ?: return false
+            settle(ms)
+            return true
+        }
+
+        private fun arm(ms: Long) {
+            val hand = gesture?.kind == "hand"
+            recX = if (hand) Recorder('x', minChanged = 2, hardMax = 60, minTravel = 100, maxMs = 2000) else Recorder('x')
+            recY = if (hand) Recorder('y', minChanged = 2, hardMax = 60, minTravel = 100, maxMs = 2000) else Recorder('y')
+            seenX.clear(); seenY.clear(); moved = false
+            phase = Phase.GO; phaseMs = ms
+        }
+
+        /** Keep the sweep that was caught. Then the same gesture again, or the next one that still wants sweeps, or PICK when all have theirs. */
+        fun keep(ms: Long): Boolean {
+            val g = gesture ?: return false
+            val c = caught ?: return false
+            if (phase != Phase.CAUGHT) return false
+            kept.getOrPut(g.id) { mutableListOf() }.add(c)
+            if (count(g.id) >= TARGET) {
+                val next = GESTURES.firstOrNull { count(it.id) < TARGET && GESTURES.indexOf(it) > GESTURES.indexOf(g) }
+                    ?: GESTURES.firstOrNull { count(it.id) < TARGET }
+                if (next == null) { gesture = null; phase = Phase.PICK; phaseMs = ms; caught = null; return true }
+                gesture = next
+            }
+            settle(ms)
+            return true
+        }
+
+        /** Throw the caught sweep away and try again. */
+        fun redo(ms: Long): Boolean {
+            if (phase != Phase.CAUGHT && phase != Phase.GO) return false
+            if (phase == Phase.CAUGHT) redone++
+            settle(ms)
+            return true
+        }
+
+        fun stop() { done = true }
+
+        fun look(ms: Long, a: Axes) {
+            if (done) return
+            val busy = a.changed >= busyMin
+            when (phase) {
+                Phase.PICK -> { }
+                Phase.SETTLE -> {
+                    if (busy) lastBusyMs = ms
+                    else if (ms - lastBusyMs >= settleMs) arm(ms)
+                }
+                Phase.GO -> {
+                    recX.feed(ms, a.changed, a.x, a.xLo, a.xHi, a.y)?.let { seenX.add(it) }
+                    recY.feed(ms, a.changed, a.y, a.yLo, a.yHi, a.x)?.let { seenY.add(it) }
+                    if (busy) { if (!moved) { moved = true; firstMoveMs = ms }; lastBusyMs = ms }
+                    if (moved && (ms - lastBusyMs >= endMs || ms - firstMoveMs >= maxMs)) {
+                        recX.flush()?.let { seenX.add(it) }; recY.flush()?.let { seenY.add(it) }
+                        val c = Capture(sweepOf(seenX), sweepOf(seenY))
+                        if (c.best == null) { missed++; settle(ms) }             // something moved, but nothing went far enough
+                        else { caught = c; phase = Phase.CAUGHT; phaseMs = ms }
+                    }
+                }
+                Phase.CAUGHT -> if (ms - phaseMs >= caughtForMs) { redone++; settle(ms) }      // left unanswered: not kept
+            }
+        }
+    }
+
+    /** What a one-at-a-time setup decided. [ok] false = not enough kept arm sweeps: nothing changes. */
+    data class ManualFit(
+        val ok: Boolean, val problem: String?, val rot: Int, val mirrored: Boolean,
+        val armTravel: Int?, val armMs: Int?, val handTravel: Int?, val handMs: Int?, val upTravel: Int?, val upMs: Int?,
+        val newSamples: List<Sample>, val pool: List<Sample>,
+        /** Kept sweeps per gesture id, and how many of them went the way the rest did (the others are left out as slips). */
+        val keptCount: Map<String, Int>, val used: Map<String, Int>,
+    )
+
+    /** Which way a stroke along the camera's up-and-down axis goes in the upright picture ([SwipeLogic.vertical]): -1 = up. */
+    fun verticalDir(rawDir: Int, rot: Int): Int = if (rot == 270 || rot == 180) -rawDir else rawDir
+
+    /**
+     * Fit what a [Manual] setup kept, given the mirror's current [rot] and [mirrored] and its sample [pool]. Pure.
+     * - The sideways axis is where the arm sweeps went furthest (and the up/down sweeps least).
+     * - With up/down sweeps kept, the camera's turn is the one of that axis's two in which "up" goes up; otherwise the current
+     *   turn is kept when its axis matches (else 270 for y, 0 for x).
+     * - Mirrored is what makes most left/right sweeps go the way they were meant.
+     * - The limits come from the pool as before: travel 60 % of the 20th percentile, time 1.5 x the 90th, clamped.
+     */
+    fun fitManual(kept: Map<String, List<Capture>>, rot: Int, mirrored: Boolean, pool: List<Sample>): ManualFit {
+        val keptCount = GESTURES.associate { it.id to (kept[it.id]?.size ?: 0) }
+        fun of(kind: String) = GESTURES.filter { it.kind == kind }
+        fun travelOn(gs: List<Gesture>, ax: Char): Long = gs.sumOf { g -> (kept[g.id] ?: emptyList()).sumOf { (it.on(ax)?.travel ?: 0).toLong() } }
+        val side = of("arm") + of("hand"); val upDown = of("up")
+        val scoreY = travelOn(side, 'y') + travelOn(upDown, 'x'); val scoreX = travelOn(side, 'x') + travelOn(upDown, 'y')
+        val axis = if (scoreY >= scoreX) 'y' else 'x'
+        val other = if (axis == 'y') 'x' else 'y'
+        // the camera's turn: of this axis's two, the one where the sweeps up went up
+        val pair = if (axis == 'y') listOf(270, 90) else listOf(0, 180)
+        fun upVotes(r: Int): Int = upDown.sumOf { g -> (kept[g.id] ?: emptyList()).count { c -> c.on(other)?.let { verticalDir(it.dir, r) == g.dir } == true } }
+        val newRot = when {
+            upVotes(pair[0]) > upVotes(pair[1]) -> pair[0]
+            upVotes(pair[1]) > upVotes(pair[0]) -> pair[1]
+            axisOf(rot) == axis -> rot
+            else -> pair[0]
+        }
+        // mirrored: what makes most left/right sweeps go the way they were meant
+        var votesMirror = 0; var votesNormal = 0
+        for (g in side) for (c in kept[g.id] ?: emptyList()) {
+            val s = c.on(axis) ?: continue
+            if (sidewaysDir(s.dir, newRot) == g.dir) votesMirror++ else votesNormal++
+        }
+        val newMirrored = if (votesMirror == votesNormal) mirrored else votesMirror > votesNormal
+        // the sweeps as the person made them; one that went the other way from the rest is a slip and is left out
+        val fresh = mutableListOf<Sample>()
+        val used = linkedMapOf<String, Int>()
+        for (g in GESTURES) {
+            var n = 0
+            for (c in kept[g.id] ?: emptyList()) {
+                if (g.kind == "up") {
+                    val s = c.on(other) ?: continue
+                    if (verticalDir(s.dir, newRot) != g.dir) continue
+                    fresh.add(Sample("up", g.dir, s.travel, s.ms, s.looks, s.peak, s.up)); n++
+                } else {
+                    val s = c.on(axis) ?: continue
+                    val d = sidewaysDir(s.dir, newRot)
+                    if ((if (newMirrored) d else -d) != g.dir) continue
+                    fresh.add(Sample(g.kind, g.dir, s.travel, s.ms, s.looks, s.peak, s.up)); n++
+                }
+            }
+            used[g.id] = n
+        }
+        val armL = used["arm_left"] ?: 0; val armR = used["arm_right"] ?: 0
+        if (armL < MIN_PER_DIR || armR < MIN_PER_DIR) {
+            val problem = "Kept $armL swipes towards your left and $armR towards your right; at least $MIN_PER_DIR of each are needed"
+            return ManualFit(false, problem, rot, mirrored, null, null, null, null, null, null, emptyList(), pool, keptCount, used)
+        }
+        val all = (pool + fresh).takeLast(POOL_MAX)
+        fun limits(kind: String, tLo: Int, tHi: Int, mLo: Int, mHi: Int): Pair<Int, Int>? {
+            val k = all.filter { it.kind == kind }
+            if (k.count { it.dir < 0 } < MIN_PER_DIR || k.count { it.dir > 0 } < MIN_PER_DIR) return null
+            // time: 1.5 x the 75th percentile, and never more than ARM_MS_MAX / UP_MS_MAX. The first mirror setup learned 2.5 s from a
+            // few slow sweeps, and a time that long lets someone walking by pass for a sweep
+            return (0.6 * percentile(k.map { it.travel }, 20)).toInt().coerceIn(tLo, tHi) to (1.5 * percentile(k.map { it.ms }, 75)).toInt().coerceIn(mLo, mHi)
+        }
+        val arm = limits("arm", 200, 500, 600, ARM_MS_MAX)
+        val hand = limits("hand", 120, 350, 400, 1500)
+        val up = limits("up", 200, 500, 400, UP_MS_MAX)
+        return ManualFit(true, null, newRot, newMirrored, arm?.first, arm?.second, hand?.first, hand?.second, up?.first, up?.second,
+            fresh, all, keptCount, used)
+    }
+
     // ---------------------------------------------------------------- keeping samples on the mirror
 
     /** The pool as one settings string: `a,-1,520,430,7,40,500;h,1,...` (kind letter, dir, travel, ms, looks, peak, up). */
     fun encode(pool: List<Sample>): String = pool.takeLast(POOL_MAX).joinToString(";") {
-        "${if (it.kind == "hand") 'h' else 'a'},${it.dir},${it.travel},${it.ms},${it.looks},${it.peak},${it.up}"
+        "${when (it.kind) { "hand" -> 'h'; "up" -> 'v'; else -> 'a' }},${it.dir},${it.travel},${it.ms},${it.looks},${it.peak},${it.up}"
     }
 
     /** [encode] backwards; anything that does not parse is dropped. */
@@ -304,7 +522,7 @@ object GestureSetup {
         val p = row.split(',')
         if (p.size != 7) return@mapNotNull null
         val n = p.drop(1).map { it.toIntOrNull() ?: return@mapNotNull null }
-        val kind = when (p[0]) { "a" -> "arm"; "h" -> "hand"; else -> return@mapNotNull null }
+        val kind = when (p[0]) { "a" -> "arm"; "h" -> "hand"; "v" -> "up"; else -> return@mapNotNull null }
         if (n[0] != -1 && n[0] != 1) return@mapNotNull null
         Sample(kind, n[0], n[1], n[2], n[3], n[4], n[5])
     }.takeLast(POOL_MAX)

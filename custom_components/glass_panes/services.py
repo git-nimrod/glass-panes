@@ -157,7 +157,10 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
 
     async def save_display(call: ServiceCall) -> dict:
         await _require_admin(hass, call)
-        problems, display = await manager.save_display(dict(call.data))
+        data = dict(call.data)
+        if isinstance(data.get("walk_up_after"), str) and data["walk_up_after"].isdigit():
+            data["walk_up_after"] = int(data["walk_up_after"])     # the action's select sends text
+        problems, display = await manager.save_display(data)
         if problems:
             raise ServiceValidationError("The display is not valid: " + "; ".join(problems[:10]))
         return display or {}
@@ -236,7 +239,7 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
         """Swipe between panes on or off, the panes a swipe steps through (an empty list: all of them), and its tuning."""
         await _require_admin(hass, call)
         display = call.data.get("display")
-        tuning = {k: call.data[k] for k in ("arms", "hands", "sensitivity", "rotation", "mirrored") if k in call.data}
+        tuning = {k: call.data[k] for k in ("arms", "hands", "sensitivity", "rotation", "mirrored", "band", "close_only", "up_down", "up_down_panes", "transition", "arrows", "pose_check") if k in call.data}
         if "enabled" not in call.data and "panes" not in call.data and not tuning:
             raise ServiceValidationError("Give enabled, panes, or a tuning field (arms, hands, sensitivity, rotation, mirrored)")
         if "enabled" in call.data and not isinstance(call.data.get("enabled"), bool):

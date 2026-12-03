@@ -16,7 +16,6 @@ import { makeTime } from '/glass_panes/player/util.js';
 import { CSS as PANEL_CSS } from '/glass_panes/panel/styles.js';
 import * as ops from '/glass_panes/panel/ops.js';
 import { THEMES, themeIsDark, paneBackground } from '/glass_panes/player/themes.js';
-import { openCatalogue, CATALOGUE_CSS } from '/glass_panes/panel/catalogue.js';
 import { iconField } from '/glass_panes/panel/icon-picker.js';
 import { warningsEditor, asCheck } from '/glass_panes/panel/warnings-ui.js';
 import { ruleSection, styleRulesSection, RULES_CSS, forceControl } from '/glass_panes/panel/rules-ui.js';          // "Show when" and the preview on/off controls
@@ -275,9 +274,8 @@ class GlassPanesPanel extends HTMLElement {
       // an automation can change what a display shows at any time: redraw the header strip and the pane tags, but only when that really changed
       if (this._loaded && ops.showingSignature(this._showingNow()) !== this._showSig) {
         this._renderStrip(false);
-        if (this.state.tab === 'panes') this._renderRail(false);
+        this._renderRail(false);
       }
-      if (this.state.tab === 'displays') this._renderRail(false);   // keep each display's "showing" selector in step with its select entity
       if (this.state.view === 'settings') {
         const sig = this._settingsSig();
         if (sig !== this._settingsSigLast) { this._settingsSigLast = sig; this._renderSettings(); }
@@ -297,13 +295,13 @@ class GlassPanesPanel extends HTMLElement {
     if (this._built) return;
     this._built = true;
     this.shadowRoot.innerHTML = `
-      <style>${PANEL_CSS}${RULES_CSS}${CATALOGUE_CSS}</style>
+      <style>${PANEL_CSS}${RULES_CSS}</style>
       <link rel="stylesheet" href="/glass_panes/player/player.css">
       <div class="app">
-        <header class="top"><span id="menu"></span><div class="brand"><img class="logo-img" src="/glass_panes/player/logo-mark.png" alt=""><span class="brandname">Lemon Glass Panes</span></div><div class="showing" id="showing"></div><span class="spacer"></span><span id="status"></span><a class="btn sm" id="issuebtn" href="https://github.com/git-nimrod/glass-panes/issues/new/choose" target="_blank" rel="noopener noreferrer" title="Report a problem or ask for a feature on GitHub (opens in a new tab)" aria-label="Report an issue"></a><button class="btn sm" id="settingsbtn" title="Settings for your mirror: presence, brightness, speaker volume"></button><button class="btn sm" id="themebtn" title="Switch between the cream and dark look"></button></header>
+        <header class="top"><span id="menu"></span><div class="brand"><img class="logo-img" src="/glass_panes/player/logo-mark.png?v=lemon1" alt=""><span class="brandname">Lemon Glass Panes</span></div><div class="showing" id="showing"></div><span class="spacer"></span><span id="status"></span><a class="btn sm" id="issuebtn" href="https://github.com/git-nimrod/glass-panes/issues/new/choose" target="_blank" rel="noopener noreferrer" title="Report a problem or ask for a feature on GitHub (opens in a new tab)" aria-label="Report an issue"></a><button class="btn sm" id="themebtn" title="Switch between the cream and dark look"></button></header>
         <div class="layout" id="layout">
           <aside class="rail">
-            <div class="tabs"><button class="tab on" data-tab="panes">Panes</button><button class="tab" data-tab="displays">Mirrors</button></div>
+            <h2 class="railhead">Panes</h2>
             <div class="railbody" id="railbody"></div>
           </aside>
           <main>
@@ -314,7 +312,7 @@ class GlassPanesPanel extends HTMLElement {
               <div class="hint" style="margin:8px 0">Its id <code id="did"></code> never changes, so automations that use it keep working.</div>
               <div class="row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" id="dcancel">Cancel</button></div>
             </form>
-            <div id="wrap"><div id="device"><div id="glass"><div id="preview"><div class="gp-stage" id="stage"></div><div id="overlay"></div></div><span class="caption">Dashed line: the display. Everything around it is plain mirror glass.</span></div><div class="stand"></div></div></div>
+            <div id="wrap"><div id="device"><div id="glass"><div id="preview"><div class="gp-stage" id="stage"></div><div id="overlay"></div></div><span class="caption">Solid line: the screen. Around it is plain mirror glass.</span></div><div class="stand"></div></div></div>
             <div id="notice"></div>
             <div class="dock" id="dock"></div>
           </main>
@@ -323,7 +321,7 @@ class GlassPanesPanel extends HTMLElement {
           <div class="drawer" id="drawer"></div>
         </div>
         <section class="settingspage" id="settingspage" aria-label="Settings"></section>
-        <div id="toast"></div>
+        <div id="toast" role="status" aria-live="polite"></div>
       </div>`;
     const $ = (id) => this.shadowRoot.getElementById(id);
     this.$ = $;
@@ -342,12 +340,6 @@ class GlassPanesPanel extends HTMLElement {
     $('issuebtn').append(icon('alert'), h('span', { class: 'btntext', text: 'Report an issue' }));
     // a dashboard widget found it does not fit its box (dashboard.js): show the hint on it now, not at the next edit
     this.shadowRoot.addEventListener('gp-fit', () => { if (this.edit) this._syncOverlay(); });
-    const settingsBtn = $('settingsbtn');
-    settingsBtn.append(icon('gear'), h('span', { class: 'btntext', text: 'Settings' }));
-    settingsBtn.setAttribute('aria-pressed', 'false');
-    // The Widgets catalogue button is off until the catalogue is rebuilt inside the edit area (roadmap); _openCatalogue() is kept.
-    settingsBtn.addEventListener('click', () => { if (this.state.view === 'settings') this._closeSettings(); else this._openSettings(); });
-    this.shadowRoot.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => { this.state.tab = t.dataset.tab; this._renderRail(true); }));
     $('dcancel').addEventListener('click', () => { $('details').style.display = 'none'; });
     $('details').addEventListener('submit', (e) => { e.preventDefault(); this._saveDetails(); });
     $('scrim').addEventListener('click', () => this._closeDrawer());
@@ -357,6 +349,10 @@ class GlassPanesPanel extends HTMLElement {
     overlay.addEventListener('pointerup', (e) => this._pointerUp(e));
     overlay.addEventListener('pointercancel', (e) => this._pointerUp(e, true));
     this.addEventListener('keydown', (e) => this._keyDown(e));
+    this.shadowRoot.addEventListener('pointerdown', (e) => {          // a click outside an open menu closes it
+      const m = this._openMenu;
+      if (m && !e.composedPath().includes(m.wrap)) this._closeMenus();
+    }, true);
     $('wrap').addEventListener('wheel', (e) => {            // Ctrl + wheel zooms the editor (only while editing)
       if (!e.ctrlKey || !this.edit) return;
       e.preventDefault(); this._setZoom((this._zoom || 1) * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
@@ -387,6 +383,7 @@ class GlassPanesPanel extends HTMLElement {
     const t = this.$('toast');
     t.textContent = text;
     t.className = 'show' + (isError ? ' error' : '');
+    t.setAttribute('role', isError ? 'alert' : 'status');
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => { t.className = ''; }, isError ? 7000 : 2600);
   }
@@ -443,10 +440,9 @@ class GlassPanesPanel extends HTMLElement {
     if (!body) return;
     const focused = this.shadowRoot.activeElement;
     if (!force && focused && /^(SELECT|INPUT|TEXTAREA)$/.test(focused.tagName)) return;     // do not rebuild under the user's hand
-    this.shadowRoot.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === this.state.tab));
     body.textContent = '';
-    if (this.state.tab === 'panes') this._renderPanesTab(body); else this._renderDisplaysTab(body);
-    if (this.state.view === 'settings') this._renderSettings();          // the mirror part of the Settings page shares these refreshes
+    this._renderPanesTab(body);
+    if (this.state.view === 'settings') this._renderSettings();          // the mirror page shares these refreshes
   }
 
   // ---------------------------------------------------------------- what each display is showing: a strip in the header (every tab) and tags on the pane cards
@@ -462,28 +458,20 @@ class GlassPanesPanel extends HTMLElement {
     this._showSig = ops.showingSignature(showing);
     box.textContent = '';
     if (!showing.length) {
-      box.append(h('button', { class: 'chip addchip', title: 'Pair a mirror with the code on its screen', onClick: () => { this.state.tab = 'displays'; this._renderRail(true); } }, icon('plus'), 'Add a mirror'));
+      box.append(h('button', { class: 'chip addchip', 'data-add': 'chip', onClick: () => { this.state.newDisplay = 'code'; this._openSettings(); } }, icon('plus'), 'Add mirror'));
       return;
     }
     showing.forEach((s) => {
       const options = this.state.panes.map((p) => h('option', { value: p.id, selected: p.id === s.pane, text: p.name }));
       if (!s.known) options.push(h('option', { value: s.pane || '', selected: true, text: s.pane || '(nothing yet)' }));   // a pane that is not in the list
       const sel = h('select', { 'aria-label': 'What ' + s.name + ' is showing', onChange: () => this._setDisplayPane(s.id, sel.value) }, options);
-      box.append(h('label', { class: 'chip', 'data-display': s.id, title: s.name + ' is showing ' + s.paneName }, h('span', { class: 'cname', text: s.name + ' shows:' }), sel));
+      const here = this.state.view === 'settings' && this.state.settingsDisplay === s.id;
+      box.append(h('div', { class: 'chip' + (here ? ' here' : ''), 'data-display': s.id },
+        h('button', { class: 'chipgo', 'data-mirror-page': s.id, 'aria-label': 'Open ' + s.name + '’s page', 'aria-current': here ? 'page' : null, onClick: () => this._openSettings(s.id) }, icon('gear'), h('span', { class: 'cname', text: s.name })),
+        h('span', { class: 'cname', 'aria-hidden': 'true', text: 'shows' }), sel));
     });
   }
 
-  // from a "Showing on ..." tag: open the Displays tab and point at that display's card
-  _goDisplay(id) {
-    this.state.tab = 'displays';
-    this._renderRail(true);
-    const card = this.shadowRoot.querySelector('.card[data-display="' + String(id).replace(/"/g, '') + '"]');
-    if (card) {
-      card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      card.classList.add('flash');
-      setTimeout(() => card.classList.remove('flash'), 1800);
-    }
-  }
 
   _thumb(pane) {
     const ns = 'http://www.w3.org/2000/svg';
@@ -501,16 +489,13 @@ class GlassPanesPanel extends HTMLElement {
   _renderPanesTab(body) {
     const showing = this._showingNow();
     this.state.panes.forEach((p) => {
-      const label = p.source === 'user' ? (p.customized ? 'edited' : 'mine') : 'built in';
-      const text = h('div', { class: 'grow' }, h('div', { class: 'name', text: p.name }), h('div', { class: 'sub desc', text: p.description || p.widgets + (p.widgets === 1 ? ' item' : ' items') }));
+      const text = h('div', { class: 'grow' }, h('div', { class: 'name', text: p.name }), h('div', { class: 'sub desc', text: p.description || p.widgets + (p.widgets === 1 ? ' widget' : ' widgets') }));
       const on = ops.showingOn(p.id, showing);
-      if (on.length) {      // a tag for every display that is showing this pane; clicking one jumps to that display
-        text.append(h('div', { class: 'showtags' }, on.map((s) => h('button', { class: 'showtag', title: 'Open ' + s.name + ' in Mirrors', onClick: (e) => { e.stopPropagation(); this._goDisplay(s.id); } }, 'Showing on ' + s.name))));
-      }
+      if (on.length) text.append(h('div', { class: 'showtags' }, on.map((s) => h('span', { class: 'showtag', text: 'On ' + s.name }))));
       const row = h('div', { class: 'pane' + (this.state.pane && this.state.pane.id === p.id ? ' on' : ''), onClick: () => this._guardedSelect(p.id) },
         h('div', { class: 'thumb' }, this._thumb(this.state.full[p.id])),
         text,
-        h('span', { class: 'tag' + (p.source === 'user' ? ' mine' : ''), text: label }));
+        p.customized ? h('span', { class: 'tag mine', text: 'Edited' }) : null);
       body.append(row);
     });
     if (!this.state.newPane) {
@@ -582,7 +567,7 @@ class GlassPanesPanel extends HTMLElement {
       const all = (config && config !== 'made' && config.views) ? ops.dashboardViews(config) : [];
       const viewConfig = v && config && config.views ? config.views[all.findIndex((x) => x.path === v.path)] : null;
       const odd = config === 'made' ? ['strategy'] : ops.browserCards(viewConfig);
-      if (odd.includes('strategy')) say('Home Assistant makes this dashboard up by itself, so on the mirror it shows in a browser box (that uses more memory).');
+      if (odd.includes('strategy')) say('On the mirror this shows in a browser box, which uses more memory.');
       else if (odd.length) say('On the mirror: drawn by the app, except ' + odd.map((t) => t.replace(/^custom:/, '')).join(', ') + (odd.length > 1 ? ', which show' : ', which shows') + ' in a browser box (that uses more memory).');
       else say('On the mirror: every card is drawn by the app itself.');
       onPick({ path: ops.dashboardPath(d.url_path, v ? v.path : ''), dashTitle: d.title, viewTitle: v ? v.title : '', views: views.length }, byUser === true);
@@ -619,59 +604,6 @@ class GlassPanesPanel extends HTMLElement {
     return h('div', { class: 'dashpick' }, h('label', { class: 'lbl', text: 'Dashboard' }), dashSel, h('label', { class: 'lbl', text: 'View' }), viewSel, note);
   }
 
-  _renderDisplaysTab(body) {
-    // One front door, mirror first (UX review + owner, Nov 19: Glass Panes is for taken-over mirrors). "Add mirror" is the pairing form
-    // (the code on the mirror's screen); a sign-in link is only a fallback for a mirror whose app is too old to show a code.
-    const adding = this.state.newDisplay === true || this.state.newDisplay === 'choose' ? 'code' : this.state.newDisplay;
-    if (!this.state.displays.length) {
-      body.append(h('div', { class: 'card', id: 'welcome' },
-        h('h3', { style: 'margin:0 0 6px', text: 'Add your mirror' }),
-        h('div', { class: 'hint', text: 'A mirror running the Lemon Glass Panes app shows a six-digit code and its address when it is new. Type them here and Home Assistant sets it up.' }),
-        this._addDisplayBody(adding || 'code')));
-    }
-    this.state.displays.forEach((d) => {
-      // what the display is showing right now comes from its select entity when there is one (automations change it)
-      const live = d.entity_id && this._hass && this._hass.states[d.entity_id];
-      const showing = live && live.state && live.state !== 'unknown' ? live.state : d.pane;
-      const sel = h('select', { class: 'field', onChange: () => this._setDisplayPane(d.id, sel.value) },
-        this.state.panes.map((p) => h('option', { value: p.id, selected: p.id === showing, text: p.name })));
-      const note = (this.state.pairNote || {})[d.id];
-      body.append(h('div', { class: 'card', 'data-display': d.id },
-        h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 'name', text: d.name }), h('div', { class: 'sub', text: d.entity_id || d.id })),
-          h('button', { class: 'btn sm ghost danger', title: 'Remove this mirror', onClick: () => this._removeDisplay(d) }, icon('trash'))),
-        this._displayStatus(d),
-        note ? h('div', { class: 'hint', 'data-pair-note': d.id, style: 'margin-top:6px', text: note }) : null,
-        h('label', { class: 'lbl', text: 'Showing' }), sel,
-        this._displayZoneField(d),
-        this._pairBox(d),
-        h('label', { class: 'lbl', text: 'Sign-in' }),
-        d.has_login
-          ? h('div', { class: 'row' }, h('span', { class: 'pill good' }, h('span', { class: 'dot' }), 'Login set up'),
-              h('button', { class: 'btn sm', onClick: () => this._makeLogin(d, true) }, 'Replace…'),
-              h('button', { class: 'btn sm danger', onClick: () => this._revokeLogin(d) }, 'Revoke'))
-          : h('div', {}, h('button', { class: 'btn sm', onClick: () => this._makeLogin(d, false) }, 'Set up a sign-in link…'),
-              h('div', { class: 'hint', style: 'margin-top:6px', text: 'Only if pairing is not possible (a mirror app older than 0.12): a link with its login, shown once. A paired mirror has one already.' })),
-        h('div', { style: 'margin-top:12px' },
-          h('button', { class: 'btn sm', 'data-settings': 'open', onClick: () => this._openSettings(d.id) }, icon('gear'), 'Settings…'),
-          h('div', { class: 'hint', style: 'margin-top:6px', text: 'Presence, brightness, speaker volume and memory are on the Settings page (the gear at the top).' })),
-        h('div', { style: 'margin-top:10px' }, h('a', { href: PLAYER + '?display=' + encodeURIComponent(d.id), target: '_blank', rel: 'noopener', text: 'Open this mirror’s page' }))));
-    });
-    if (!this.state.displays.length) return;
-    if (!adding) {
-      body.append(h('button', { class: 'btn newpane', 'data-add': 'open', onClick: () => { this.state.newDisplay = 'code'; this._renderRail(true); } }, icon('plus'), 'Add mirror'));
-      return;
-    }
-    body.append(h('div', { class: 'card newpane', id: 'adddisplay' }, h('h3', { style: 'margin:0 0 6px', text: 'Add a mirror' }), this._addDisplayBody(adding)));
-  }
-
-  /** One line at the top of a mirror's card: how it is connected, and what to do if it is not. */
-  _displayStatus(d) {
-    if (d.has_mirror) return h('div', { 'data-status': 'mirror' }, h('span', { class: 'pill good' }, h('span', { class: 'dot' }), 'Connected'));
-    if (d.has_login) return h('div', { 'data-status': 'link' }, h('span', { class: 'pill on' }, h('span', { class: 'dot' }), 'Signed in with a link'));
-    return h('div', { 'data-status': 'none' }, h('span', { class: 'pill warn' }, h('span', { class: 'dot' }), 'Not connected yet'),
-      h('div', { class: 'hint', style: 'margin-top:4px', text: 'Pair it with the code on its screen (Pair with a code, below).' }));
-  }
-
   /** The inside of Add mirror: the pairing form, or (the fallback for an app too old to show a code) a name and a sign-in link. */
   _addDisplayBody(mode) {
     const cancel = this.state.displays.length
@@ -684,7 +616,7 @@ class GlassPanesPanel extends HTMLElement {
       const tz = h('input', { class: 'field', placeholder: 'Time zone (optional: empty follows Home Assistant' + (this._hass.config && this._hass.config.time_zone ? ', ' + this._hass.config.time_zone : '') + ')' });
       setTimeout(() => name.focus(), 0);
       return h('form', { 'data-add-form': 'link', onSubmit: (e) => { e.preventDefault(); this._addDisplay(name.value, tz.value, true); } },
-        h('div', { class: 'hint', style: 'margin-bottom:8px', text: 'For a mirror app older than 0.12 (it shows no code): you get a link with its login, shown once, to send to the mirror with adb.' }),
+        h('div', { class: 'hint', style: 'margin-bottom:8px', text: 'For a mirror app older than 0.12. You get a one-time link to send to the mirror with adb.' }),
         name, h('div', { style: 'height:8px' }), tz, h('div', { style: 'height:10px' }),
         h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit', text: 'Add and make the link' }), cancel),
         switchTo('code', '← Back to pairing with a code'));
@@ -703,7 +635,7 @@ class GlassPanesPanel extends HTMLElement {
       h('label', { class: 'lbl', text: 'Name' }), name,
       this._haAddressField(f.base, keep('base'), 'add-base'),
       h('div', { class: 'row', style: 'margin-top:10px' }, go, cancel),
-      h('div', { class: 'hint', style: 'margin-top:6px', text: 'Home Assistant makes the mirror’s login and sends it to the mirror over your home network. You never see or copy it.' }),
+      h('div', { class: 'hint', style: 'margin-top:6px', text: 'Home Assistant sends the mirror its login over your home network. You never see it.' }),
       f.created ? null : switchTo('link', 'No code on the mirror? (app older than 0.12)'));
   }
 
@@ -714,7 +646,7 @@ class GlassPanesPanel extends HTMLElement {
       h('summary', { text: 'Advanced: Home Assistant’s address' }),
       h('label', { class: 'lbl', text: 'Home Assistant address, as the mirror reaches it' }),
       h('input', { class: 'field', 'data-field': field, type: 'text', maxlength: 200, value: value || '', autocomplete: 'off', spellcheck: 'false', onInput }),
-      https ? h('div', { class: 'warnbox poor', text: 'This is an https address. Older mirrors cannot use one: type your local http address, like http://homeassistant.local:8123.' }) : null);
+      https ? h('div', { class: 'warnbox poor', text: 'Older mirrors can’t use https. Type your local http address, like http://homeassistant.local:8123.' }) : null);
   }
 
   _freeDisplayName(base) {
@@ -729,6 +661,7 @@ class GlassPanesPanel extends HTMLElement {
       if (!f.created) {
         const r = await this.ws({ type: 'glass_panes/displays/save', display: { name: (f.name || '').trim() || this._freeDisplayName('Mirror') } });
         f.created = r.display.id;
+        this.state.settingsDisplay = f.created;
       }
       await this.ws({ type: 'glass_panes/mirror/pair', display_id: f.created, endpoint: f.mirror.trim(), code: f.code.trim(), base_url: (f.base || '').trim() });
       const id = f.created;
@@ -746,7 +679,7 @@ class GlassPanesPanel extends HTMLElement {
   /** After pairing: ask the display (through Home Assistant) for up to a minute whether its page loaded, and say so on its card. */
   async _watchPairing(id) {
     const notes = this.state.pairNote || (this.state.pairNote = {});
-    const say = (text) => { notes[id] = text; if (this.state.tab === 'displays') this._renderRail(true); };
+    const say = (text) => { notes[id] = text; this._renderSettings(); };
     say('Waiting for it to load its page…');
     for (let i = 0; i < 12; i++) {
       await new Promise((r) => setTimeout(r, 5000));
@@ -819,83 +752,90 @@ class GlassPanesPanel extends HTMLElement {
     return h('form', { class: 'mirrorform', onSubmit: (e) => { e.preventDefault(); this._mirrorConnect(d, endpoint.value, key.value, clear.checked); } },
       endpoint, h('div', { style: 'height:8px' }), key,
       d.key_set ? h('label', { class: 'hint', style: 'display:block;margin-top:6px' }, clear, ' Remove the saved key') : null,
-      h('div', { class: 'hint', style: 'margin:6px 0 10px', text: 'Just the host and port of the mirror app (port 8099 if you leave it out). Home Assistant talks to the mirror for you, so this page never sees the key. The key is only saved, never shown again.' }),
+      h('div', { class: 'hint', style: 'margin:6px 0 10px', text: 'The mirror app’s host and port (8099 if left out). The key is saved and never shown again.' }),
       h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit', text: 'Save' }),
         d.has_mirror ? h('button', { class: 'btn', type: 'button', text: 'Cancel', onClick: () => { st.connecting = false; this._renderRail(true); } }) : null,
         d.has_mirror ? h('button', { class: 'btn danger', type: 'button', text: 'Disconnect', onClick: () => { if (confirm('Forget the mirror address and key for "' + d.name + '"?')) this._mirrorConnect(d, '', '', true); } }) : null));
   }
 
+  /** Inside Diagnostics: the raw presence numbers, memory and what presence costs, all read from the mirror. */
   _mirrorSection(d) {
     const st = this._mirrorSt(d.id);
-    const box = h('div', { class: 'mirrorbox', 'data-display': d.id }, h('label', { class: 'lbl', text: 'Mirror connection' }));
-    if (!d.has_mirror || st.connecting) {
-      if (!d.has_mirror && !st.connecting) {
-        box.append(h('div', { class: 'hint', text: 'Not connected to a mirror app yet. To pair it, open the Mirrors tab and press Pair with a code on this mirror’s card. If you know the app’s address and key, you can connect it here instead.' }),
-          h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn sm', onClick: () => { st.connecting = true; this._renderRail(true); } }, 'Connect by address and key (advanced)…')));
-      } else box.append(this._mirrorForm(d, st));
-      return box;
-    }
+    const box = h('div', { class: 'mirrorbox', 'data-display': d.id });
     if (!st.requested) { st.requested = true; this._mirrorRefresh(d); }
     const s = st.status;
     if (st.error) box.append(h('div', { class: 'warnbox poor', 'data-mirror': 'error', text: st.error }));
     if (!s) {
       box.append(h('div', { class: 'row', style: 'margin-top:6px' }, h('div', { class: 'hint grow', text: st.busy ? 'Asking the mirror…' : 'No reading yet.' }),
         h('button', { class: 'btn sm', disabled: st.busy, onClick: () => this._mirrorRefresh(d) }, 'Try again')));
-    } else {
-      const settings = s.presence.settings;
-      const on = settings.enabled;
-      box.append(h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-top:6px' },
-        h('span', { class: 'pill ' + (s.page_ok ? 'good' : 'bad'), text: s.page_ok ? 'Page loaded' : 'Page not loaded' }),
-        h('span', { class: 'pill ' + (on ? 'on' : ''), text: 'Presence ' + (on ? 'on' : 'off') + (s.presence.state ? ' (' + s.presence.state + ')' : '') }),
-        s.presence.present != null ? h('span', { class: 'pill', text: s.presence.present ? 'Someone is there' : 'Nobody there' }) : null,
-        h('button', { class: 'btn sm ghost', title: 'Read the mirror again', onClick: () => this._mirrorRefresh(d) }, 'Refresh')),
-        h('div', { class: 'hint', text: 'Last report to Home Assistant: ' + (s.presence.last_report || 'none') + '. Read at ' + this._timeText(s.measured_at) + (s.version ? ' (app ' + s.version + ')' : '') }));
-      // presence on/off
-      const sw = h('input', { type: 'checkbox', 'data-mirror': 'presence', checked: !!on, disabled: st.busy || st.measuring, onChange: () => this._mirrorAct(d, { type: 'glass_panes/mirror/presence', enabled: sw.checked }, 'Presence ' + (sw.checked ? 'on' : 'off')) });
-      box.append(h('div', { style: 'margin-top:10px' }, h('label', { class: 'switch', style: 'padding:0' }, sw, 'Presence detection (the camera notices movement; no pictures are kept)')));
-      // presence settings
-      const draft = st.draft = st.draft || { scans: settings.scans_per_min, hold: settings.hold_s, thr: settings.threshold, report: settings.report_interval_s, vscans: settings.video_scans_per_min, fps: settings.preview_fps };
-      const field = (key, label, lo, hi, help) => {
-        const input = h('input', { class: 'field', type: 'number', min: lo, max: hi, step: 1, value: draft[key] == null ? '' : draft[key], 'data-mirror': key, 'aria-label': label, onInput: () => { draft[key] = input.value === '' ? null : Number(input.value); } });
-        return h('div', {}, h('label', { class: 'lbl', text: label + ' (' + lo + ' to ' + hi + ')' }), input, h('div', { class: 'hint', text: help }));
-      };
-      box.append(h('div', { class: 'mirrorsettings' },
-        field('scans', 'Looks per minute', 1, 240, 'How often the camera checks for movement. More is quicker to notice you but uses more of the mirror.'),
-        field('hold', 'Seconds to stay present', 5, 600, 'How long after the last movement it still says someone is there.'),
-        field('thr', 'Sensitivity', 2, 60, 'How big a change counts as movement. Lower notices smaller movement.'),
-        field('report', 'Seconds between reports', 10, 3600, 'How often it tells Home Assistant it is still there.'),
-        h('details', {}, h('summary', { class: 'hint', text: 'More settings' }),
-          field('vscans', 'Looks per minute while a video plays', 1, 240, 'The mirror is tightest on memory while playing video.'),
-          field('fps', 'Camera frame rate', 0, 30, '0 means the slowest the camera offers.'))));
-      box.append(h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn sm primary', 'data-mirror': 'apply', disabled: st.busy,
-        onClick: () => { const v = {}; for (const [k, x] of Object.entries(draft)) if (x != null) v[k] = x; this._mirrorAct(d, { type: 'glass_panes/mirror/tune', ...v }, 'Presence settings saved'); } }, 'Apply settings')));
-      // brightness
-      const level = s.brightness != null && s.brightness >= 0 ? s.brightness : 50;
-      const out = h('span', { class: 'hint', text: level + '%' });
-      const slider = h('input', { type: 'range', min: 0, max: 100, value: level, 'data-mirror': 'brightness', 'aria-label': 'Brightness', style: 'width:100%', onInput: () => { out.textContent = slider.value + '%'; }, onChange: () => this._mirrorAct(d, { type: 'glass_panes/mirror/brightness', level: Number(slider.value) }, 'Brightness set') });
-      box.append(h('label', { class: 'lbl', text: 'Brightness' }), h('div', { class: 'row' }, slider, out));
-      // memory: only what the mirror measured
-      const m = s.memory;
-      const mb = (v) => (v == null ? 'not reported' : v + ' MB');
-      box.append(h('label', { class: 'lbl', text: 'Memory (measured on the mirror at ' + this._timeText(s.measured_at) + ')' }),
-        h('div', { class: 'memtable' },
-          ...[['Total', mb(m.total_mb)], ['Available to apps', mb(m.available_mb)], ['Used by the mirror app', mb(m.app_total_pss_mb)],
-            ['Android calls it low below', mb(m.threshold_mb)], ['Android says low on memory', m.low_memory == null ? 'not reported' : (m.low_memory ? 'yes' : 'no')]]
-            .map(([k, v]) => h('div', { class: 'row' }, h('div', { class: 'grow', text: k }), h('div', { text: v })))),
-        h('div', { class: 'warnbox' + (s.verdict.level === 'low' ? ' poor' : ''), 'data-mirror': 'verdict', text: s.verdict.text }));
-      // what presence costs
-      box.append(h('label', { class: 'lbl', text: 'What presence costs' }));
-      if (st.result) {
-        box.append(h('div', { class: 'warnbox', 'data-mirror': 'cost', text: st.result.difference.text }),
-          h('div', { class: 'hint', text: 'Presence on, read at ' + this._timeText(st.result.before.measured_at) + '. Presence off, read at ' + this._timeText(st.result.after.measured_at) + '.' }));
-      } else box.append(h('div', { class: 'hint', text: 'Not measured yet. The button switches presence off for about 20 seconds, reads the memory before and after, and switches it back on.' }));
-      box.append(h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn sm', 'data-mirror': 'measure', disabled: st.busy || st.measuring || !on, title: on ? '' : 'Presence is off. Turn it on first.', onClick: () => this._mirrorMeasureDialog(d) },
-        st.measuring ? 'Measuring… (about half a minute)' : 'Measure what presence costs…')));
+      return box;
     }
-    box.append(h('div', { class: 'row', style: 'margin-top:10px' },
-      h('button', { class: 'btn sm ghost', onClick: () => { st.connecting = true; this._renderRail(true); } }, 'Change connection…'),
-      h('span', { class: 'hint', text: d.key_set ? 'A key is saved (never shown).' : 'No key saved.' })));
+    const settings = s.presence.settings;
+    const on = settings.enabled;
+    box.append(h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-top:10px' },
+      s.presence.present != null ? h('span', { class: 'pill', text: s.presence.present ? 'Someone there' : 'Nobody there' }) : null,
+      h('button', { class: 'btn sm ghost', onClick: () => this._mirrorRefresh(d) }, 'Read again')),
+      h('div', { class: 'hint', text: 'Last report to Home Assistant: ' + (s.presence.last_report || 'none') + '. Read at ' + this._timeText(s.measured_at) + '.' }));
+    // the raw presence numbers (the named steps above set these too)
+    const draft = st.draft = st.draft || { scans: settings.scans_per_min, hold: settings.hold_s, thr: settings.threshold, report: settings.report_interval_s, vscans: settings.video_scans_per_min, fps: settings.preview_fps };
+    const field = (key, label, lo, hi, help) => {
+      const input = h('input', { class: 'field', type: 'number', min: lo, max: hi, step: 1, value: draft[key] == null ? '' : draft[key], 'data-mirror': key, 'aria-label': label, onInput: () => { draft[key] = input.value === '' ? null : Number(input.value); } });
+      return h('div', {}, h('label', { class: 'lbl', text: label + ' (' + lo + ' to ' + hi + ')' }), input, help ? h('div', { class: 'hint', text: help }) : null);
+    };
+    box.append(h('div', { class: 'name', style: 'margin-top:10px', text: 'Presence numbers' }),
+      h('div', { class: 'mirrorsettings' },
+        field('scans', 'Looks per minute', 1, 240, 'More looks notice you sooner but use more of the mirror.'),
+        field('hold', 'Seconds to stay present', 5, 600),
+        field('thr', 'Movement threshold', 2, 60, 'Lower notices smaller movement.'),
+        field('report', 'Seconds between reports', 10, 3600),
+        field('vscans', 'Looks per minute while a video plays', 1, 240),
+        field('fps', 'Camera frame rate', 0, 30, '0 is the slowest the camera offers.')),
+      h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn sm', 'data-mirror': 'apply', disabled: st.busy,
+        onClick: () => { const v = {}; for (const [k, x] of Object.entries(draft)) if (x != null) v[k] = x; this._mirrorAct(d, { type: 'glass_panes/mirror/tune', ...v }, 'Presence numbers saved'); } }, 'Save numbers')));
+    // memory: only what the mirror measured
+    const mem = s.memory;
+    const mb = (v) => (v == null ? 'not reported' : v + ' MB');
+    box.append(h('div', { class: 'name', style: 'margin-top:10px', text: 'Memory, measured at ' + this._timeText(s.measured_at) }),
+      h('div', { class: 'memtable' },
+        ...[['Total', mb(mem.total_mb)], ['Available to apps', mb(mem.available_mb)], ['Used by the mirror app', mb(mem.app_total_pss_mb)],
+          ['Android calls it low below', mb(mem.threshold_mb)], ['Android says low on memory', mem.low_memory == null ? 'not reported' : (mem.low_memory ? 'yes' : 'no')]]
+          .map(([k, v]) => h('div', { class: 'row' }, h('div', { class: 'grow', text: k }), h('div', { text: v })))),
+      h('div', { class: 'warnbox' + (s.verdict.level === 'low' ? ' poor' : ''), 'data-mirror': 'verdict', text: s.verdict.text }));
+    box.append(h('div', { class: 'name', style: 'margin-top:10px', text: 'What presence costs' }));
+    if (st.result) {
+      box.append(h('div', { class: 'warnbox', 'data-mirror': 'cost', text: st.result.difference.text }),
+        h('div', { class: 'hint', text: 'Presence on, read at ' + this._timeText(st.result.before.measured_at) + '. Presence off, read at ' + this._timeText(st.result.after.measured_at) + '.' }));
+    } else box.append(h('div', { class: 'hint', text: 'Not measured yet.' }));
+    box.append(h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn sm', 'data-mirror': 'measure', disabled: st.busy || st.measuring || !on, onClick: () => this._mirrorMeasureDialog(d) },
+      st.measuring ? 'Measuring… (about half a minute)' : 'Measure what presence costs…'),
+      on ? null : h('div', { class: 'hint', text: 'Turn on Notice people first.' })));
     return box;
+  }
+
+  /** Connection: pair again and the time zone; the rarer ways in (address and key, a sign-in link) and Remove wait in Fine-tune. */
+  _connectionCard(d) {
+    const st = this._mirrorSt(d.id);
+    const card = h('div', { class: 'card', 'data-settings': 'connection' }, h('h3', { text: 'Connection' }));
+    card.append(this._pairBox(d), this._displayZoneField(d));
+    const keyForm = st.connecting ? this._mirrorForm(d, st)
+      : h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn sm', onClick: () => { st.connecting = true; this._renderSettings(); } }, d.has_mirror ? 'Change address and key…' : 'Connect by address and key…'),
+        h('span', { class: 'hint', text: d.key_set ? 'A key is saved (never shown).' : 'No key saved.' }));
+    const login = d.has_login
+      ? h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, h('span', { class: 'pill good' }, h('span', { class: 'dot' }), 'Sign-in link set up'),
+        h('button', { class: 'btn sm', onClick: () => this._makeLogin(d, true) }, 'Replace…'),
+        h('button', { class: 'btn sm danger', onClick: () => this._revokeLogin(d) }, 'Revoke'))
+      : h('div', {}, h('button', { class: 'btn sm', onClick: () => this._makeLogin(d, false) }, 'Make a sign-in link…'),
+        h('div', { class: 'hint', style: 'margin-top:6px', text: 'Only for a mirror app older than 0.12, which shows no code.' }));
+    const fine = this._fold('connection',
+      h('div', { class: 'name', style: 'margin-top:8px', text: 'Address and key' }), keyForm,
+      h('div', { class: 'name', style: 'margin-top:12px', text: 'Sign-in link' }), login,
+      h('div', { class: 'row', style: 'margin-top:12px;gap:8px;flex-wrap:wrap' },
+        h('a', { class: 'btn sm ghost', href: PLAYER + '?display=' + encodeURIComponent(d.id), target: '_blank', rel: 'noopener', text: 'Open this mirror’s page in a tab' }),
+        h('button', { class: 'btn sm danger', onClick: () => this._removeDisplay(d) }, icon('trash'), 'Remove this mirror')));
+    if (st.connecting || !d.has_mirror) fine.open = true;
+    card.append(fine);
+    return card;
   }
 
   /**
@@ -906,7 +846,7 @@ class GlassPanesPanel extends HTMLElement {
     const cols = (w.options && w.options.columns) || [];
     const change = (fn) => this._patch(w.id, (x) => { x.options = JSON.parse(JSON.stringify(x.options || {})); x.options.columns = x.options.columns || []; fn(x.options); });
     box.append(h('label', { class: 'lbl', text: 'Columns' }),
-      h('div', { class: 'hint', text: 'Each entity you bind below is one row. Each column shows something about the row’s entity.' }));
+      h('div', { class: 'hint', text: 'Each entity you add is a row. Each column shows one detail of it.' }));
     const SOURCES = [['name', 'Its name'], ['state', 'Its state'], ['attribute', 'One attribute'], ['text', 'Fixed words']];
     const FORMATS = [['auto', 'As is'], ['time', 'Time'], ['date', 'Date'], ['datetime', 'Date and time'], ['relative', 'Relative (in 5 min)'], ['duration', 'Duration (1 h 15 min)'], ['number', 'Number'], ['raw', 'Exactly as stored']];
     cols.forEach((c, i) => {
@@ -954,8 +894,8 @@ class GlassPanesPanel extends HTMLElement {
   _saveGroupBox() {
     const name = h('input', { class: 'field', 'data-field': 'group-name', type: 'text', maxlength: 80, placeholder: 'Group name, like Trips table' });
     return h('div', { style: 'margin-top:14px' }, h('label', { class: 'lbl', text: 'Reuse these' }), name,
-      h('button', { class: 'btn sm', style: 'margin-top:6px', 'data-field': 'group-save', onClick: () => this._saveGroup(name.value) }, icon('plus'), 'Save as a group'),
-      h('div', { class: 'hint', text: 'Find it again under Add, Groups. Links to widgets outside the group are left out.' }));
+      h('button', { class: 'btn sm', style: 'margin-top:6px', 'data-field': 'group-save', onClick: () => this._saveGroup(name.value) }, icon('plus'), 'Save as a set'),
+      h('div', { class: 'hint', text: 'Find it under Add > Saved sets. Links to widgets outside the set are dropped.' }));
   }
 
   async _saveGroup(name) {
@@ -971,8 +911,16 @@ class GlassPanesPanel extends HTMLElement {
     } catch (e) { this.fail(e); }
   }
 
+  /** A load that failed: what didn't load, and Try again. */
+  _loadFailed(what, retry) {
+    return h('div', { class: 'warnbox poor', role: 'alert', 'data-load-failed': what, style: 'display:flex;align-items:center;gap:10px;justify-content:space-between' },
+      h('span', { text: 'Couldn’t load ' + what + '. Check that Home Assistant is reachable.' }),
+      h('button', { class: 'btn sm', onClick: retry }, 'Try again'));
+  }
+
   async _loadGroups() {
-    try { this.state.groups = (await this.ws({ type: 'glass_panes/groups/list' })).groups; } catch (e) { this.state.groups = this.state.groups || []; }
+    this._groupsError = false;
+    try { this.state.groups = (await this.ws({ type: 'glass_panes/groups/list' })).groups; } catch (e) { this._groupsError = true; this.state.groups = this.state.groups || null; }
     if (this._drawer) this._renderDrawerList();
   }
 
@@ -992,16 +940,7 @@ class GlassPanesPanel extends HTMLElement {
     try { this.state.groups = (await this.ws({ type: 'glass_panes/groups/delete', group_id: group.id })).groups; this._renderDrawerList(); } catch (e) { this.fail(e); }
   }
 
-  /** The widget catalogue over the builder. While editing, each card can add its widget to the pane. */
-  _openCatalogue() {
-    if (this._closeCatalogue) this._closeCatalogue();
-    this._closeCatalogue = openCatalogue({
-      h, icon, root: this.shadowRoot, registry: this.state.registry, time: this.time,
-      onAdd: this.edit ? (type, label) => this._addWidget(type, label) : null,
-    });
-  }
-
-  // ---------------------------------------------------------------- the Settings page (the gear next to Dark mode)
+  // ---------------------------------------------------------------- the mirror page (the gear on a mirror's chip in the header)
   // A page of its own, one card per part of the mirror: the speaker, then everything Display settings used to show inside the
   // Displays tab (presence, brightness, memory, the address), then what is planned but not built yet. It uses the same mirror
   // commands as before; nothing here reaches the mirror except through Home Assistant.
@@ -1009,79 +948,61 @@ class GlassPanesPanel extends HTMLElement {
   _openSettings(displayId) {
     this.state.view = 'settings';
     if (displayId) this.state.settingsDisplay = displayId;
+    if (!this.state.displays.length) this.state.newDisplay = this.state.newDisplay || 'code';
     this.classList.add('insettings');
-    const b = this.$('settingsbtn');
-    if (b) b.setAttribute('aria-pressed', 'true');
+    this._renderStrip(true);
     this._renderSettings();
+    const page = this.$('settingspage');
+    if (page) page.scrollTop = 0;
   }
 
   _closeSettings() {
     this.state.view = 'main';
+    this.state.newDisplay = false;
     this.classList.remove('insettings');
-    const b = this.$('settingsbtn');
-    if (b) b.setAttribute('aria-pressed', 'false');
+    this._renderStrip(true);
   }
 
-  /** The speaker: ask the mirror's player what it is doing, or tell it (pause, resume, stop, volume). Its own errors, so a speaker that is
-   *  too old for audio never spoils the presence part of the page. */
-  async _audioCall(d, msg, { quiet = false } = {}) {
-    const st = this._mirrorSt(d.id);
-    try {
-      const r = await this.ws({ type: 'glass_panes/mirror/audio', display_id: d.id, ...msg });
-      st.audioError = r && r.ok === false ? (r.error || 'The speaker did not accept that.') : '';
-      if (r && r.audio) st.audio = r.audio;
-    } catch (e) {
-      st.audioError = (e && (e.message || e.error)) || String(e);
-      if (!quiet) this.toast(st.audioError, true);
-    }
-    this._renderSettings();
-  }
-
-  async _audioAct(d, msg) {
-    await this._audioCall(d, msg);
-    await this._audioCall(d, { action: 'status' }, { quiet: true });      // an action only says "ok", so read the player again
-  }
-
+  /** Speaker and voice: the speaker is the mirror's Speaker media player (the same entity Music Assistant and automations use). */
   _speakerCard(d) {
-    const st = this._mirrorSt(d.id);
-    const card = h('div', { class: 'card', 'data-settings': 'speaker' }, h('h3', { text: 'Speaker' }));
-    if (!d.has_mirror) {
-      card.append(h('div', { class: 'hint', text: 'Connect the mirror first (pair it on the Mirrors tab). Then its speaker shows here, and Home Assistant gets a media player for it that Music Assistant can use.' }));
-      return card;
+    const card = h('div', { class: 'card', 'data-settings': 'speaker' }, h('h3', { text: 'Speaker and voice' }));
+    const sp = this._ent(d, 'speaker');
+    if (!sp) {
+      card.append(h('div', { class: 'hint', text: 'Pair the mirror first. Its speaker then shows here and in Home Assistant.' }));
+    } else {
+      const s = sp.st;
+      const a = (s && s.attributes) || {};
+      const off = !s || s.state === 'unavailable';
+      const word = off ? 'Unavailable' : ({ idle: 'Idle', playing: 'Playing', paused: 'Paused', off: 'Off', on: 'Idle' }[s.state] || s.state);
+      card.append(h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' },
+        h('span', { class: 'pill ' + (s && s.state === 'playing' ? 'on' : off ? 'bad' : ''), 'data-settings': 'speaker-state', text: word }),
+        a.media_title || a.media_artist ? h('span', { class: 'hint grow', text: [a.media_title, a.media_artist].filter(Boolean).join(' · ') }) : null));
+      const level = typeof a.volume_level === 'number' ? Math.round(a.volume_level * 100) : 50;
+      const out = h('span', { class: 'hint', 'data-settings': 'volume-out', text: level + '%' });
+      const slider = h('input', { type: 'range', class: 'vol', min: 0, max: 100, step: 1, value: level, 'data-settings': 'volume', disabled: off, 'aria-label': 'Speaker volume',
+        onInput: () => { out.textContent = slider.value + '%'; },
+        onChange: () => this._svc('media_player', 'volume_set', { entity_id: sp.id, volume_level: Number(slider.value) / 100 }) });
+      card.append(this._row('Volume', h('div', { class: 'row', style: 'gap:6px' }, slider, out)));
+      const playing = s && s.state === 'playing', paused = s && s.state === 'paused';
+      if (playing || paused) {
+        card.append(h('div', { class: 'row', style: 'margin-top:8px;gap:6px' },
+          playing ? h('button', { class: 'btn sm', 'data-settings': 'pause', onClick: () => this._svc('media_player', 'media_pause', { entity_id: sp.id }) }, 'Pause') : null,
+          paused ? h('button', { class: 'btn sm', 'data-settings': 'resume', onClick: () => this._svc('media_player', 'media_play', { entity_id: sp.id }) }, 'Resume') : null,
+          h('button', { class: 'btn sm', 'data-settings': 'stop', onClick: () => this._svc('media_player', 'media_stop', { entity_id: sp.id }) }, 'Stop')));
+      }
+      card.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Play music to ' + (a.friendly_name || 'the mirror’s Speaker') + '. For Music Assistant, turn on its Home Assistant players option.' }));
     }
-    if (!st.audioRequested) { st.audioRequested = true; this._audioCall(d, { action: 'status' }, { quiet: true }); }
-    const a = st.audio;
-    const word = a ? ({ idle: 'Idle', playing: 'Playing', paused: 'Paused', error: 'Problem' }[a.state] || a.state) : (st.audioError ? 'Unavailable' : 'Reading…');
-    card.append(h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' },
-      h('span', { class: 'pill ' + (a && a.state === 'playing' ? 'on' : (st.audioError ? 'bad' : '')), 'data-settings': 'speaker-state', text: word }),
-      a && (a.title || a.artist) ? h('span', { class: 'hint grow', text: [a.title, a.artist].filter(Boolean).join(' · ') }) : null));
-    if (st.audioError) card.append(h('div', { class: 'warnbox poor', 'data-settings': 'speaker-error', text: st.audioError }));
-    const level = a && a.volume != null ? a.volume : 50;
-    const out = h('span', { class: 'hint', 'data-settings': 'volume-out', text: level + '%' });
-    const slider = h('input', { type: 'range', class: 'vol', min: 0, max: 100, step: 1, value: level, 'data-settings': 'volume',
-      disabled: !a, title: 'Speaker volume', onInput: () => { out.textContent = slider.value + '%'; },
-      onChange: () => this._audioAct(d, { action: 'volume', level: Number(slider.value) }) });
-    card.append(h('label', { class: 'lbl', text: 'Volume' }), h('div', { class: 'row' }, slider, out));
-    const playing = a && a.state === 'playing', paused = a && a.state === 'paused';
-    card.append(h('div', { class: 'row', style: 'margin-top:8px;gap:6px' },
-      playing ? h('button', { class: 'btn sm', 'data-settings': 'pause', onClick: () => this._audioAct(d, { action: 'pause' }) }, 'Pause') : null,
-      paused ? h('button', { class: 'btn sm', 'data-settings': 'resume', onClick: () => this._audioAct(d, { action: 'resume' }) }, 'Resume') : null,
-      playing || paused ? h('button', { class: 'btn sm', 'data-settings': 'stop', onClick: () => this._audioAct(d, { action: 'stop' }) }, 'Stop') : null,
-      h('button', { class: 'btn sm ghost', title: 'Read the speaker again', onClick: () => this._audioCall(d, { action: 'status' }) }, 'Refresh')));
-    card.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'To play music, send it to this mirror’s speaker from Home Assistant (a media player named after the mirror). Music Assistant can use it once Music Assistant’s Home Assistant players option is on.' }));
+    card.append(this._fold('speaker',
+      this._toggle(this._ent(d, 'voice'), 'Voice assistant', 'Uses the mirror’s microphone. A sign shows on the mirror whenever it listens.'),
+      this._toggle(this._ent(d, 'wake_word'), 'Wake word', 'Listens for the wake word on the mirror itself. Needs Voice assistant.'),
+      this._toggle(this._ent(d, 'bluetooth_proxy'), 'Bluetooth proxy', 'Lets Home Assistant reach Bluetooth devices near the mirror.')));
     return card;
   }
 
-  /** What is planned and not built: shown so it is not a surprise later, with nothing to switch on yet. */
-  _futureCard() {
-    const row = (name, text) => h('div', { class: 'futurerow' },
-      h('div', { class: 'grow' }, h('div', { class: 'name', text: name }), h('div', { class: 'hint', text })),
-      h('span', { class: 'pill', text: 'Not built yet' }));
-    return h('div', { class: 'card', 'data-settings': 'future' }, h('h3', { text: 'Planned' }),
-      row('Bluetooth proxy', 'Let Home Assistant use the mirror’s Bluetooth radio to reach nearby Bluetooth devices. The radio passed its first test on one mirror; the proxy itself is planned for a later app version.'),
-      row('Voice assistant', 'Use the mirror’s microphone and speaker as a voice satellite for Home Assistant. The microphone passed its first test on one mirror; this is planned for a later app version and will be off until you turn it on.'));
-  }
-
+  /**
+   * The mirror page: everything about one mirror on one page (what it shows, screen, presence, gestures, speaker, connection,
+   * diagnostics), opened from the mirror's chip in the header. Each group shows its basics; the rest waits in one "Fine-tune" fold.
+   */
   _renderSettings() {
     const page = this.$('settingspage');
     if (!page || this.state.view !== 'settings') return;
@@ -1090,36 +1011,51 @@ class GlassPanesPanel extends HTMLElement {
     if (focused && page.contains(focused) && /^(INPUT|TEXTAREA)$/.test(focused.tagName) && !['range', 'checkbox'].includes(focused.type)) return;
     const scroll = page.scrollTop;
     page.textContent = '';
+    this._needs = new Set();                   // what this mirror's app is too old for, for the one banner at the top
     const displays = this.state.displays;
     const d = displays.find((x) => x.id === this.state.settingsDisplay) || displays.find((x) => x.has_mirror) || displays[0];
     if (d) this.state.settingsDisplay = d.id;
+    const pick = displays.length > 1 ? h('select', { class: 'field', style: 'width:auto', 'data-settings': 'display', 'aria-label': 'Mirror',
+      onChange: () => { this.state.settingsDisplay = pick.value; this._renderSettings(); } },
+      displays.map((x) => h('option', { value: x.id, selected: d && x.id === d.id, text: x.name }))) : null;
     const inner = h('div', { class: 'settingsinner' },
-      h('div', { class: 'row settingshead' }, h('h2', { text: 'Settings' }), h('span', { class: 'spacer' }),
-        h('button', { class: 'btn sm', 'data-settings': 'close', onClick: () => this._closeSettings() }, 'Back to panes')));
-    if (!d) {
-      inner.append(h('div', { class: 'card' }, h('div', { class: 'hint', text: 'Add a mirror first (the Mirrors tab). Settings belong to a paired mirror.' })));
-      page.append(inner);
-      return;
+      h('div', { class: 'row settingshead' },
+        h('button', { class: 'btn sm', 'data-settings': 'close', onClick: () => this._closeSettings() }, '← Panes'),
+        h('h2', { class: 'grow', text: d ? d.name : 'Add your mirror' }), pick,
+        d && !this.state.newDisplay ? h('button', { class: 'btn sm', 'data-add': 'open', onClick: () => { this.state.newDisplay = 'code'; this._renderSettings(); } }, icon('plus'), 'Add mirror') : null));
+    if (this.state.newDisplay || !d) {
+      inner.append(h('div', { class: 'card', id: 'adddisplay' }, h('h3', { text: d ? 'Add a mirror' : 'Add your mirror' }), this._addDisplayBody(this.state.newDisplay || 'code')));
     }
-    if (displays.length > 1) {
-      const pick = h('select', { class: 'field', 'data-settings': 'display', onChange: () => { this.state.settingsDisplay = pick.value; this._renderSettings(); } },
-        displays.map((x) => h('option', { value: x.id, selected: x.id === d.id, text: x.name })));
-      inner.append(h('div', { class: 'card' }, h('label', { class: 'lbl', style: 'margin-top:0', text: 'Mirror' }), pick));
-    }
-    if (!d.has_mirror || !d.entities || !d.entities.screen) {
-      // not connected yet (or an older integration build without the entities): the connection form lives in the old section
-      inner.append(h('div', { class: 'card' }, this._mirrorSection(d)));
-    } else {
-      inner.append(this._statusCard(d), this._screenCard(d), this._presenceCard(d), this._gesturesCard(d), this._styleCard(d), this._speakerCard(d), this._radiosCard(d),
-        h('div', { class: 'card' },
-          h('details', { class: 'fold', 'data-settings': 'diagnostics', open: !!this.state.diagOpen, onToggle: (ev) => { this.state.diagOpen = ev.target.open; } },
-            h('summary', { text: 'Diagnostics: memory, app version, how long it has been running' }), this._diagnostics(d)),
-          // a mirror that cannot be reached opens Advanced by itself, so its reason is never hidden in a closed section
-          h('details', { class: 'fold', 'data-settings': 'advanced', open: !!this.state.advOpen || !!this._mirrorSt(d.id).error, onToggle: (ev) => { this.state.advOpen = ev.target.open; } },
-            h('summary', { text: 'Advanced: exact presence numbers, what presence costs, the connection' }), this._mirrorSection(d))));
+    if (!d) { page.append(inner); return; }
+    const banner = h('div', { 'data-settings': 'needs' });
+    inner.append(banner, this._statusCard(d));
+    if (!d.has_mirror || !d.entities || !d.entities.screen) inner.append(this._connectionCard(d));
+    else inner.append(this._showsCard(d), this._screenCard(d), this._presenceCard(d), this._gesturesCard(d), this._speakerCard(d), this._connectionCard(d), this._diagnosticsCard(d));
+    if (this._needs.size) {
+      // name only the newest version needed: installing it brings everything older too
+      const num = (v) => (v.match(/\d+/g) || []).map(Number);
+      const newer = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+      const apps = [...this._needs].filter((v) => v.startsWith('Mirror app'));
+      const top = apps.reduce((a, b) => (newer(b, a) ? b : a), apps[0]);
+      const need = [top, ...[...this._needs].filter((v) => !v.startsWith('Mirror app'))].filter(Boolean);
+      banner.append(h('div', { class: 'warnbox', role: 'note' }, h('b', { text: 'Some settings need ' + need.join(' and ') + ' or newer. ' }),
+        'They are switched off below. Update the app under Diagnostics.'));
     }
     page.append(inner);
     page.scrollTop = scroll;
+  }
+
+  /** One "Fine-tune" fold per group: open or closed stays as you left it. */
+  _fold(key, ...children) {
+    const folds = this.state.folds || (this.state.folds = {});
+    return h('details', { class: 'fold', 'data-fold': key, open: !!folds[key], onToggle: (ev) => { folds[key] = ev.target.open; } },
+      h('summary', { text: 'Fine-tune', onClick: (ev) => { folds[key] = !ev.currentTarget.parentElement.open; } }), ...children.filter(Boolean));   // noted at the click: the toggle event comes a moment later, and a redraw in between closed it again
+  }
+
+  /** A row this mirror's app is too old for: a pill instead of the control, and the version goes into the banner. */
+  _needApp(label, version) {
+    this._needs.add(version);
+    return this._row(label, h('span', { class: 'pill', 'data-needs': version, text: 'Needs a newer app' }));
   }
 
   // ---------------------------------------------------------------- Settings: the mirror's own entities
@@ -1169,47 +1105,162 @@ class GlassPanesPanel extends HTMLElement {
 
   _statusCard(d) {
     const st = (n) => { const e = this._ent(d, n); return e && e.st ? e.st.state : null; };
+    if (!d.has_mirror) {
+      return h('div', { class: 'card', 'data-settings': 'status' },
+        h('div', { class: 'row' }, h('span', { class: 'pill warn', 'data-status': d.has_login ? 'link' : 'none' }, h('span', { class: 'dot' }), d.has_login ? 'Signed in with a link' : 'Not connected yet')),
+        h('div', { class: 'hint', style: 'margin-top:4px', text: d.has_login ? 'It shows panes but has no settings. Pair it with a code to get them.' : 'Pair it with the code on its screen, under Connection.' }));
+    }
     const loaded = st('page_loaded'), here = st('someone_there'), mem = st('memory_available'), ver = st('app_version');
     const healthy = loaded === 'on';
-    const bits = [this.state.panes.find((p) => p.id === d.pane) ? 'Showing ' + this.state.panes.find((p) => p.id === d.pane).name : null,
-      here === 'on' ? 'Someone there' : here === 'off' ? 'Nobody there' : null,
-      ver && ver !== 'unknown' ? 'App ' + ver : null,
+    const bits = [here === 'on' ? 'Someone there' : here === 'off' ? 'Nobody there' : null,
+      ver && ver !== 'unknown' && ver !== 'unavailable' ? 'App ' + ver : null,
       mem && !isNaN(Number(mem)) ? Math.round(Number(mem)) + ' MB free' : null].filter(Boolean);
+    const note = (this.state.pairNote || {})[d.id];
     return h('div', { class: 'card', 'data-settings': 'status' },
-      h('div', { class: 'row' }, h('h3', { class: 'grow', style: 'margin:0', text: d.name }),
-        h('span', { class: 'pill ' + (healthy ? 'good' : loaded === 'off' ? 'bad' : ''), text: healthy ? 'Healthy' : loaded === 'off' ? 'Page not loaded' : 'Reading…' })),
-      h('div', { class: 'hint', style: 'margin-top:4px', text: bits.join(' · ') }));
+      h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' },
+        h('span', { class: 'pill ' + (healthy ? 'good' : loaded === 'off' ? 'bad' : ''), 'data-status': 'mirror' }, h('span', { class: 'dot' }), healthy ? 'Connected' : loaded === 'off' ? 'Page not loaded' : 'Reading…'),
+        h('span', { class: 'hint grow', text: bits.join(' · ') })),
+      note ? h('div', { class: 'hint', 'data-pair-note': d.id, style: 'margin-top:6px', text: note }) : null);
   }
 
+  /** What it shows: the pane now (changed in the header), the pane when someone walks up, and when it goes back. */
+  _showsCard(d) {
+    const card = h('div', { class: 'card', 'data-settings': 'shows' }, h('h3', { text: 'What it shows' }));
+    const name = (id) => (this.state.panes.find((p) => p.id === id) || { name: id }).name;
+    const live = d.entity_id && this._hass && this._hass.states[d.entity_id];
+    const now = live && live.state && !['unknown', 'unavailable'].includes(live.state) ? live.state : d.pane;
+    card.append(this._row('Showing now', h('div', { class: 'row', style: 'gap:6px' }, h('b', { 'data-settings': 'showing', text: name(now) }),
+      h('button', { class: 'btn sm ghost', title: 'Pick a pane in the header', onClick: () => {
+        const sel = this.shadowRoot.querySelector('.chip[data-display="' + String(d.id).replace(/"/g, '') + '"] select');
+        if (sel) { sel.focus(); if (sel.showPicker) try { sel.showPicker(); } catch (e) { /* not allowed here */ } }
+      } }, 'Change'))));
+    const up = this._ent(d, 'walk_up_pane'), after = this._ent(d, 'walk_up_after');
+    const old = this._oldWalkUp(d);
+    if (old) card.append(old);
+    if (!up || !up.st) {
+      card.append(this._row('Pane when someone walks up', h('span', { class: 'hint', text: up ? 'Reading…' : 'Turned off on the device page' })));
+      return card;
+    }
+    const opts = up.st.attributes.options || [];
+    const stay = opts[0];
+    const sel = h('select', { class: 'field', style: 'width:auto;max-width:240px', 'data-settings': 'walk-up', 'aria-label': 'Pane when someone walks up',
+      onChange: () => this._svc('select', 'select_option', { entity_id: up.id, option: sel.value }) },
+      opts.map((o) => h('option', { value: o, selected: up.st.state === o, text: o === stay ? 'None: stay on the same pane' : name(o) })));
+    card.append(this._row('Pane when someone walks up', sel));
+    if (up.st.state !== stay && after) {
+      const words = { m1: '1 minute', m2: '2 minutes', m5: '5 minutes', m10: '10 minutes' };
+      const back = h('select', { class: 'field', style: 'width:auto', 'data-settings': 'walk-up-after', 'aria-label': 'Go back after',
+        onChange: () => this._svc('select', 'select_option', { entity_id: after.id, option: back.value }) },
+        ((after.st && after.st.attributes.options) || Object.keys(words)).map((o) => h('option', { value: o, selected: after.st && after.st.state === o, text: words[o] || o })));
+      card.append(this._row('Go back after nobody is there for', back, 'It goes back to what it showed before, unless someone picked another pane meanwhile.'));
+    }
+    return card;
+  }
+
+  // Before Dec 2026 the page wrote a Home Assistant automation for walk-up. If one is still there, offer to move it into the two
+  // settings above (and remove it), so two walk-ups never run at once.
+  _glanceId(d) { return 'glass_panes_walk_up_' + d.id; }
+
+  _oldWalkUp(d) {
+    const st = this._mirrorSt(d.id);
+    if (!st.glanceLoaded) {
+      if (!st.glanceLoading) {
+        st.glanceLoading = true;
+        this._hass.callApi('GET', 'config/automation/config/' + this._glanceId(d))
+          .then((c) => { st.glance = c; }, () => { st.glance = null; })
+          .finally(() => { st.glanceLoaded = true; st.glanceLoading = false; if (st.glance) this._renderSettings(); });
+      }
+      return null;
+    }
+    if (!st.glance) return null;
+    const v = st.glance.variables || {};
+    const move = async () => {
+      const up = this._ent(d, 'walk_up_pane'), after = this._ent(d, 'walk_up_after');
+      try {
+        if (up && v.glass_panes_walk_up) await this._hass.callService('select', 'select_option', { entity_id: up.id, option: v.glass_panes_walk_up });
+        const m = { 1: 'm1', 2: 'm2', 5: 'm5', 10: 'm10' }[v.glass_panes_after_min];
+        if (after && m) await this._hass.callService('select', 'select_option', { entity_id: after.id, option: m });
+        await this._hass.callApi('DELETE', 'config/automation/config/' + this._glanceId(d));
+        st.glance = null;
+        this.toast('Walk-up moved here. The old automation is removed.');
+      } catch (e) { this.toast('Could not move it: ' + ((e && (e.message || (e.body && e.body.message))) || e), true); }
+      this._renderSettings();
+    };
+    return h('div', { class: 'warnbox', 'data-settings': 'old-walk-up' },
+      h('div', { text: 'An older walk-up automation still runs for this mirror. Move it into these settings so only one runs.' }),
+      h('button', { class: 'btn sm primary', style: 'margin-top:6px', onClick: move }, 'Move it here'));
+  }
+
+  /**
+   * Screen: one picker for how the screen is run. It writes two entities (Screen mode and Lights up when someone walks up), so the
+   * combinations that contradict each other can't be picked. Brightness lives only here.
+   */
   _screenCard(d) {
     const card = h('div', { class: 'card', 'data-settings': 'screen' }, h('h3', { text: 'Screen' }));
-    card.append(this._toggle(this._ent(d, 'screen'), 'Screen on'));
-    const mode = this._ent(d, 'screen_mode');
-    if (mode) {
-      const words = { manual: 'Manual', auto: 'Off in quiet hours', on: 'Always on', off: 'Always off' };
-      const sel = h('select', { class: 'field', style: 'width:auto', 'data-settings': 'screen-mode', onChange: () => this._svc('select', 'select_option', { entity_id: mode.id, option: sel.value }) },
-        ((mode.st && mode.st.attributes.options) || Object.keys(words)).map((o) => h('option', { value: o, selected: mode.st && mode.st.state === o, text: words[o] || o })));
-      card.append(this._row('Screen mode', sel));
-    }
-    const qs = this._ent(d, 'quiet_start'), qe = this._ent(d, 'quiet_end');
-    if (qs && qe) {
-      const t = (e, label) => h('input', { type: 'time', class: 'field', style: 'width:auto', 'aria-label': label, value: e.st ? String(e.st.state).slice(0, 5) : '',
-        onChange: (ev) => { if (ev.target.value) this._svc('time', 'set_value', { entity_id: e.id, time: ev.target.value + ':00' }); } });
-      card.append(this._row('Quiet hours', h('div', { class: 'row', style: 'gap:6px' }, t(qs, 'Quiet hours start'), h('span', { class: 'hint', text: 'to' }), t(qe, 'Quiet hours end')), 'Used when Screen mode is "Off in quiet hours".'));
+    const mode = this._ent(d, 'screen_mode'), follows = this._ent(d, 'screen_follows_presence');
+    const followsOk = !!(follows && follows.st && follows.st.state !== 'unavailable');
+    const m = mode && mode.st ? mode.st.state : 'manual';
+    const choice = m === 'on' ? 'on' : m === 'off' ? 'off' : m === 'auto' ? 'quiet' : followsOk && follows.st.state === 'on' ? 'walkup' : 'manual';
+    if (!followsOk && follows) this._needs.add('Mirror app 1.0.0');
+    const choices = [['on', 'Always on'], ['quiet', 'Off in quiet hours'], ['walkup', 'Lights up when someone walks up' + (followsOk ? '' : ' (needs a newer app)')],
+      ['off', 'Always off'], ['manual', 'You or your automations decide']];
+    const sel = h('select', { class: 'field', style: 'width:auto;max-width:280px', 'data-settings': 'screen-choice', 'aria-label': 'When the screen is on',
+      onChange: () => this._setScreenChoice(d, sel.value) },
+      choices.map(([v, t]) => h('option', { value: v, selected: v === choice, disabled: v === 'walkup' && !followsOk, text: t })));
+    card.append(this._row('When it’s on', sel));
+    if (choice === 'quiet') {
+      const qs = this._ent(d, 'quiet_start'), qe = this._ent(d, 'quiet_end');
+      if (qs && qe) {
+        const t = (e, label) => h('input', { type: 'time', class: 'field', style: 'width:auto', 'aria-label': label, value: e.st ? String(e.st.state).slice(0, 5) : '',
+          onChange: (ev) => { if (ev.target.value) this._svc('time', 'set_value', { entity_id: e.id, time: ev.target.value + ':00' }); } });
+        const a = qs.st ? String(qs.st.state).slice(0, 5) : '', b = qe.st ? String(qe.st.state).slice(0, 5) : '';
+        card.append(this._row('Quiet hours', h('div', { class: 'row', style: 'gap:6px' }, t(qs, 'Quiet hours start'), h('span', { class: 'hint', text: 'to' }), t(qe, 'Quiet hours end')),
+          a && b && a !== b ? 'Turns off at ' + a + ', on at ' + b + '.' : null));
+        if (a && a === b) card.append(h('div', { class: 'warnbox poor', 'data-settings': 'quiet-same', text: 'Start and end are the same, so the screen never turns off. Pick two different times.' }));
+      }
+    } else if (choice === 'walkup') {
+      card.append(this._slider(this._ent(d, 'presence_hold'), 'Stays lit after you leave',
+        { s30: '30 seconds', s60: '1 minute', s120: '2 minutes', s300: '5 minutes', s600: '10 minutes' },
+        'If an automation already brightens this mirror when someone is there, turn it off.'));
+    } else if (choice === 'off') {
+      card.append(h('div', { class: 'hint', text: 'Walking up won’t light it.' }));
+    } else if (choice === 'manual') {
+      card.append(this._toggle(this._ent(d, 'screen'), 'Screen on', 'Automations can use the Screen switch on the mirror’s device page.'));
     }
     const b = this._ent(d, 'brightness');
     if (b) {
       const v = b.st && !isNaN(Number(b.st.state)) ? Number(b.st.state) : 50;
-      const out = h('span', { class: 'hint', text: Math.round(v) + '%' });
-      const r = h('input', { type: 'range', class: 'vol', min: 0, max: 100, step: 1, value: v, 'aria-label': 'Brightness',
-        onInput: () => { out.textContent = r.value + '%'; }, onChange: () => this._svc('number', 'set_value', { entity_id: b.id, value: Number(r.value) }) });
-      card.append(this._row('Brightness', h('div', { class: 'row', style: 'gap:6px' }, r, out)));
+      const word = (x) => (Number(x) === 0 ? 'Dimmest' : Math.round(x) + '%');
+      const out = h('span', { class: 'hint', text: word(v) });
+      const r = h('input', { type: 'range', class: 'vol', min: 0, max: 100, step: 1, value: v, 'aria-label': 'Brightness', disabled: !b.st || b.st.state === 'unavailable',
+        onInput: () => { out.textContent = word(r.value); }, onChange: () => this._svc('number', 'set_value', { entity_id: b.id, value: Number(r.value) }) });
+      const now = this._ent(d, 'brightness_now');
+      const n = now && now.st && !isNaN(Number(now.st.state)) ? Math.round(Number(now.st.state)) : null;
+      const own = this.state.panes.filter((p) => { const f = this.state.full[p.id]; return f && f.brightness != null; });
+      const hint = [n != null && n !== Math.round(v) ? 'Showing ' + n + '% now.' : null,
+        own.length ? (own.length === 1 ? own[0].name + ' sets' : own.length + ' panes set') + ' a brightness of ' + (own.length === 1 ? 'its' : 'their') + ' own. The last one set wins: showing that pane, or moving this slider.' : null].filter(Boolean).join(' ');
+      card.append(this._row('Brightness', h('div', { class: 'row', style: 'gap:6px' }, r, out), hint || null));
     }
-    card.append(this._slider(this._ent(d, 'fade_in'), 'Fade in when the light comes on',
-      { off: 'Off', half: '0.5 s', s1: '1 s', s2: '2 s', s3: '3 s' },
-      this._follows(d) ? 'The mirror lights its own screen when someone walks up, so it raises the light gently over this time.'
-        : 'While the screen is dark the pane waits, then fades in as the light comes on, for example when someone walks up. A light changed on the mirror itself is noticed within 30 seconds, or as soon as someone is there.'));
+    card.append(this._fold('screen',
+      this._slider(this._ent(d, 'fade_in'), 'Screen fade-in', { off: 'Off', half: '0.5 s', s1: '1 s', s2: '2 s', s3: '3 s' },
+        choice === 'walkup' ? 'How long the screen takes to brighten.' : 'The pane fades in as the screen lights up.'),
+      this._slider(this._ent(d, 'update_style'), 'Update style', { live: 'Live', calm: 'Calm', still: 'Still' },
+        'Live redraws as things change. Calm redraws at most every 10 seconds. Still redraws once a minute and stops animations.'),
+      choice === 'walkup' ? this._percent(this._ent(d, 'away_brightness'), 'Brightness while nobody is there', '0 is as dark as the screen goes.') : null));
     return card;
+  }
+
+  /** The Screen picker writes Screen mode and "Lights up when someone walks up" together (see the table in the UX report). */
+  async _setScreenChoice(d, choice) {
+    const mode = this._ent(d, 'screen_mode'), follows = this._ent(d, 'screen_follows_presence');
+    const want = { on: ['on', false], quiet: ['auto', false], walkup: ['manual', true], off: ['off', false], manual: ['manual', false] }[choice];
+    if (!want) return;
+    try {
+      if (follows && follows.st && follows.st.state !== 'unavailable' && (follows.st.state === 'on') !== want[1]) {
+        await this._hass.callService('switch', want[1] ? 'turn_on' : 'turn_off', { entity_id: follows.id });
+      }
+      if (mode && (!mode.st || mode.st.state !== want[0])) await this._hass.callService('select', 'select_option', { entity_id: mode.id, option: want[0] });
+    } catch (e) { this.fail(e); }
   }
 
   /** Is "Light up when someone walks up" (the mirror's own presence_screen) on? */
@@ -1229,43 +1280,51 @@ class GlassPanesPanel extends HTMLElement {
     return this._row(label, h('div', { class: 'row', style: 'gap:6px' }, r, out), hint);
   }
 
-  /** The mirror lights its own screen the moment its camera sees someone (no wait for Home Assistant) and dims it when they leave. */
-  _lightUp(d) {
-    const e = this._ent(d, 'screen_follows_presence');
-    if (!e) return null;
-    if (!e.st || e.st.state === 'unavailable') {
-      return this._row('Light up when someone walks up', h('span', { class: 'pill', text: 'Needs a newer app' }),
-        'The mirror can light its own screen the moment it sees someone. Update the mirror app (1.0.0 or later) to use it.');
-    }
-    const box = h('div', { 'data-settings': 'light-up' },
-      this._toggle(e, 'Light up when someone walks up',
-        'The mirror does this itself, the moment its camera sees someone, and dims after "Stays on after they leave". Switch off a "brighten the mirror when someone is there" automation for this mirror if you have one.'));
-    if (e.st.state === 'on') {
-      const now = this._ent(d, 'brightness_now');
-      const n = now && now.st && !isNaN(Number(now.st.state)) ? Math.round(Number(now.st.state)) + '% now' : null;
-      box.append(this._percent(this._ent(d, 'away_brightness'), 'Brightness while nobody is there',
-        '0 is as dark as the screen goes.' + (n ? ' Showing ' + n + '.' : '')));
-    }
-    return box;
-  }
-
   _presenceCard(d) {
-    const card = h('div', { class: 'card', 'data-settings': 'presence' }, h('h3', { text: 'Presence' }));
-    card.append(this._toggle(this._ent(d, 'presence'), 'Notice people', 'The camera looks for changes in light only. No pictures are kept or sent.'));
-    card.append(this._slider(this._ent(d, 'presence_sensitivity'), 'How close',
-      { up_close: 'Up close only', near: 'Near', normal: 'Normal', wide: 'Across the room', anything: 'Anything it sees' },
-      'It measures how big a change in light is, not distance: "Up close" needs someone right at the glass, "Anything" also notices small movement further away.'));
-    card.append(this._slider(this._ent(d, 'presence_hold'), 'Stays on after they leave',
-      { s30: '30 seconds', s60: '1 minute', s120: '2 minutes', s300: '5 minutes' }));
-    card.append(this._otherSensor(d));
-    const up = this._lightUp(d);
-    if (up) card.append(up);
-    card.append(this._walkUp(d));
+    const card = h('div', { class: 'card', 'data-settings': 'presence' }, h('h3', { text: 'Presence' }),
+      h('div', { class: 'hint', 'data-settings': 'privacy', text: 'The camera reads movement only. No pictures are kept or sent.' }));
+    card.append(this._toggle(this._ent(d, 'presence'), 'Notice people'));
+    const fine = this._fold('presence',
+      this._slider(this._ent(d, 'presence_sensitivity'), 'Presence range',
+        { up_close: 'Up close only', near: 'Near', normal: 'Normal', wide: 'Across the room', anything: 'Anything it sees' },
+        '“Up close only” needs someone at the glass. “Anything it sees” also notices small movement across the room.'),
+      this._otherSensor(d));
+    this._presenceZone(d, fine);
+    card.append(fine);
     return card;
   }
 
-  /** Another presence sensor (optional, none by default): a binary sensor that also counts as someone at the mirror, for a room too
-   *  dark for the camera. The camera stays on and stays the default. Needs the mirror's presence_external capability. */
+  _presenceZone(d, card) {
+    const m = this._mirrorSt(d.id);
+    const st = m.status;
+    const caps = st && st.kiosk && st.kiosk.capabilities;
+    if (!st) { if (!m.requested) { m.requested = true; this._mirrorRefresh(d); } return; }
+    if (Array.isArray(caps) && !caps.includes('presence_zone')) {
+      card.append(this._needApp('Ignore edges', 'Mirror app 1.1.0'));
+      return;
+    }
+    const s = (st.presence && st.presence.settings) || {};
+    const tune = (v, done) => this._mirrorAct(d, { type: 'glass_panes/mirror/tune', ...v }, done);
+    const words = { 0: 'None', 10: 'A tenth', 15: '15 %', 25: 'A quarter', 35: 'A third', 45: 'Nearly half' };
+    const picks = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end' },
+      [['zone_floor', 'Floor'], ['zone_top', 'Top'], ['zone_left', 'Left'], ['zone_right', 'Right']].map(([key, label]) => {
+        const now = typeof s[key] === 'number' ? s[key] : 0;
+        const el = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Ignore the ' + label.toLowerCase(), 'data-zone': key, disabled: m.busy,
+          onChange: () => tune({ [key]: Number(el.value) }, label + ': ' + words[el.value].toLowerCase() + ' ignored') },
+          Object.entries(words).map(([v, w]) => h('option', { value: v, selected: Number(v) === Object.keys(words).map(Number).reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a)), text: w })));
+        return h('label', { style: 'display:flex;gap:6px;align-items:center' }, h('span', { class: 'hint', text: label }), el);
+      }));
+    card.append(this._row('Ignore edges', picks,
+      'Edges the camera ignores: the floor for a pet, a side or the top for a TV, curtain or doorway.'));
+    const measured = typeof s.head_line === 'number' && s.head_line > 0;
+    const tall = h('input', { type: 'checkbox', class: 'switch', checked: !!s.tall_only, disabled: m.busy || !measured, 'aria-label': 'Only notice someone tall', 'data-zone': 'tall',
+      onChange: () => tune({ tall: tall.checked ? 1 : 0 }, 'Only notice someone tall ' + (tall.checked ? 'on' : 'off')) });
+    card.append(this._row('Only notice someone tall', tall, measured
+      ? 'Only movement at head height wakes the mirror, so pets don’t. It can miss a small child.'
+        + (s.low_ignored ? ' Turned away so far: ' + s.low_ignored + '.' : '')
+      : 'Run Set up gestures first to measure head height.'));
+  }
+
   _otherSensor(d) {
     const st = this._mirrorSt(d.id).status;
     const caps = st && st.kiosk && st.kiosk.capabilities;
@@ -1276,10 +1335,8 @@ class GlassPanesPanel extends HTMLElement {
     const cur = d.presence_sensor || '';
     if (cur && !sensors.includes(cur)) sensors.unshift(cur);
     const label = (id) => ((states[id] && states[id].attributes.friendly_name) || id) + (states[id] ? ' (' + states[id].state + ')' : '');
-    const hint = 'Optional, for a room too dark for the camera: another presence sensor, such as a radar (mmWave) one, also counts as someone at the mirror. The camera keeps working either way.';
-    if (Array.isArray(caps) && !caps.includes('presence_external')) {
-      return this._row('Also use a sensor', h('span', { class: 'pill', text: 'Needs a newer app' }), hint);
-    }
+    const hint = 'For a room too dark for the camera. This sensor also counts as someone at the mirror.';
+    if (Array.isArray(caps) && !caps.includes('presence_external')) return this._needApp('Also use a sensor', 'Mirror app 1.0.0');
     const pick = h('select', { class: 'field', style: 'width:auto;max-width:260px', 'aria-label': 'Also use a sensor', 'data-settings': 'presence-sensor',
       onChange: () => this._setPresenceSensor(d, pick.value) },
       h('option', { value: '', selected: !cur, text: 'None (the camera alone)' }),
@@ -1295,45 +1352,47 @@ class GlassPanesPanel extends HTMLElement {
     await this._reload();
   }
 
-  /** Swipe between panes (the mirror's swipes capability): the switch, and the panes a swipe steps through, in order. The list is
-   *  kept on the mirror; the mirror's status (or the switch's panes attribute until it is read) says what it holds. */
   _gesturesCard(d) {
     const e = this._ent(d, 'swipe_between_panes');
     if (!e) return null;
     const card = h('div', { class: 'card', 'data-settings': 'gestures' }, h('h3', { text: 'Gestures' }));
     if (!e.st || e.st.state === 'unavailable') {
-      card.append(this._row('Swipe between panes', h('span', { class: 'pill', text: 'Needs a newer app' }),
-        'Sweep a hand sideways in front of the mirror to show the next pane. Update the mirror app to use it.'));
+      card.append(this._needApp('Swipe between panes', 'Mirror app 1.0.0'));
       return card;
     }
     card.append(this._toggle(e, 'Swipe between panes',
-      'Stand in front of the mirror for a moment, then sweep a hand sideways across your chest: towards your left shows the next pane, towards your right the one before. The camera sees only movement, and only once it has noticed you, so it works best with the light on.'));
+      'Stand still a moment, then sweep a hand across your chest: to your left for the next pane, to your right for the one before. Works best with the room light on.'));
     card.append(this._gestureSetup(d));
     if (e.st.state !== 'on') return card;
     const st = this._mirrorSt(d.id).status;
     const kept = st && st.presence && st.presence.settings && st.presence.settings.swipe_panes;
     const chosen = Array.isArray(kept) ? kept.slice() : (Array.isArray(e.st.attributes && e.st.attributes.panes) ? e.st.attributes.panes.slice() : []);
+    card.append(this._paneList(d, 'Panes to swipe through', 'swipe-panes', chosen, 'Empty means every pane, in list order.',
+      (list) => this._mirrorAct(d, { type: 'glass_panes/mirror/swipe_panes', panes: list }, 'Swipe panes saved')));
+    card.append(this._fold('gestures', this._swipeTuning(d)));
+    return card;
+  }
+
+  /** An ordered list of panes with up, down and remove, and a picker to add one (swipe panes, up-and-down panes). */
+  _paneList(d, title, key, chosen, emptyText, save) {
     const name = (id) => (this.state.panes.find((p) => p.id === id) || { name: id }).name;
-    const save = (list) => this._mirrorAct(d, { type: 'glass_panes/mirror/swipe_panes', panes: list }, 'Swipe panes saved');
-    const list = h('div', { 'data-settings': 'swipe-panes' }, h('div', { class: 'name', style: 'margin-top:8px', text: 'Panes to swipe through' }));
-    if (!chosen.length) list.append(h('div', { class: 'hint', text: 'Every pane, in the order of the pane list. Add panes here to swipe through only those, in your order.' }));
+    const list = h('div', { 'data-settings': key }, h('div', { class: 'name', style: 'margin-top:8px', text: title }));
+    if (!chosen.length) list.append(h('div', { class: 'hint', text: emptyText }));
     chosen.forEach((id, i) => {
       const move = (to) => { const l = chosen.slice(); l.splice(i, 1); l.splice(to, 0, id); save(l); };
       list.append(h('div', { class: 'row', style: 'gap:6px;align-items:center;margin:4px 0' },
         h('span', { class: 'grow', text: (i + 1) + '. ' + name(id) }),
-        h('button', { class: 'btn sm ghost', title: 'Earlier', 'aria-label': 'Move ' + name(id) + ' earlier', disabled: i === 0, onClick: () => move(i - 1) }, '↑'),
-        h('button', { class: 'btn sm ghost', title: 'Later', 'aria-label': 'Move ' + name(id) + ' later', disabled: i === chosen.length - 1, onClick: () => move(i + 1) }, '↓'),
-        h('button', { class: 'btn sm ghost', title: 'Remove', 'aria-label': 'Remove ' + name(id), onClick: () => save(chosen.filter((x) => x !== id)) }, '✕')));
+        h('button', { class: 'btn sm ghost', 'aria-label': 'Move ' + name(id) + ' earlier', disabled: i === 0, onClick: () => move(i - 1) }, '↑'),
+        h('button', { class: 'btn sm ghost', 'aria-label': 'Move ' + name(id) + ' later', disabled: i === chosen.length - 1, onClick: () => move(i + 1) }, '↓'),
+        h('button', { class: 'btn sm ghost', 'aria-label': 'Remove ' + name(id), onClick: () => save(chosen.filter((x) => x !== id)) }, '✕')));
     });
     const rest = this.state.panes.filter((p) => !chosen.includes(p.id));
     if (rest.length && chosen.length < 30) {
-      const pick = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Pane to add' }, rest.map((p) => h('option', { value: p.id, text: p.name })));
+      const pick = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Pane to add to ' + title.toLowerCase() }, rest.map((p) => h('option', { value: p.id, text: p.name })));
       list.append(h('div', { class: 'row', style: 'gap:6px;margin-top:6px' }, pick,
-        h('button', { class: 'btn sm', onClick: () => save(chosen.concat([pick.value])) }, chosen.length ? 'Add' : 'Choose panes')));
+        h('button', { class: 'btn sm', onClick: () => save(chosen.concat([pick.value])) }, 'Add pane')));
     }
-    card.append(list);
-    card.append(this._swipeTuning(d));
-    return card;
+    return list;
   }
 
   /** Gesture setup (the mirror's gesture_setup capability). The mirror's own screen leads it; this only starts, stops or forgets it
@@ -1346,7 +1405,7 @@ class GlassPanesPanel extends HTMLElement {
     if (Array.isArray(caps) && !caps.includes('gesture_setup')) {
       const linux = st.kiosk && st.kiosk.platform === 'linux';
       box.append(this._row('Set up gestures', h('span', { class: 'pill', text: linux ? 'Needs a newer kiosk' : 'Needs a newer app' }),
-        'The mirror leads you through ten swipes each way and tunes swipes to you. It comes with Mirror app 1.0.0' + (linux ? ' and a later Linux kiosk.' : '.')));
+        'The mirror walks you through ten swipes each way.' + (linux ? ' Needs a later Linux kiosk.' : '')));
       return box;
     }
     const setup = (st.gesture && st.gesture.setup) || { state: 'idle', samples: 0, sessions: 0, last: null };
@@ -1357,6 +1416,13 @@ class GlassPanesPanel extends HTMLElement {
     });
     const steps = { ready: 'Get ready', still: 'Stand still', arm_left: 'Arm swipes to your left', arm_right: 'Arm swipes to your right',
       hand_left: 'Hand flicks to your left', hand_right: 'Hand flicks to your right' };
+    if (setup.state === 'running' && setup.manual) {
+      box.append(this._row('Setting up on the mirror', h('div', { style: 'display:flex;gap:8px' },
+        h('button', { class: 'btn sm primary', 'data-gesture-setup': 'open', onClick: () => this._gestureSetupScreen(d) }, 'Open setup'),
+        h('button', { class: 'btn sm', 'data-gesture-setup': 'stop', disabled: busy, onClick: () => act('stop', 'Gesture setup stopped') }, 'Stop')),
+        'A gesture setup is open on the mirror.'));
+      return box;
+    }
     if (setup.state === 'running') {
       const where = (setup.step_index && setup.steps ? 'Step ' + setup.step_index + ' of ' + setup.steps + ': ' : '') + (steps[setup.step] || 'Working');
       const count = setup.target ? ' · ' + (setup.count || 0) + ' of ' + setup.target : '';
@@ -1366,8 +1432,12 @@ class GlassPanesPanel extends HTMLElement {
       this._watchGestureSetup(d);
       return box;
     }
+    if (!(Array.isArray(caps) && !caps.includes('gesture_zone'))) {
+      box.append(this._row('Set up gestures', h('button', { class: 'btn sm primary', 'data-gesture-setup': 'open', disabled: busy, onClick: () => this._gestureSetupScreen(d) }, 'Set up gestures…'),
+        'Teach the mirror your swipe, one sweep at a time. Left and right are needed; up and down are optional.'));
+    } else
     box.append(this._row('Set up gestures', h('button', { class: 'btn sm primary', 'data-gesture-setup': 'start', disabled: busy, onClick: () => act('start', 'Look at the mirror') }, 'Start on the mirror'),
-      'Stand in front of the mirror, then press Start. The mirror shows each step: stand still, ten arm swipes each way, then ten hand flicks each way. About two minutes. Only movement numbers are kept, never a picture. Each setup adds to what the mirror knows, so someone else in the house can run it too.'));
+      'Stand in front of the mirror and press Start. It takes about two minutes. Others in your home can run it too.'));
     const last = setup.last;
     const lines = [];
     if (setup.state === 'stopped') lines.push('The last setup was stopped, so nothing was saved.');
@@ -1378,9 +1448,135 @@ class GlassPanesPanel extends HTMLElement {
     if (lines.length || setup.samples) {
       box.append(h('div', { class: 'hint', 'data-settings': 'gesture-setup-result', style: 'margin-top:6px' }, ...lines.map((t) => h('div', { text: t })),
         setup.samples ? h('button', { class: 'btn sm ghost', style: 'margin-top:6px', 'data-gesture-setup': 'forget', disabled: busy,
-          onClick: () => { if (confirm('Forget everything the mirror learned from gesture setup? Swipes go back to the built-in settings.')) act('forget', 'Gesture setup forgotten'); } }, 'Forget setup') : null));
+          onClick: () => { if (confirm('Forget your gesture setup? Swipes go back to the defaults.')) act('forget', 'Gesture setup forgotten'); } }, 'Forget setup') : null));
     }
     return box;
+  }
+
+  /**
+   * Set up gestures, one sweep at a time (Mirror app 1.1): its own screen. It starts the setup on the mirror, then follows it: the
+   * person picks a gesture here, stands still, makes one sweep at the mirror, and keeps it or does it again, here or with a hand
+   * raised to their head. Nothing is learned from a sweep that was not kept. Finish fits what was kept and saves it on the mirror.
+   */
+  _gestureSetupScreen(d) {
+    const st = this._mirrorSt(d.id);
+    if (st.setupOpen) return;
+    st.setupOpen = true;
+    const names = { arm_left: 'Arm swipe to your left', arm_right: 'Arm swipe to your right', up: 'Swipe up', down: 'Swipe down' };
+    const MIN = 6;
+    const body = h('div', { 'data-gesture-setup': 'body' });
+    const modal = h('div', { class: 'modal', 'data-gesture-setup': 'screen' }, h('div', { class: 'dialog' }, h('h2', { text: 'Set up gestures' }), body));
+    let setup = { state: 'idle' }, busy = false, open = true, error = '';
+    const call = async (action) => {
+      busy = true; draw();
+      let r;
+      try { r = await this.ws({ type: 'glass_panes/mirror/gesture_setup', display_id: d.id, action }); }
+      catch (e) { r = { ok: false, error: (e && (e.message || e.error)) || String(e) }; }
+      busy = false;
+      error = r && r.ok === false && !/already running/.test(r.error || '') ? (r.error || 'The mirror did not accept that.') : '';
+      if (r && r.setup) setup = r.setup;
+      draw();
+      return r;
+    };
+    const close = async (stop) => {
+      open = false; st.setupOpen = false; modal.remove();
+      if (stop && setup.state === 'running') { try { await this.ws({ type: 'glass_panes/mirror/gesture_setup', display_id: d.id, action: 'stop' }); } catch (e) { /* the card shows it */ } }
+      this._mirrorRefresh(d);
+    };
+    const follow = async () => {
+      while (open && this.isConnected) {
+        await new Promise((r) => setTimeout(r, 700));
+        if (!open) return;
+        if (busy) continue;
+        try {
+          const r = await this.ws({ type: 'glass_panes/mirror/gesture_setup', display_id: d.id, action: 'status' });
+          if (r && r.setup && !busy) { setup = r.setup; draw(); }
+        } catch (e) { /* a missed read: the next one comes in a moment */ }
+        if (setup.state !== 'running') return;
+      }
+    };
+    const draw = () => {
+      const kids = [];
+      if (error) kids.push(h('div', { class: 'warnbox', text: error }));
+      if (setup.state === 'running' && setup.place) {
+        // where to stand, or an edge the person marks by standing at it
+        const spots = { spot: ['Stand where you usually stand', 'The mirror tells you how to stand until it is a good spot to teach from.'],
+          swipe_left: ['Swipe area: your left edge', 'Step to your left as far as swipes should still work.'],
+          swipe_right: ['Swipe area: your right edge', 'Step to your right as far as swipes should still work.'],
+          swipe_far: ['Swipe area: the back', 'Step back as far as swipes should still work.'],
+          presence_left: ['Presence: your left edge', 'Step to your left as far as the mirror should still notice you.'],
+          presence_right: ['Presence: your right edge', 'Step to your right as far as the mirror should still notice you.'] };
+        const hints = { not_seen: 'The mirror can’t see your shoulders.', step_back: 'Step back a little.', step_closer: 'Step closer.',
+          towards_picture_left: 'Move sideways, as the mirror says.', towards_picture_right: 'Move sideways, as the mirror says.', good: 'This is a good spot.' };
+        const [title, what] = spots[setup.place];
+        const isSpot = setup.place === 'spot';
+        kids.push(h('p', { 'data-gesture-setup': 'place', style: 'font-size:18px;font-weight:600;margin:10px 0 4px', text: title }));
+        kids.push(h('div', { class: 'hint', text: what + ' ' + (isSpot ? (hints[setup.place_hint] || '') : (setup.place_hint === 'not_seen' ? hints.not_seen : 'The mirror has you.')) }));
+        kids.push(h('div', { class: 'row', style: 'margin:14px 0;gap:8px' },
+          h('button', { class: 'btn primary', 'data-gesture-setup': 'mark', disabled: busy || setup.place_hint === 'not_seen', onClick: () => call('mark') }, isSpot ? 'Next' : 'Mark here'),
+          h('button', { class: 'btn', 'data-gesture-setup': 'skip', disabled: busy, onClick: () => call('skip') }, 'Skip')));
+        kids.push(h('div', { class: 'hint', text: 'Or raise a hand to your head at the mirror.' }));
+        kids.push(h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn', 'data-gesture-setup': 'cancel', disabled: busy, onClick: () => close(true) }, 'Cancel')));
+      } else if (setup.state === 'running') {
+        const c = setup.counts || {};
+        const phase = setup.phase;
+        const caught = setup.caught;
+        const line = phase === 'settle' ? 'Stand still…'
+          : phase === 'go' ? 'Go: make one sweep, then let your arm come back.'
+          : phase === 'caught' ? 'Caught' + (caught && typeof caught.travel === 'number' ? ': ' + Math.round(caught.travel / 10) + ' % of the view in ' + ((caught.ms || 0) / 1000).toFixed(1) + ' s' : '') + '. Keep it?'
+          : (Object.values(c).some((n) => n > 0) ? 'Pick another gesture, or finish.' : 'Stand in front of the mirror and pick a gesture.');
+        kids.push(h('p', { 'data-gesture-setup': 'phase', style: 'font-size:18px;font-weight:600;margin:10px 0 4px', text: line }));
+        kids.push(h('div', { class: 'hint', text: setup.person_seen === false ? 'The mirror can’t see you yet. Stand where you usually stand; it draws you as a stick figure when it can.'
+          : 'Follow the mirror’s screen. To keep a sweep without touching this, raise a hand to your head.' }));
+        kids.push(h('div', { class: 'row', style: 'margin:12px 0;gap:8px' },
+          h('button', { class: 'btn primary', 'data-gesture-setup': 'keep', disabled: busy || phase !== 'caught', onClick: () => call('keep') }, 'Keep'),
+          h('button', { class: 'btn', 'data-gesture-setup': 'redo', disabled: busy || (phase !== 'caught' && phase !== 'go'), onClick: () => call('redo') }, 'Redo')));
+        for (const [id, label] of Object.entries(names)) {
+          const n = c[id] || 0;
+          const now = setup.step === id && phase !== 'pick';
+          const note = n + ' of ' + (setup.target || 10) + (id.startsWith('arm_') ? (n < MIN ? ' · needs ' + MIN : '') : ' · optional');
+          kids.push(h('div', { class: 'row', 'data-gesture': id, style: 'justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--ui-line)' },
+            h('div', {}, h('div', { style: now ? 'font-weight:650' : '', text: label + (now ? ' · now' : '') }), h('div', { class: 'hint', text: note })),
+            h('button', { class: 'btn sm' + (now ? '' : ' ghost'), disabled: busy || now, onClick: () => call('step:' + id) }, now ? 'Teaching' : (n ? 'Teach more' : 'Teach'))));
+        }
+        const marked = setup.marked || [];
+        const done = (ids) => ids.every((id) => marked.includes(id));
+        kids.push(h('div', { class: 'row', 'data-gesture-setup': 'areas', style: 'justify-content:space-between;gap:8px;padding:10px 0 4px;border-top:1px solid var(--ui-line);flex-wrap:wrap' },
+          h('div', {}, h('div', { text: 'Where it should work' }), h('div', { class: 'hint', text: 'Stand at the edges to mark them. Swipes: both sides and the back. Presence: both sides.' })),
+          h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+            h('button', { class: 'btn sm ghost', disabled: busy, onClick: () => call('place:spot') }, 'Check where I stand'),
+            h('button', { class: 'btn sm ghost', disabled: busy, onClick: () => call('place:swipe_left') }, done(['swipe_left', 'swipe_right']) ? 'Swipe area ✓' : 'Mark swipe area'),
+            h('button', { class: 'btn sm ghost', disabled: busy, onClick: () => call('place:presence_left') }, done(['presence_left', 'presence_right']) ? 'Presence area ✓' : 'Mark presence area'))));
+        const ready = (c.arm_left || 0) >= MIN && (c.arm_right || 0) >= MIN;
+        kids.push(h('div', { class: 'row', style: 'margin-top:16px;gap:8px' },
+          h('button', { class: 'btn primary', 'data-gesture-setup': 'finish', disabled: busy || !ready, onClick: () => call('finish') }, 'Finish and save'),
+          h('button', { class: 'btn', 'data-gesture-setup': 'cancel', disabled: busy, onClick: () => close(true) }, 'Cancel')));
+        if (!ready) kids.push(h('div', { class: 'hint', style: 'margin-top:6px', text: 'Finish needs at least ' + MIN + ' kept swipes to your left and ' + MIN + ' to your right. Ten of each is better.' }));
+        if (setup.redone || setup.missed) kids.push(h('div', { class: 'hint', style: 'margin-top:6px', text: 'Done again: ' + (setup.redone || 0) + '. Nothing caught: ' + (setup.missed || 0) + '.' }));
+      } else if (setup.state === 'done' || setup.state === 'failed') {
+        const last = setup.last || {};
+        if (setup.state === 'done') {
+          const used = last.used || {};
+          const parts = Object.entries(names).filter(([id]) => used[id]).map(([id, label]) => label.toLowerCase() + ' ' + used[id]);
+          kids.push(h('p', { 'data-gesture-setup': 'result', text: 'Saved on the mirror. Learned from: ' + (parts.join(', ') || 'your swipes') + '.' }));
+          kids.push(h('div', { class: 'hint', text: last.shoulders ? 'It also measured where you stand, so swipes count only with someone standing about there.' : 'It could not measure where you stand (too dim, or your shoulders were out of view), so that check is unchanged.' }));
+        } else kids.push(h('div', { class: 'warnbox', 'data-gesture-setup': 'result', text: (last.problem || 'Not enough swipes were kept') + '. Nothing changed.' }));
+        kids.push(h('div', { class: 'row', style: 'margin-top:16px;gap:8px' },
+          h('button', { class: 'btn primary', onClick: () => close(false) }, 'Done'),
+          h('button', { class: 'btn', disabled: busy, onClick: async () => { await call('start'); follow(); } }, 'Start again')));
+      } else if (setup.state === 'stopped') {
+        kids.push(h('p', { text: 'The setup was stopped. Nothing was saved.' }));
+        kids.push(h('div', { class: 'row', style: 'margin-top:16px;gap:8px' }, h('button', { class: 'btn primary', onClick: () => close(false) }, 'Close'),
+          h('button', { class: 'btn', disabled: busy, onClick: async () => { await call('start'); follow(); } }, 'Start again')));
+      } else {
+        kids.push(h('p', { text: busy ? 'Starting on the mirror…' : 'The mirror has not started the setup.' }));
+        kids.push(h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn', onClick: () => close(false) }, 'Close')));
+      }
+      body.replaceChildren(...kids);
+    };
+    this.shadowRoot.querySelector('.app').append(modal);       // the top level, so it also shows over the mirror page
+    draw();
+    call('start').then(follow);
   }
 
   /** While a gesture setup runs, read the mirror's status every 2 s (for up to 6 minutes) so the card follows the steps. */
@@ -1399,21 +1595,18 @@ class GlassPanesPanel extends HTMLElement {
     } finally { st.watchingSetup = false; }
   }
 
-  /** Swipe tuning (the mirror's gesture_tuning capability): arm and hand swipes, sensitivity, how the camera picture is turned, and
-   *  what the camera made of the sweeps it saw (counts only). Everything is kept on the mirror and read back from its status. */
   _swipeTuning(d) {
     const st = this._mirrorSt(d.id).status;
     const caps = st && st.kiosk && st.kiosk.capabilities;
-    const box = h('div', { 'data-settings': 'swipe-tuning', style: 'margin-top:12px' }, h('div', { class: 'name', text: 'Tuning' }));
+    const box = h('div', { 'data-settings': 'swipe-tuning' });
     if (Array.isArray(caps) && !caps.includes('gesture_tuning')) {
-      box.append(this._row('Swipe tuning', h('span', { class: 'pill', text: 'Needs a newer app' }),
-        'Arm and hand swipes, sensitivity and the camera\'s turn come with Mirror app 1.0.0 and the Linux kiosk.'));
+      box.append(this._needApp('Swipe tuning', st.kiosk && st.kiosk.platform === 'linux' ? 'a newer Linux kiosk' : 'Mirror app 1.0.0'));
       return box;
     }
     const g = st && st.gesture;
     const t = g && g.tuning;
     if (!t) {
-      box.append(h('div', { class: 'hint', text: st ? 'The mirror has not said how its swipes are tuned yet.' : 'Reading the mirror…' }));
+      box.append(h('div', { class: 'hint', text: st ? 'The mirror hasn’t said how its swipes are tuned yet.' : 'Reading the mirror…' }));
       return box;
     }
     const busy = this._mirrorSt(d.id).busy;
@@ -1423,37 +1616,71 @@ class GlassPanesPanel extends HTMLElement {
         onChange: () => tune({ [key]: sw.checked }, label + (sw.checked ? ' on' : ' off')) });
       return this._row(label, sw, hint);
     };
-    box.append(flag('arms', 'Arm swipes', 'A sweep of the whole arm across your body.'));
-    box.append(flag('hands', 'Hand swipes', 'A small, quick flick of the hand at chest height. Never down by the floor, where a pet walks by.'));
     const words = { low: 'Low', normal: 'Normal', high: 'High' };
-    const sens = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Sensitivity', 'data-tune': 'sensitivity', disabled: busy,
-      onChange: () => tune({ sensitivity: sens.value }, 'Sensitivity ' + words[sens.value].toLowerCase()) },
+    const sens = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Swipe sensitivity', 'data-tune': 'sensitivity', disabled: busy,
+      onChange: () => tune({ sensitivity: sens.value }, 'Swipe sensitivity ' + words[sens.value].toLowerCase()) },
       Object.entries(words).map(([v, w]) => h('option', { value: v, selected: t.sensitivity === v, text: w })));
-    box.append(this._row('Sensitivity', sens, 'High counts shorter, slower sweeps. Turn it up if your swipes are missed, down if panes change when nobody meant them to.'));
+    box.append(this._row('Swipe sensitivity', sens, 'Turn it up if swipes are missed, down if panes change by themselves.'));
+    box.append(flag('arms', 'Arm swipes', 'A sweep of the whole arm across your body.'));
+    // hand flicks went with Mirror app 1.1 (major movements only); an older app still has them
+    if (Array.isArray(caps) && !caps.includes('gesture_zone')) box.append(flag('hands', 'Hand swipes', 'A quick flick of the hand at chest height.'));
+    this._swipeZone(d, box, t, caps, busy, tune, flag);
     const turns = { 0: '0°', 90: '90°', 180: '180°', 270: '270°' };
-    const rot = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Camera picture', 'data-tune': 'rotation', disabled: busy,
+    const rot = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Camera turned', 'data-tune': 'rotation', disabled: busy,
       onChange: () => tune({ rotation: Number(rot.value) }, 'Camera turn saved') },
       Object.entries(turns).map(([v, w]) => h('option', { value: v, selected: t.rotation === Number(v), text: w })));
-    box.append(this._row('Camera turned', rot, 'How far the camera\'s picture is turned from upright. Only change it if swipes never come, or count up-and-down moves. 270° is right for the tested Android mirror.'));
-    box.append(flag('mirrored', 'Camera picture is mirrored', 'Switch this if every swipe goes the wrong way.'));
-    box.append(this._swipeReadout(g));
+    box.append(this._row('Camera turned', rot, 'Change only if swipes never come or count as up and down. 270° is right for the tested unit.'));
+    box.append(flag('mirrored', 'Camera picture is flipped', 'Switch this if every swipe goes the wrong way.'));
     return box;
+  }
+
+  _swipeZone(d, box, t, caps, busy, tune, flag) {
+    if (Array.isArray(caps) && !caps.includes('gesture_zone')) {
+      box.append(this._needApp('Gesture zone, swipes up and down', 'Mirror app 1.1.0'));
+      return;
+    }
+    const pick = (key, label, hint, words, value, send) => {
+      const el = h('select', { class: 'field', style: 'width:auto', 'aria-label': label, 'data-tune': key, disabled: busy,
+        onChange: () => tune({ [key]: send(el.value) }, label + ': ' + words[el.value].toLowerCase()) },
+        Object.entries(words).map(([v, w]) => h('option', { value: v, selected: String(value) === v, text: w })));
+      box.append(this._row(label, el, hint));
+    };
+    pick('band', 'Gesture zone', t.band_lo != null || t.band_hi != null ? 'Marked in Set up gestures. Picking a width replaces it.' : 'Narrower ignores people passing at the sides.',
+      { 50: 'Narrow', 65: 'Medium', 80: 'Wide', 100: 'Whole view' }, [50, 65, 80, 100].reduce((a, b) => (Math.abs(b - t.band) < Math.abs(a - t.band) ? b : a)), Number);
+    box.append(flag('close_only', 'Close to the mirror only', 'Ignores small flicks from across the room, which are often false.'));
+    box.append(flag('pose_check', 'Check someone is standing there', t.pose_shoulders
+      ? 'A swipe counts only when someone has stood still in front of the mirror for about a second. Skipped in a dim room.'
+      : 'Ignores swipes unless someone stands in front of the mirror. Run Set up gestures to measure where you stand.'));
+    pick('up_down', 'Swipes up and down', 'Tell Home Assistant fires a Gesture event for automations. Change pane: up for next, down for previous.',
+      { off: 'Off', event: 'Tell Home Assistant', panes: 'Change pane', both: 'Both' }, t.up_down || 'off', String);
+    if (t.up_down === 'panes' || t.up_down === 'both') {
+      box.append(this._paneList(d, 'Up and down panes', 'up-down-panes', (t.up_down_panes || []).slice(), 'Pick the panes, in order.',
+        (list) => tune({ up_down_panes: list }, 'Up and down panes saved')));
+    }
+    pick('transition', 'Pane change', 'Video, camera and dashboard panes always change at once.',
+      { slide: 'Slide', fade: 'Fade', none: 'At once' }, t.transition || 'slide', String);
+    box.append(flag('arrows', 'Swipe arrow', 'An arrow shows for a moment when a swipe is taken.'));
   }
 
   /** What the camera made of the sweeps it saw since the mirror app started: swipes, and near misses by reason. Numbers only. */
   _swipeReadout(g) {
     const n = (v) => (typeof v === 'number' ? v : 0);
     const reasons = [['short', 'too short'], ['slow', 'too slow'], ['few_looks', 'too quick to see'], ['arm_back', 'the arm coming back'],
-      ['same_sweep', 'the same sweep twice'], ['body', 'a whole body walking by']];
+      ['same_sweep', 'the same sweep twice'], ['body', 'a whole body walking by'], ['moving', 'already moving'],
+      ['kept_going', 'kept walking'], ['came_in', 'came into view'], ['walked_out', 'walked out of view'], ['still_moving', 'never went still'],
+      ['outside', 'outside the zone'], ['far', 'too far away'], ['diagonal', 'a diagonal']];
     const near = g.near_misses || {};
     const hand = near.hand || {};
-    const missed = reasons.map(([k, w]) => [w, n(near[k]) + n(hand[k])]).filter(([, c]) => c > 0);
+    const ud = near.up_down || {};
+    const missed = reasons.map(([k, w]) => [w, n(near[k]) + n(hand[k]) + n(ud[k])]).filter(([, c]) => c > 0);
     if (n(near.too_early)) missed.push(['before it had noticed you', n(near.too_early)]);
     const last = g.last ? (g.last === 'next' ? 'the next pane' : 'the pane before') + (typeof g.seconds_since_swipe === 'number' ? ', ' + this._ago(g.seconds_since_swipe) : '') : 'none yet';
     const rows = h('div', { class: 'hint', 'data-settings': 'swipe-readout', style: 'margin-top:8px' },
       h('div', { text: 'Swipes: ' + n(g.swipes) + (n(g.hand_swipes) ? ' (' + n(g.hand_swipes) + ' by hand)' : '') + '. Last: ' + last + '.' }),
       h('div', { text: missed.length ? 'Not counted: ' + missed.map(([w, c]) => c + ' ' + w).join(', ') + '.' : 'Nothing missed so far.' }),
-      h('div', { text: 'Counted since the mirror app started. The camera gives only these numbers, never a picture.' }));
+      ...(g.pose && (n(g.pose.passed) + n(g.pose.no_person) + n(g.pose.too_far) + n(g.pose.off_centre) + n(g.pose.not_armed) + n(g.pose.torso_moved) + n(g.pose.dim)) ? [h('div', { 'data-settings': 'pose-readout',
+        text: 'Standing check: ' + n(g.pose.passed) + ' passed, ' + n(g.pose.no_person) + ' nobody found, ' + n(g.pose.too_far) + ' too far or side-on, ' + n(g.pose.off_centre) + ' off to the side, ' + n(g.pose.not_armed) + ' not standing still first, ' + n(g.pose.torso_moved) + ' the body moved, ' + n(g.pose.dim) + ' skipped (too dim).' })] : []),
+      h('div', { text: 'Since the mirror app started.' }));
     return rows;
   }
 
@@ -1463,25 +1690,12 @@ class GlassPanesPanel extends HTMLElement {
     return Math.round(s / 3600) + ' h ago';
   }
 
-  _styleCard(d) {
-    return h('div', { class: 'card', 'data-settings': 'style' }, h('h3', { text: 'Update style' }),
-      this._slider(this._ent(d, 'update_style'), 'How often things change',
-        { live: 'Live', calm: 'Calm', still: 'Still (e-ink)' },
-        'Live redraws as things change. Calm gathers changes and redraws at most every 10 seconds. Still redraws about once a minute and stops animations, like an e-ink screen.'));
-  }
-
-  _radiosCard(d) {
-    const card = h('div', { class: 'card', 'data-settings': 'radios' }, h('h3', { text: 'Voice and Bluetooth' }));
-    card.append(this._toggle(this._ent(d, 'voice'), 'Voice assistant', 'Uses the mirror’s microphone. A sign shows on the mirror whenever it listens.'),
-      this._toggle(this._ent(d, 'wake_word'), 'Wake word', 'Listens for the wake word on the mirror itself. Needs Voice.'),
-      this._toggle(this._ent(d, 'bluetooth_proxy'), 'Bluetooth proxy', 'Lets Home Assistant reach Bluetooth devices near the mirror.'));
-    return card;
-  }
-
-  _diagnostics(d) {
+  /** Diagnostics: read-only facts, counters, the raw presence numbers, memory tools and the app update. Closed until opened. */
+  _diagnosticsCard(d) {
+    const m = this._mirrorSt(d.id);
+    const box = h('div', { 'data-settings': 'diagnostics-rows' });
     const rows = [['page_loaded', 'Page loaded'], ['memory_available', 'Memory available'], ['app_memory', 'Mirror app memory'],
       ['app_uptime', 'Mirror app running for'], ['app_version', 'Mirror app version']];
-    const box = h('div', { 'data-settings': 'diagnostics-rows' });
     rows.forEach(([n, label]) => {
       const e = this._ent(d, n);
       if (!e) return;
@@ -1491,83 +1705,36 @@ class GlassPanesPanel extends HTMLElement {
       else if (s && s.attributes.unit_of_measurement && !isNaN(Number(s.state))) v = Math.round(Number(s.state) * 10) / 10 + ' ' + s.attributes.unit_of_measurement;
       box.append(this._row(label, h('span', { class: 'hint', text: v })));
     });
-    box.append(h('div', { class: 'hint', text: 'The same readings are on the mirror’s device page in Home Assistant (Diagnostic), where automations can use them.' }));
-    return box;
+    box.append(this._appUpdateRow(d));
+    const g = m.status && m.status.gesture;
+    if (g) box.append(h('div', { class: 'name', style: 'margin-top:10px', text: 'Swipes' }), this._swipeReadout(g));
+    box.append(this._mirrorSection(d));
+    box.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Also on the mirror’s device page, for automations.' }));
+    return h('div', { class: 'card' },
+      h('details', { class: 'fold', 'data-settings': 'diagnostics', style: 'margin-top:0;border-top:0', open: !!this.state.diagOpen || !!m.error, onToggle: (ev) => { this.state.diagOpen = ev.target.open; } },
+        h('summary', { text: 'Diagnostics' }), box));
   }
 
-  // ---------------------------------------------------------------- walk-up: a Home Assistant automation the page sets up for you
-  // "When someone walks up, show this pane; when nobody has been there for a while, go back to that one." It is an ordinary automation
-  // (Settings > Automations), so it can be changed or switched off there like any other. Its id is fixed per display, so saving again updates it.
-
-  _glanceId(d) { return 'glass_panes_walk_up_' + d.id; }
-
-  async _loadGlance(d) {
-    const st = this._mirrorSt(d.id);
-    if (st.glanceLoading) return;
-    st.glanceLoading = true;
-    try { st.glance = await this._hass.callApi('GET', 'config/automation/config/' + this._glanceId(d)); }
-    catch (e) { st.glance = null; }
-    st.glanceLoaded = true; st.glanceLoading = false;
-    this._renderSettings();
-  }
-
-  _walkUp(d) {
-    const st = this._mirrorSt(d.id);
-    const box = h('div', { class: 'setblock', 'data-settings': 'walk-up' }, h('div', { class: 'name', text: 'When someone walks up' }));
-    const here = this._ent(d, 'someone_there');
-    if (!here || !d.entity_id) { box.append(h('div', { class: 'hint', text: 'Needs the mirror’s Someone there sensor.' })); return box; }
-    if (!st.glanceLoaded) { this._loadGlance(d); box.append(h('div', { class: 'hint', text: 'Reading…' })); return box; }
-    const cur = st.glance || null;
-    const v = (cur && cur.variables) || {};
-    const pick = { walk_up: v.glass_panes_walk_up, back_to: v.glass_panes_back_to, after_min: v.glass_panes_after_min };
-    const panes = this.state.panes;
-    const paneSel = (value, none) => h('select', { class: 'field', style: 'width:auto' },
-      none ? h('option', { value: '', selected: !value, text: none }) : null,
-      panes.map((p) => h('option', { value: p.id, selected: p.id === value, text: p.name })));
-    const up = paneSel(pick.walk_up || '', 'Stay on the same pane');
-    const back = paneSel(pick.back_to || d.pane);
-    const after = h('select', { class: 'field', style: 'width:auto' }, [[1, '1 minute'], [2, '2 minutes'], [5, '5 minutes'], [10, '10 minutes']]
-      .map(([m, t]) => h('option', { value: m, selected: (pick.after_min || 2) === m, text: t })));
-    box.append(this._row('Show', up), this._row('Go back to', back), this._row('After nobody is there for', after));
-    const save = h('button', { class: 'btn sm primary', 'data-settings': 'walk-up-save', onClick: async () => {
-      if (!up.value) { if (cur) await this._deleteGlance(d); return; }
-      const config = {
-        alias: 'Lemon Glass Panes: ' + d.name + ' walk-up',
-        description: 'Made by Lemon Glass Panes (Settings > Presence). Shows a pane when someone walks up to the mirror and goes back when nobody is there. Change it there or here.',
-        mode: 'restart',
-        triggers: [{ trigger: 'state', entity_id: here.id, to: 'on', id: 'walk_up' },
-          { trigger: 'state', entity_id: here.id, to: 'off', for: { minutes: Number(after.value) }, id: 'gone' }],
-        conditions: [],
-        actions: [{ choose: [{ conditions: [{ condition: 'trigger', id: 'walk_up' }],
-          sequence: [{ action: 'select.select_option', target: { entity_id: d.entity_id }, data: { option: up.value } }] }],
-          default: [{ action: 'select.select_option', target: { entity_id: d.entity_id }, data: { option: back.value } }] }],
-        variables: { glass_panes_walk_up: up.value, glass_panes_back_to: back.value, glass_panes_after_min: Number(after.value) },
-      };
-      try {
-        await this._hass.callApi('POST', 'config/automation/config/' + this._glanceId(d), config);
-        st.glance = config; this.toast('Saved as a Home Assistant automation');
-      } catch (e) { this.toast('Could not save the automation: ' + ((e && (e.message || e.body && e.body.message)) || e), true); }
-      this._renderSettings();
-    } }, cur ? 'Update' : 'Turn on');
-    const off = cur ? h('button', { class: 'btn sm', 'data-settings': 'walk-up-off', onClick: () => this._deleteGlance(d) }, 'Turn off') : null;
-    box.append(h('div', { class: 'row', style: 'gap:6px;margin-top:6px' }, save, off),
-      h('div', { class: 'hint', text: cur ? 'On: an automation in Settings > Automations does this.' : 'For a calm glance pane that turns into the full one when you come close. Or keep one pane and give its extra widgets the rule "Someone is at the mirror": they fade in.' }));
-    return box;
-  }
-
-  async _deleteGlance(d) {
-    const st = this._mirrorSt(d.id);
-    try { await this._hass.callApi('DELETE', 'config/automation/config/' + this._glanceId(d)); st.glance = null; this.toast('Turned off'); }
-    catch (e) { this.toast('Could not remove the automation: ' + ((e && e.message) || e), true); }
-    this._renderSettings();
+  /** The Mirror app update entity: what is installed, what is newer, and Install when Home Assistant can install it. */
+  _appUpdateRow(d) {
+    const u = this._ent(d, 'app_update');
+    if (!u || !u.st) return null;
+    const a = u.st.attributes || {};
+    const newer = u.st.state === 'on';
+    const can = ((a.supported_features || 0) & 1) === 1;           // UpdateEntityFeature.INSTALL
+    const busy = !!a.in_progress;
+    return this._row('Mirror app update', newer && can
+      ? h('button', { class: 'btn sm primary', 'data-settings': 'app-install', disabled: busy, onClick: () => this._svc('update', 'install', { entity_id: u.id }) }, busy ? 'Installing…' : 'Install ' + (a.latest_version || ''))
+      : h('span', { class: 'hint', text: newer ? (a.latest_version || 'A newer version') + ' is out' : 'Up to date' }),
+      newer && a.release_summary ? a.release_summary : null);
   }
 
   _mirrorMeasureDialog(d) {
     const st = this._mirrorSt(d.id);
     const modal = h('div', { class: 'modal' }, h('div', { class: 'dialog' },
       h('h2', { text: 'Measure what presence costs?' }),
-      h('div', { class: 'warnbox', text: 'This switches presence OFF on "' + d.name + '" for about 20 seconds. While it is off the mirror will not notice anyone in front of it.' }),
-      h('p', { text: 'Steps: read the mirror’s memory, switch presence off, wait about 20 seconds, read the memory again, then switch presence back on. It is switched back on even if something goes wrong, and you are told if that fails.' }),
+      h('div', { class: 'warnbox', text: 'Turns presence off on ' + d.name + ' for about 20 seconds to measure its memory use, then back on.' }),
+      h('p', { text: 'Turns presence back on afterwards, even if something goes wrong.' }),
       h('div', { class: 'row', style: 'margin-top:16px' },
         h('button', { class: 'btn primary', 'data-mirror': 'confirm-measure', onClick: async () => {
           modal.remove(); st.measuring = true; st.result = null; this._renderRail(true);
@@ -1577,11 +1744,18 @@ class GlassPanesPanel extends HTMLElement {
           await this._mirrorRefresh(d);
         } }, 'Yes, measure'),
         h('button', { class: 'btn', text: 'Cancel', onClick: () => modal.remove() }))));
-    this.shadowRoot.querySelector('.app').append(modal);       // the top level, so it also shows over the Settings page
+    this.shadowRoot.querySelector('.app').append(modal);       // the top level, so it also shows over the mirror page
   }
 
   async _setDisplayPane(id, pane) {
-    try { await this.ws({ type: 'glass_panes/displays/save', display: { id, pane } }); this.toast('Display switched to ' + pane); } catch (e) { this.fail(e); }
+    // through the mirror's select entity when it has one, so Home Assistant and its automations see the same change
+    const d = this.state.displays.find((x) => x.id === id);
+    const p = this.state.panes.find((x) => x.id === pane);
+    try {
+      if (d && d.entity_id && this._hass && this._hass.states[d.entity_id]) await this._hass.callService('select', 'select_option', { entity_id: d.entity_id, option: pane });
+      else await this.ws({ type: 'glass_panes/displays/save', display: { id, pane } });
+      this.toast((d ? d.name : 'The mirror') + ' now shows ' + (p ? p.name : pane) + '.');
+    } catch (e) { this.fail(e); }
     await this._reload();
   }
 
@@ -1595,7 +1769,7 @@ class GlassPanesPanel extends HTMLElement {
     if (!open) {
       return h('div', { style: 'margin-top:10px' },
         h('button', { class: 'btn sm', 'data-field': 'pair-open', onClick: () => { this.state.pairing = d.id; this._renderRail(true); } }, d.has_mirror ? 'Pair again…' : 'Pair with a code…'),
-        h('div', { class: 'hint', style: 'margin-top:6px', text: 'A mirror that is not set up shows a six-digit code and its address on its screen.' }));
+        d.has_mirror ? null : h('div', { class: 'hint', style: 'margin-top:6px', text: 'A mirror that is not set up shows a six-digit code and its address on its screen.' }));
     }
     const cfg = this._hass.config || {};
     let base = cfg.internal_url || location.origin;
@@ -1612,11 +1786,11 @@ class GlassPanesPanel extends HTMLElement {
       } catch (e) { this.fail(e); go.disabled = false; }
     } }, 'Pair');
     return h('div', { class: 'rulecard', style: 'margin-top:10px', 'data-pair': d.id },
-      h('label', { class: 'lbl', text: 'The code on its screen' }), code,
+      h('label', { class: 'lbl', text: 'The code on the mirror' }), code,
       h('label', { class: 'lbl', text: 'The address under the code' }), mirror,
       this._haAddressField(base, (ev) => { base = ev.target.value; }, 'pair-base'),
       h('div', { class: 'row', style: 'margin-top:8px' }, go, h('button', { class: 'btn sm ghost', onClick: () => { this.state.pairing = null; this._renderRail(true); } }, 'Cancel')),
-      h('div', { class: 'hint', text: 'The login goes from Home Assistant to the screen over your home network. You never see or copy it.' }));
+      h('div', { class: 'hint', text: 'Home Assistant sends the mirror its login over your home network. You never see it.' }));
   }
 
   /** The time zone of one display: type a place, or leave it empty to follow Home Assistant's own zone (so a daylight-saving change just works). */
@@ -1653,7 +1827,7 @@ class GlassPanesPanel extends HTMLElement {
 
   // A display signs in as its own limited user with its own long-lived token. The token is made here, shown once, and kept nowhere.
   async _makeLogin(d, replacing) {
-    if (replacing && !confirm('Make a new login for "' + d.name + '"? The current one stops working, so the display has to be set up again.')) return;
+    if (replacing && !confirm('Make a new login for "' + d.name + '"? The old one stops working and the mirror must be set up again.')) return;
     try {
       const reply = await this.ws({ type: 'glass_panes/displays/login/create', display_id: d.id });
       await this._reload();
@@ -1662,7 +1836,7 @@ class GlassPanesPanel extends HTMLElement {
   }
 
   async _revokeLogin(d) {
-    if (!confirm('Remove the login for "' + d.name + '"? The display will ask to sign in again until you set up a new one.')) return;
+    if (!confirm('Remove the login for "' + d.name + '"? The mirror asks to sign in until you set up a new one.')) return;
     try { await this.ws({ type: 'glass_panes/displays/login/revoke', display_id: d.id }); this.toast('Login removed'); await this._reload(); } catch (e) { this.fail(e); }
   }
 
@@ -1676,18 +1850,18 @@ class GlassPanesPanel extends HTMLElement {
     const modal = h('div', { class: 'modal' }, h('div', { class: 'dialog' },
       h('h2', { text: 'Login for ' + d.name }),
       h('div', { class: 'warnbox', text: 'This is shown once. Anyone who has it can read your Home Assistant data, so treat it like a password.' }),
-      h('label', { class: 'lbl', text: '1. Open this link on the display' }),
+      h('label', { class: 'lbl', text: '1. Open this link on the mirror' }),
       box(link, 4), h('div', { style: 'margin-top:6px' }, copyButton(link)),
-      h('div', { class: 'hint', style: 'margin-top:6px', text: 'Type or send it to the display’s browser. The display saves the login on itself and then removes it from the address.' }),
+      h('div', { class: 'hint', style: 'margin-top:6px', text: 'Open it in the mirror’s browser. The mirror saves the login and clears it from the address.' }),
       h('label', { class: 'lbl', text: 'Or paste just the token on the display’s sign-in screen' }),
       box(reply.token, 3), h('div', { style: 'margin-top:6px' }, copyButton(reply.token)),
       h('label', { class: 'lbl', text: 'What this login is' }),
-      h('div', { class: 'hint', text: 'A separate ordinary user called “' + reply.user + '”. It can read and control your devices like any ordinary user (it cannot change settings), and can only sign in from your home network. Home Assistant cannot limit a user to certain entities, so it can read what any ordinary user can. Remove it any time with Revoke.' }),
+      h('div', { class: 'hint', text: 'An ordinary user called “' + reply.user + '”. It can read and control what any ordinary user can, can’t change settings, and signs in only from your home network. Remove it with Revoke.' }),
       h('label', { class: 'lbl', text: 'Prefer to make a token yourself?' }),
       h('ol', { class: 'steps' }, h('li', { text: 'In Home Assistant, click your name at the bottom of the sidebar.' }), h('li', { text: 'Open the Security tab, then Long-lived access tokens, then Create token.' }),
         h('li', { text: 'Copy it and paste it on the display’s sign-in screen.' })),
       h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn primary', onClick: () => modal.remove() }, 'Done'))));
-    this.shadowRoot.querySelector('.app').append(modal);       // the top level, so it also shows over the Settings page
+    this.shadowRoot.querySelector('.app').append(modal);       // the top level, so it also shows over the mirror page
   }
 
   // Sharing: a pane is just layout (no entities), so it can go in a file. Uploaded pictures and videos stay behind: they live on this Home Assistant.
@@ -1901,17 +2075,29 @@ class GlassPanesPanel extends HTMLElement {
     return (this._showingNow() || []).filter((s) => s.pane === id).map((s) => this.state.displays.find((d) => d.id === s.id)).filter(Boolean);
   }
 
-  /** "Show on <mirror> for 2 minutes": send the unsaved draft to a display live, then it goes back on its own. */
+  /** Mirrors a draft can be tried on: every paired mirror that is online, the ones showing this pane first. */
+  _tryTargets() {
+    const showing = new Set(this._displaysShowing().map((d) => d.id));
+    const online = (d) => { const st = d.entity_id && this._hass && this._hass.states[d.entity_id]; return !!(st && st.state !== 'unavailable'); };
+    return this.state.displays.filter((d) => d.entity_id).map((d) => ({ d, ok: online(d), here: showing.has(d.id) }))
+      .sort((a, b) => (b.here - a.here) || (b.ok - a.ok));
+  }
+
+  /** "Try on <mirror> for 2 minutes": send the unsaved draft to any paired mirror, then it goes back on its own. */
   _showOnMirrorButton() {
-    const targets = this._displaysShowing();
-    if (!targets.length) {
-      return h('button', { class: 'btn sm ghost', disabled: true, title: 'Show this pane on a mirror first (on the Mirrors tab), then you can try a draft on it.' }, icon('eye'), 'Show on a mirror');
+    const targets = this._tryTargets();
+    const usable = targets.filter((t) => t.ok);
+    if (!usable.length) {
+      return h('button', { class: 'btn sm ghost', disabled: true, title: targets.length ? 'No mirror is connected right now.' : 'Add a mirror first, then you can try a draft on it.' }, icon('eye'), 'Try on a mirror');
     }
     if (targets.length === 1) {
-      return h('button', { class: 'btn sm ghost', title: 'Show this unsaved draft on ' + targets[0].name + ' for 2 minutes, then it returns to the saved pane', onClick: () => this._showOnMirror(targets[0]) }, icon('eye'), 'Show on ' + targets[0].name + ' for 2 min');
+      const d = targets[0].d;
+      return h('button', { class: 'btn sm ghost', title: 'Show this unsaved draft on ' + d.name + ' for 2 minutes, then it goes back', onClick: () => this._showOnMirror(d) }, icon('eye'), 'Try on ' + d.name);
     }
-    const menu = h('div', { class: 'rulemenu', id: 'showmenu' }, targets.map((d) => h('div', { class: 'item' }, h('button', { class: 'btn sm ghost', onClick: () => { menu.classList.remove('open'); this._showOnMirror(d); } }, d.name))));
-    return h('div', { class: 'menuwrap' }, h('button', { class: 'btn sm ghost', title: 'Show this unsaved draft on a mirror for 2 minutes', onClick: () => menu.classList.toggle('open') }, icon('eye'), 'Show on a mirror for 2 min'), menu);
+    const menu = h('div', { class: 'rulemenu', id: 'showmenu', role: 'menu' }, h('div', { class: 'hint', text: 'Shows the draft for 2 minutes, then it goes back.' }),
+      targets.map(({ d, ok, here }) => h('div', { class: 'item' }, h('button', { class: 'btn sm ghost', role: 'menuitem', disabled: !ok,
+        onClick: () => { this._closeMenus(); this._showOnMirror(d); } }, d.name + (here ? ' (shows this pane)' : ok ? '' : ' (offline)')))));
+    return this._dropdown(h('button', { class: 'btn sm ghost' }, icon('eye'), 'Try on a mirror'), menu);
   }
 
   async _showOnMirror(display) {
@@ -1946,7 +2132,7 @@ class GlassPanesPanel extends HTMLElement {
   _mirrorSwitch() {
     const box = h('input', { type: 'checkbox', onChange: () => { this.state.mirror = box.checked; this._scale = 0; this._applyMirror(); } });
     box.checked = !!this.state.mirror;
-    return h('label', { class: 'switch', title: 'See it on a mirror: the display sits behind glass, with its edges marked' }, box, 'Mirror view');
+    return h('label', { class: 'switch', title: 'See it as on the mirror' }, box, 'Mirror view');
   }
 
   // the cream wall and the stand, only offered while Mirror view is on
@@ -1981,17 +2167,18 @@ class GlassPanesPanel extends HTMLElement {
     }
     const e = this.edit, many = e.selected.length > 1;
     const menu = h('div', { class: 'menu', id: 'alignmenu' }, ALIGN_BUTTONS.map(([mode, label]) =>
-      h('button', { class: 'btn icon ghost', title: label, onClick: () => { this._align(mode); menu.classList.remove('open'); } }, icon(mode))));
+      h('button', { class: 'btn icon ghost', title: label, 'aria-label': label, onClick: () => { this._align(mode); this._closeMenus(true); } }, icon(mode))));
     dock.append(h('div', { class: 'grp tools' },
       h('button', { class: 'btn primary', onClick: () => this._openDrawer('add') }, icon('plus'), 'Add'),
       h('button', { class: 'btn icon ghost', title: 'Undo', disabled: !e.undo.length, onClick: () => this._undo() }, icon('undo')),
       h('button', { class: 'btn icon ghost', title: 'Redo', disabled: !e.redo.length, onClick: () => this._redo() }, icon('redo')),
-      h('div', { class: 'menuwrap' }, h('button', { class: 'btn icon ghost', title: many ? 'Align' : 'Select two or more items to align them', disabled: !many, onClick: () => menu.classList.toggle('open') }, icon('align')), menu),
+      this._dropdown(h('button', { class: 'btn icon ghost', title: many ? 'Align' : 'Select two or more items to align them', 'aria-label': 'Align', disabled: !many }, icon('align')), menu),
       ),
       h('div', { class: 'grp view' }, this._demoSwitch(), this._mirrorSwitch(), this._standSwitch(), this._forceButton()),
       h('div', { class: 'grp save' },
-        h('button', { class: 'btn', onClick: () => this._discard() }, 'Discard'),
-        h('button', { class: 'btn primary', disabled: !e.dirty, onClick: () => this._save() }, icon('check'), 'Save')));
+        e.dirty ? h('button', { class: 'btn', onClick: () => this._discard() }, 'Discard') : null,
+        e.dirty ? h('button', { class: 'btn primary', onClick: () => this._save() }, icon('check'), 'Save')
+          : h('button', { class: 'btn primary', title: 'Nothing changed. Leave the editor.', onClick: () => this._stopEdit() }, icon('check'), 'Done')));
   }
 
   /** The snap grid in pixels (10, 20, 40, or 0 for off). A builder setting kept in this browser, not in the pane file. */
@@ -2052,6 +2239,8 @@ class GlassPanesPanel extends HTMLElement {
   _startEdit() {
     if (!this.state.pane) return;
     this.edit = { pane: clone(this.state.pane), bindings: clone(this._boundSlots()), undo: [], redo: [], selected: [], dirty: false, edgeOk: new Set(), sample: new Set() };
+    // where each widget was when editing began: a drag can always land there again (see _dragNext)
+    this.edit.origin = new Map((this.state.pane.widgets || []).map((w) => [w.id, { x: w.x, y: w.y, w: w.w, h: w.h }]));
     // with nothing selected the panel on the right shows this pane's settings, or the Add panel: an empty pane starts on Add
     this._paneView = (this.edit.pane.widgets || []).length ? 'pane' : 'add';
     this._draw();
@@ -2079,7 +2268,7 @@ class GlassPanesPanel extends HTMLElement {
     const loops = findRuleLoops(e.pane.widgets);
     if (loops.length) {
       const name = (id) => { const x = e.pane.widgets.find((y) => y.id === id); return x ? (x.name || x.type) : id; };
-      this.toast('These widgets wait on each other, so the pane cannot be saved: ' + loops[0].map(name).join(' → ') + '. Change one of the Show when rules.', true);
+      this.toast('Can’t save: ' + loops[0].map(name).join(' → ') + ' each wait for the other. Change one of their When it shows rules.', true);
       return;
     }
     try {
@@ -2140,8 +2329,8 @@ class GlassPanesPanel extends HTMLElement {
     if (!offenders.length) return;
     const names = offenders.map((w) => this._label(w)).join(', ');
     box.append(h('div', { class: 'notice' },
-      h('b', { text: 'Outside the safe zone' }),
-      h('div', { class: 'hint', text: names + (offenders.length > 1 ? ' reach' : ' reaches') + ' into the outer ' + ops.SAFE + ' px, which the mirror’s frame or rounded corners can hide. You can still keep it right at the edge.' }),
+      h('b', { text: 'At the frame edge' }),
+      h('div', { class: 'hint', text: names + (offenders.length > 1 ? ' are' : ' is') + ' in the outer ' + ops.SAFE + ' px, which the frame can hide.' }),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary sm', onClick: () => { offenders.forEach((w) => this.edit.edgeOk.add(w.id)); this._showNotice([]); } }, 'Keep at the edge'),
         h('button', { class: 'btn sm', onClick: () => {
@@ -2202,19 +2391,25 @@ class GlassPanesPanel extends HTMLElement {
     overlay.append(h('div', { class: 'safe', title: 'Safe zone' }));
     // the mirror app plays a video full screen over everything, whatever its box: show that honestly (pointer events pass through)
     if (this.edit.pane.widgets.some((w) => w.type === 'video')) {
-      overlay.append(h('div', { class: 'vidfull' }, h('span', { text: 'On the mirror the video plays full screen, over everything on this pane' })));
+      overlay.append(h('div', { class: 'vidfull' }, h('span', { text: 'On the mirror, the video covers this whole pane.' })));
     }
     // a lot moving at once lags on the mirror: say so where it is built, before someone wonders why (pointer events pass through)
     const motion = ops.motionLoad(this.edit.pane);
     if (motion.heavy) {
-      overlay.append(h('div', { class: 'motionwarn', role: 'note' }, h('span', { text: 'Lots of motion on this pane (' + motion.parts.join(', ') + '). It may lag on the mirror; fewer moving widgets keep it smooth.' })));
+      overlay.append(h('div', { class: 'motionwarn', role: 'note' }, h('span', { text: 'Lots of motion here (' + motion.parts.join(', ') + '). It may lag on the mirror. Fewer moving widgets help.' })));
     }
     this.edit.pane.widgets.forEach((w) => {
-      overlay.append(h('div', { class: 'box', 'data-id': w.id, title: 'Covered by another widget? Click it again (or Alt-click) to select the one underneath.' },
+      overlay.append(h('div', { class: 'box', 'data-id': w.id, title: 'Tap again to pick the widget underneath.', tabindex: 0, role: 'button', 'aria-label': this._label(w),
+        onKeyDown: (ev) => {            // Tab reaches each widget; Enter or Space picks it (Shift adds it to the picked ones), arrows then move it
+          if (ev.target !== ev.currentTarget || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+          ev.preventDefault();
+          const sel = this.edit.selected;
+          this._selectWidgets(ev.shiftKey ? (sel.includes(w.id) ? sel.filter((x) => x !== w.id) : [...sel, w.id]) : [w.id]);
+        } },
         h('span', { class: 'tagname', text: this._label(w) }),
         h('span', { class: 'why' }),
         h('button', { class: 'x', title: 'Remove' }, icon('x')),
-        h('button', { class: 'eye', title: 'Preview this widget on or off (Auto, then Hidden, then Shown). Only changes the preview; nothing is saved.' }, icon('eye')),
+        h('button', { class: 'eye', title: 'Preview only: Follow rules, Show, Hide. Not saved.' }, icon('eye')),
         ['nw', 'ne', 'sw', 'se'].map((c) => h('span', { class: 'handle', 'data-h': c })),
         this._widgetToolbar(w)));
     });
@@ -2254,6 +2449,7 @@ class GlassPanesPanel extends HTMLElement {
       box.classList.toggle('ghost', r.ghost);
       this._syncEye(box, w);
       box.classList.toggle('sel', this.edit.selected.includes(w.id));
+      box.setAttribute('aria-pressed', String(this.edit.selected.includes(w.id)));
       box.classList.toggle('toolbelow', r.y < 120);
       this.$('overlay').classList.toggle('multi', this.edit.selected.length > 1);
       const entityIds = this._boundIds(w.id);
@@ -2269,8 +2465,8 @@ class GlassPanesPanel extends HTMLElement {
       box.classList.toggle('bound', explain || noMedia || ruleOff || !!needs || short);
       if (explain || noMedia || ruleOff || needs || short) {
         const why = box.querySelector('.why');
-        const text = short ? 'Does not fit: even at 75% this dashboard view is taller than its box, so the bottom is cut off. Make the box taller, pick a shorter view, or give it a whole pane (New pane > A dashboard).'
-          : ruleOff ? 'Off right now: its Show when rule does not hold. Use the eye to preview it on.'
+        const text = short ? 'Doesn’t fit: even at 75% the bottom is cut off. Make the box taller, pick a shorter view, or give it its own pane.'
+          : ruleOff ? 'Hidden now by its When it shows rule. Use the eye to preview it.'
           : needs ? needs.charAt(0).toUpperCase() + needs.slice(1) + '. Pick it in the panel on the right.'
           : noMedia ? (w.type === 'video' ? 'Choose a video in the panel on the right' : w.type === 'slideshow' ? 'Type a photo folder in the panel on the right' : 'Choose a picture in the panel on the right')
             : ops.whyEmpty(w.type, entityIds, (this._hass && this._hass.states) || {});
@@ -2330,6 +2526,28 @@ class GlassPanesPanel extends HTMLElement {
   _scalesText(w) { return w && !w.auto_height && !['divider', 'image', 'video'].includes(w.type) && w.style && typeof w.style.size === 'number'; }
   _scaledSize(w, oldH, newH) { return Math.max(8, Math.min(400, Math.round(w.style.size * (newH / Math.max(1, oldH))))); }
 
+  /**
+   * Where a dragged widget lands. A drag snaps to where the widget began, to the canvas' edges and middle and the other widgets'
+   * edges and middles (ops.guideLines), and otherwise to the grid; Alt held down snaps to nothing (any pixel). When several are
+   * moved, the one under the pointer decides and the others move by the same amount.
+   */
+  _dragNext(d, w, rect, dx, dy, e) {
+    const free = !!e.altKey;
+    const grid = free ? 0 : this._grid();
+    if (!d.lines) {
+      const ids = [...d.rects.keys()];
+      d.lines = ops.guideLines(this.edit.pane.widgets.filter((x) => !ids.includes(x.id)).map((x) => this._rectOf(x)).filter((r) => r && !r.ghost));
+    }
+    // close enough to stick: 8 px on the screen, but never so wide that the grid between two guides cannot be reached
+    const reach = 8 / Math.max(0.05, this._scale);
+    const near = free ? 0 : (grid > 0 ? Math.min(reach, grid * 0.4) : reach);
+    const first = (id) => (this.edit.origin && this.edit.origin.get(id)) || null;
+    if (d.mode === 'resize') return ops.resized(w, rect, d.handle, dx, dy, grid, free ? null : d.lines, near, first(w.id));
+    const lead = d.rects.get(d.id) || rect;
+    const by = ops.snappedMove(lead, dx, dy, grid, free ? null : d.lines, near, first(d.id));
+    return ops.moved(w, rect, by.dx, by.dy, 0, ops.followsAny(w, [...d.rects.keys()]));
+  }
+
   _pointerMove(e) {
     const d = this._drag;
     if (!d) return;
@@ -2346,7 +2564,7 @@ class GlassPanesPanel extends HTMLElement {
       const w = widgets.find((x) => x.id === id);
       const box = overlay.querySelector('.box[data-id="' + id.replace(/"/g, '') + '"]');
       if (!w || !box) return;
-      const next = d.mode === 'move' ? ops.moved(w, rect, dx, dy, this._grid(), ops.followsAny(w, [...d.rects.keys()])) : ops.resized(w, rect, d.handle, dx, dy, this._grid());
+      const next = this._dragNext(d, w, rect, dx, dy, e);
       const hh = next.auto_height ? rect.h : next.h;
       box.classList.add('dragging');
       box.style.left = next.x + 'px'; box.style.top = next.y + 'px'; box.style.width = next.w + 'px'; box.style.height = Math.max(hh, 36) + 'px';
@@ -2383,11 +2601,11 @@ class GlassPanesPanel extends HTMLElement {
       if (!rect) return w;
       if (d.mode === 'resize') {
         if (w.id !== d.id) return w;
-        const next = ops.resized(w, rect, d.handle, dx, dy, this._grid());
+        const next = this._dragNext(d, w, rect, dx, dy, e);
         if (this._scalesText(w) && next.h !== rect.h) { const size = this._scaledSize(w, rect.h, next.h); return { ...next, style: { ...w.style, size } }; }
         return next;
       }
-      return ops.moved(w, rect, dx, dy, this._grid(), ops.followsAny(w, [...d.rects.keys()]));
+      return this._dragNext(d, w, rect, dx, dy, e);
     });
     this._commit(pane);
   }
@@ -2427,7 +2645,35 @@ class GlassPanesPanel extends HTMLElement {
     setTimeout(() => { ta.focus(); ta.select(); }, 0);
   }
 
+  /** A button that opens a small menu: aria-expanded follows it, Escape or a click outside closes it, focus goes back to the button. */
+  _dropdown(btn, menu) {
+    const wrap = h('div', { class: 'menuwrap' }, btn, menu);
+    btn.setAttribute('aria-haspopup', 'true');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.addEventListener('click', () => {
+      const open = !menu.classList.contains('open');
+      this._closeMenus();
+      if (!open) return;
+      menu.classList.add('open');
+      btn.setAttribute('aria-expanded', 'true');
+      this._openMenu = { btn, menu, wrap };
+      const first = menu.querySelector('button:not([disabled]), select, input');
+      if (first) first.focus();
+    });
+    return wrap;
+  }
+
+  _closeMenus(focusBack = false) {
+    const m = this._openMenu;
+    if (!m) return;
+    this._openMenu = null;
+    m.menu.classList.remove('open');
+    m.btn.setAttribute('aria-expanded', 'false');
+    if (focusBack && m.btn.isConnected) m.btn.focus();
+  }
+
   _keyDown(e) {
+    if (e.key === 'Escape' && this._openMenu) { e.preventDefault(); this._closeMenus(true); return; }
     if (!this.edit) return;
     const t = e.composedPath()[0];
     if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
@@ -2442,7 +2688,9 @@ class GlassPanesPanel extends HTMLElement {
     if (step) {
       e.preventDefault();
       const pane = clone(this.edit.pane);
-      pane.widgets = pane.widgets.map((w) => (sel.includes(w.id) ? ops.moved(w, this._rectOf(w), step[0] * (this._grid() || 1), step[1] * (this._grid() || 1), this._grid(), ops.followsAny(w, sel)) : w));
+      // one grid step from where it is (it used to jump onto the grid, so a widget off the grid could never be nudged back); Shift = 1 px
+      const by = e.shiftKey ? 1 : (this._grid() || 1);
+      pane.widgets = pane.widgets.map((w) => (sel.includes(w.id) ? ops.moved(w, this._rectOf(w), step[0] * by, step[1] * by, 0, ops.followsAny(w, sel)) : w));
       this._commit(pane);
     }
   }
@@ -2479,15 +2727,17 @@ class GlassPanesPanel extends HTMLElement {
       } });
     box.append(h('label', { class: 'lbl', text: 'Time zone' }), input,
       h('datalist', { id: 'gp-tzlist' }, zones.map((z) => h('option', { value: z }))),
-      h('div', { class: 'hint', text: 'Empty shows the mirror’s own time zone. Type a place such as America/Chicago or Asia/Tokyo; the list suggests names.' }));
+      h('div', { class: 'hint', text: 'Leave empty for the mirror’s time zone, or type a place like Asia/Tokyo.' }));
   }
 
   /** The pane schema's $defs, fetched once; null until it arrives (the inspector redraws then). */
   _ensureSchema() {
     if (this._schemaDefs) return this._schemaDefs;
     if (!this._schemaLoading) {
-      this._schemaLoading = fetch('/glass_panes/schema/pane.schema.json').then((r) => r.json())
-        .then((s) => { this._schemaDefs = s.$defs || {}; this._renderInspector(); }).catch(() => { this._schemaLoading = null; });
+      this._schemaLoading = fetch('/glass_panes/schema/pane.schema.json')
+        .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then((s) => { this._schemaError = false; this._schemaDefs = s.$defs || {}; this._renderInspector(); })
+        .catch(() => { this._schemaError = true; this._renderInspector(); });
     }
     return null;
   }
@@ -2556,7 +2806,10 @@ class GlassPanesPanel extends HTMLElement {
    * built from the pane schema (ops.optionFields). Until the schema arrives the section is simply not there.
    */
   _moreOptions(box, w) {
-    if (!this._ensureSchema()) return;
+    if (!this._ensureSchema()) {
+      if (this._schemaError) box.append(this._loadFailed('this widget’s other options', () => { this._schemaLoading = null; this._schemaError = false; this._ensureSchema(); this._renderInspector(); }));
+      return;
+    }
     const reg = this.state.registry[w.type] || {};
     const shownAbove = (k) => !reg.basics || reg.basics.includes(k);           // hand-made switches outside the basics are offered here instead
     const skip = ['text', 'lines', 'media', 'asset', 'sources', 'folder', 'icon', 'columns', 'pieces'].concat(w.type === 'rss' ? ['url'] : [], w.type === 'ha_dashboard' ? ['path'] : [])
@@ -2620,6 +2873,10 @@ class GlassPanesPanel extends HTMLElement {
     this._commit(pane, bindings);
     this._closeDrawer();
     this.toast('Added ' + label);
+    // a widget that can't show anything without an entity: open the chooser for its first empty required slot straight away
+    const spec = this.state.registry[type] || {};
+    const empty = Object.entries(spec.slots || {}).find(([name, def]) => def.required === true && !(made.binding || {})[name]);
+    if (empty) this._openDrawer('bind', { id: made.widget.id, slot: empty[0], def: empty[1] });
   }
 
   _bindEntity(widgetId, slot, kind, entityId) {
@@ -2656,7 +2913,7 @@ class GlassPanesPanel extends HTMLElement {
   }
 
   _renderInspector() {
-    const box = this.$('inspector');
+    let box = this.$('inspector');
     this._clearCardPreviews();                     // the Widgets cards' little renderers stop with the panel they were in
     box.textContent = '';
     if (!this.edit) return;
@@ -2699,7 +2956,7 @@ class GlassPanesPanel extends HTMLElement {
       h('div', { class: 'wactions' },
         h('button', { class: 'btn sm', title: 'Bring forward (over what it overlaps)', 'data-act': 'front', onClick: () => this._restack(w.id, 'up') }, icon('front'), 'Bring forward'),
         h('button', { class: 'btn sm', title: 'Send back (under what it overlaps)', 'data-act': 'back', onClick: () => this._restack(w.id, 'down') }, icon('back'), 'Send back'),
-        h('button', { class: 'btn sm', title: 'Duplicate', onClick: () => this._duplicateWidgets([w.id]) }, icon('copy'), 'Copy'),
+        h('button', { class: 'btn sm', title: 'Duplicate', onClick: () => this._duplicateWidgets([w.id]) }, icon('copy'), 'Duplicate'),
         h('button', { class: 'btn sm danger', title: 'Remove', onClick: () => this._removeWidgets([w.id]) }, icon('trash'), 'Remove')));
 
     if (w.type === 'text') {
@@ -2724,14 +2981,14 @@ class GlassPanesPanel extends HTMLElement {
       box.append(h('label', { class: 'lbl', text: 'Your ASCII art' }),
         h('textarea', { class: 'field', rows: 7, spellcheck: false, 'data-option': 'text', style: "font-family:'JetBrains Mono',ui-monospace,monospace;white-space:pre;overflow-wrap:normal;overflow-x:auto",
           onChange: (ev) => setOpt('text', ev.target.value.replace(/\s+$/, '')) }, (w.options || {}).text || ''),
-        h('div', { class: 'hint', text: 'Plain keyboard characters work best; each line is a row. The box sizes the characters.' }));
+        h('div', { class: 'hint', text: 'Each line is a row. Plain keyboard characters work best.' }));
     }
     if (w.type === 'slideshow') {
       const folder = (w.options || {}).folder || '';
       const input = h('input', { class: 'field', type: 'text', value: folder, placeholder: 'photos/family', maxlength: 240, spellcheck: false,
         onChange: (ev) => { const v = ev.target.value.trim(); this._patch(w.id, (x) => { x.options = { ...(x.options || {}) }; if (v) x.options.folder = v; else delete x.options.folder; }); } });
       box.append(h('label', { class: 'lbl', text: 'Photo folder' }), input,
-        h('div', { class: 'hint', text: 'A folder inside a Home Assistant media folder (Settings, System, Storage shows your network storage; it appears under /media). Photos are shrunk to this widget’s size before the mirror gets them, so full-size photos are fine.' }));
+        h('div', { class: 'hint', text: 'A folder in your Home Assistant media (network storage shows under /media). Full-size photos are fine.' }));
     }
     if (w.type === 'ha_dashboard') {
       const path = (w.options || {}).path || '';
@@ -2748,7 +3005,7 @@ class GlassPanesPanel extends HTMLElement {
       const input = h('input', { class: 'field', type: 'text', value: path, placeholder: 'lovelace/0', maxlength: 120, spellcheck: false, list: listId,
         onChange: (ev) => {
           const v = ev.target.value.trim().replace(/^https?:\/\/[^/]+/i, '').replace(/^\/+|\/+$/g, '');
-          if (v && !/^[a-z0-9][a-z0-9_-]*(\/[A-Za-z0-9_-]+)?$/.test(v)) { ev.target.setCustomValidity('Use the part of the dashboard address after the host, like lovelace/0 or dashboard-mirror/kitchen'); ev.target.reportValidity(); return; }
+          if (v && !/^[a-z0-9][a-z0-9_-]*(\/[A-Za-z0-9_-]+)?$/.test(v)) { ev.target.setCustomValidity('Type the part after the host, like dashboard-mirror/kitchen.'); ev.target.reportValidity(); return; }
           ev.target.setCustomValidity('');
           this._patch(w.id, (x) => { x.options = { ...(x.options || {}) }; if (v) x.options.path = v; else delete x.options.path; });
         } });
@@ -2758,7 +3015,7 @@ class GlassPanesPanel extends HTMLElement {
         this._patch(w.id, (x) => { x.options = { ...(x.options || {}), path: p.path }; });
       });
       box.append(picker, h('label', { class: 'lbl', text: 'Address' }), input, list,
-        h('div', { class: 'hint', text: 'Pick a dashboard and view above, or type the end of its address (after the host), like dashboard-mirror/kitchen. The mirror signs in as its own login, so that login must be allowed to see this dashboard. Make the widget as big as the pane for a whole-pane dashboard.' }));
+        h('div', { class: 'hint', text: 'Pick a dashboard and view, or type its path. The mirror’s login must be allowed to see it.' }));
     }
     if (w.type === 'rss') {
       const url = (w.options || {}).url || '';
@@ -2770,7 +3027,7 @@ class GlassPanesPanel extends HTMLElement {
           this._patch(w.id, (x) => { x.options = { ...(x.options || {}) }; if (v) x.options.url = v; else delete x.options.url; });
         } });
       box.append(h('label', { class: 'lbl', text: 'Feed address' }), input,
-        h('div', { class: 'hint', text: 'An RSS or Atom feed (news sites list theirs, often as "RSS"). Home Assistant fetches it and keeps a copy; the display only asks Home Assistant.' }));
+        h('div', { class: 'hint', text: 'The address of a news feed (RSS or Atom).' }));
     }
 
     // what feeds this widget
@@ -2798,6 +3055,25 @@ class GlassPanesPanel extends HTMLElement {
       box.append(h('button', { class: 'btn sm', onClick: () => this._openDrawer('bind', { id: w.id, slot, def }) }, icon('plus'), def.kind === 'entity' ? (list.length ? 'Change' : 'Choose entity') : 'Add entity'));
     });
 
+    // ---- three tabs under what it shows: Look, When it shows, More (the choice is kept while you pick other widgets)
+    const inUse = !!w.show_when || !!w.flow || !!w.auto_height || w.when_hidden != null;
+    const tab = this._inspTab || 'look';
+    const panels = {}, tabs = h('div', { class: 'seg insptabs', role: 'tablist', 'aria-label': 'Widget settings' });
+    [['look', 'Look'], ['rules', 'When it shows'], ['more', 'More']].forEach(([id, label]) => {
+      panels[id] = h('div', { class: 'insppanel', role: 'tabpanel', id: 'insp-' + id, 'data-insp': id, hidden: id !== tab });
+      tabs.append(h('button', { role: 'tab', id: 'insptab-' + id, class: id === tab ? 'on' : '', 'aria-selected': String(id === tab), 'aria-controls': 'insp-' + id, tabindex: id === tab ? 0 : -1,
+        onClick: () => { this._inspTab = id; this._renderInspector(); const b = this.shadowRoot.getElementById('insptab-' + id); if (b) b.focus(); },
+        onKeyDown: (ev) => {
+          const ids = ['look', 'rules', 'more'], i = ids.indexOf(id), step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+          if (!step) return;
+          ev.preventDefault(); ev.stopPropagation();
+          this._inspTab = ids[(i + step + 3) % 3]; this._renderInspector();
+          const b = this.shadowRoot.getElementById('insptab-' + this._inspTab); if (b) b.focus();
+        } }, label, id === 'rules' && inUse ? h('span', { class: 'tabdot', 'aria-label': ' (has a rule)' }) : null));
+    });
+    box.append(tabs, panels.look, panels.rules, panels.more);
+    box = panels.look;
+
     // ---- Look: named presets from the registry (schema/widgets.json `looks`), shown as picture cards
     const looks = reg.looks || [];
     const dflts = this._optDefaults(w.type);
@@ -2810,7 +3086,7 @@ class GlassPanesPanel extends HTMLElement {
         h('div', { class: 'looks' }, ops.shownLooks(looks, cur, devMode()).map((l) => h('button', { class: 'look' + (l.id === cur ? ' on' : ''), 'data-look': l.id, title: l.label,
           onClick: () => this._patch(w.id, (x) => { const y = ops.withLook(x, looks, l.id, dflts); Object.keys(x).forEach((k) => delete x[k]); Object.assign(x, y); }) },
         lookThumb(w.type, l), h('span', { class: 'name', text: l.label })))),
-        ...(cur ? [] : [h('div', { class: 'hint', text: 'Custom: your fine-tuning matches none of these looks. Pick one to start again from it.' })]));
+        ...(cur ? [] : [h('div', { class: 'hint', text: 'Custom look. Pick a look to start again from it.' })]));
     }
 
     // ---- The basics: the few things people change most. A type with a `basics` list shows only those; others show their usual switches.
@@ -2892,18 +3168,17 @@ class GlassPanesPanel extends HTMLElement {
                 onChange: (ev) => { const v = parseFloat(ev.target.value); setStyle('line_height', isNaN(v) ? null : Math.max(0.8, Math.min(3, v))); } })))),
         ...(w.type !== 'video' ? this._opacityRow(style, setStyle) : [])));
     }
+    box = panels.more;
     box.append(fold('placebox', 'Name, position and size', '_placeOpen',
       h('label', { class: 'lbl', text: 'Name' }), h('input', { class: 'field', id: 'namepick', value: w.name || '', maxlength: 80, onChange: (ev) => this._patch(w.id, (x) => { x.name = ev.target.value; }) }),
       ...(!textual && w.type !== 'video' ? this._opacityRow(style, setStyle) : []),
       h('label', { class: 'lbl', text: 'Position and size' }),
       h('div', { class: 'grid2' }, number('X', rect.x, setBox('x')), number('Y', rect.y, setBox('y')), number('Width', rect.w, setBox('w')), number('Height', rect.h, setBox('h'))),
-      h('div', { class: 'hint', style: 'margin-top:6px', text: (this._grid() ? 'Snaps to a ' + this._grid() + ' px grid when you drag.' : 'Grid is off: drags land on any pixel.') + ' Type a number for an exact spot.' })));
+      h('div', { class: 'hint', style: 'margin-top:6px', text: (this._grid() ? 'Snaps to ' + this._grid() + ' px.' : 'Grid is off: drags land on any pixel.') + ' Type a number for an exact spot.' })));
 
-    // "Show when" and the layout rules: folded away until needed, open by itself when this widget already uses one (or after you opened it)
-    const inUse = !!w.show_when || !!w.flow || !!w.auto_height || w.when_hidden != null;
-    const rules = h('details', { class: 'fold rulesbox', open: inUse || this._rulesOpen === true },
-      h('summary', { onClick: (ev) => { this._rulesOpen = !ev.currentTarget.parentElement.open; } }, h('span', { class: 'lbl', style: 'display:inline;margin:0', text: 'Show when and layout' })));
-    if (w.type === 'video') rules.append(h('div', { class: 'hint', style: 'margin-top:12px', text: 'A looping video is played by the mirror app itself, so it cannot be switched on and off by rules. Put it on its own pane.' }));
+    // "When it shows": the rule and the layout rules, on their own tab
+    const rules = h('div', { class: 'rulesbox' });
+    if (w.type === 'video') rules.append(h('div', { class: 'hint', style: 'margin-top:12px', text: 'Looping videos can’t follow rules. Put the video on its own pane.' }));
     else rules.append(ruleSection(this._ruleCtx(w)));
 
     if (this._boundIds(w.id).length) {
@@ -2911,12 +3186,13 @@ class GlassPanesPanel extends HTMLElement {
       sample.checked = this.edit.sample.has(w.id);
       rules.append(h('label', { class: 'check', style: 'margin-top:12px', title: 'Only for this preview. Nothing is saved.' }, sample, 'Preview with sample data'));
     }
-    box.append(rules);
+    panels.rules.append(rules);
     // colours and sizes that change with the entity's value (only for a widget that has an `entity` slot to look at)
     const slots = ((this.state.registry || {})[w.type] || {}).slots || {};
     const styled = styleRulesSection({ ...this._ruleCtx(w), styleOpen: this._styleOpen === w.id, setStyleOpen: (on) => { this._styleOpen = on ? w.id : null; } }, !!slots.entity && slots.entity.kind === 'entity');
     if (styled) box.append(styled);
     this._moreOptions(box, w);
+    if (!panels.look.childNodes.length) panels.look.append(h('div', { class: 'hint', style: 'margin-top:10px', text: 'This widget has no look to change. Its size and name are under More.' }));
   }
 
   // ---------------------------------------------------------------- "Show when" rules and the preview on/off controls (rules-ui.js draws them)
@@ -2937,7 +3213,7 @@ class GlassPanesPanel extends HTMLElement {
     this._renderForceMenu();
   }
 
-  _cycleForce(id) { const next = { undefined: 'hide', hide: 'show', show: null }[this._forceMap()[id]]; this._setForce(id, next || null); }
+  _cycleForce(id) { const next = { undefined: 'show', show: 'hide', hide: null }[this._forceMap()[id]]; this._setForce(id, next || null); }
 
   // the little eye on a widget's box shows the preview state and whether the widget has a rule
   _syncEye(box, w) {
@@ -2990,9 +3266,9 @@ class GlassPanesPanel extends HTMLElement {
     const pane = this._shownPane();
     if (!pane || !pane.widgets.some((w) => usesRules(w) || w.auto_height)) return document.createDocumentFragment();
     const menu = h('div', { class: 'rulemenu', id: 'rulemenu' });
-    const btn = h('button', { class: 'btn', id: 'forcebtn', title: 'Preview widgets switched on or off. Never saved.', onClick: () => menu.classList.toggle('open') }, icon('eye'), 'Preview on/off');
+    const btn = h('button', { class: 'btn', id: 'forcebtn', title: 'Preview widgets shown or hidden. Not saved.' }, icon('eye'), 'Preview');
     setTimeout(() => this._renderForceMenu(), 0);
-    return h('div', { class: 'menuwrap' }, btn, menu);
+    return this._dropdown(btn, menu);
   }
 
   // a warning when the text could get lost in the background
@@ -3002,7 +3278,7 @@ class GlassPanesPanel extends HTMLElement {
     if (r.level === 'unknown') return h('div', { class: 'hint', style: 'margin-top:8px', text: 'Readability can’t be checked against this kind of background.' });
     if (r.level === 'good') return document.createDocumentFragment();
     return h('div', { class: 'warnbox ' + r.level }, h('b', { text: r.level === 'poor' ? 'Hard to see. ' : 'Might be hard to see. ' }),
-      'This color is only ' + r.ratio + ':1 against the background' + (this.edit.pane.theme ? ' (the ' + THEMES[this.edit.pane.theme].label + ' theme)' : '') + (r.level === 'low' ? ', fine for large text but not for small.' : '.') + ' Try a lighter color, a bigger size or a darker background.');
+      (r.level === 'low' ? 'Too faint for small text (' : 'Too faint (') + r.ratio + ':1 on ' + (this.edit.pane.theme && THEMES[this.edit.pane.theme] ? 'the ' + (THEMES[this.edit.pane.theme].label || this.edit.pane.theme) + ' theme' : 'this background') + '). Try a lighter colour, bigger text or a darker background.');
   }
 
   // ---------------------------------------------------------------- uploaded pictures and videos
@@ -3077,8 +3353,7 @@ class GlassPanesPanel extends HTMLElement {
       h('div', { class: 'row' }, h('button', { class: 'btn sm primary', onClick: () => input.click() }, icon('plus'), 'Upload a cut-out…')),
       input,
       items.length ? h('div', { class: 'media-grid' }, tiles) : h('div', { class: 'hint', style: 'margin-top:8px', text: 'Nothing uploaded yet.' }),
-      h('div', { class: 'hint', text: 'Click a picture to use it: Group (floats in groups, like lily pads), then On top (sits on a group, like a flower), then Edge (stands along the bottom, like grass), then not used. '
-        + 'Small PNG or WebP pictures with see-through backgrounds work best (a few hundred pixels wide keeps the mirror light). Use your own pictures, or ones you have the right to use.' }));
+      h('div', { class: 'hint', text: 'Tap a picture to change its role: In clusters, On top, Edge or Off. Small PNG or WebP files work best. Use pictures you have the right to use.' }));
   }
 
   _mediaPicker(w) {
@@ -3103,8 +3378,8 @@ class GlassPanesPanel extends HTMLElement {
       input,
       items.length ? h('div', { class: 'media-grid' }, tiles) : h('div', { class: 'hint', style: 'margin-top:8px', text: 'Nothing uploaded yet.' }),
       h('div', { class: 'hint', text: kind === 'video'
-        ? 'MP4 (H.264) plays on the widest range of displays. Up to 100 MB. On a phone, this opens your photos or files.'
-        : 'JPEG, PNG, WebP or GIF, up to 25 MB. On a phone, this opens your photos or files.' }));
+        ? 'MP4 (H.264) plays on the most mirrors. Up to 100 MB.'
+        : 'JPEG, PNG, WebP or GIF, up to 25 MB.' }));
   }
 
   // ---------------------------------------------------------------- the Add panel and the entity chooser
@@ -3113,9 +3388,10 @@ class GlassPanesPanel extends HTMLElement {
   _loadWorksWith() {
     if (this._worksWith) return this._worksWith;
     if (!this._worksWithLoading) {
-      this._worksWithLoading = fetch('/glass_panes/schema/works_with.json').then((r) => r.json())
-        .then((j) => { this._worksWith = j.widgets || {}; if (this._addState && this._addState.tab === 'elements') this._renderDrawerList(this._addState); })
-        .catch(() => { this._worksWith = {}; });
+      const redraw = () => { if (this._addState && this._addState.tab === 'elements') this._renderDrawerList(this._addState); };
+      this._worksWithLoading = fetch('/glass_panes/schema/works_with.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then((j) => { this._worksWithError = false; this._worksWith = j.widgets || {}; redraw(); })
+        .catch(() => { this._worksWithError = true; this._worksWithLoading = null; redraw(); });
     }
     return null;
   }
@@ -3166,16 +3442,17 @@ class GlassPanesPanel extends HTMLElement {
           onChange: (ev) => this._setPaneField('background', ev.target.value.toLowerCase() === '#000000' ? null : ev.target.value.toLowerCase()) }),
         h('span', { class: 'hint', text: 'Black keeps the glass a mirror.' })),
       ...this._photoBackgroundFields(pane),
-      h('label', { class: 'lbl', text: 'Brightness' }),
-      h('select', { id: 'brightpick', class: 'field', title: 'Backlight while this pane shows', onChange: (ev) => this._setPaneField('brightness', ev.target.value === '' ? null : parseInt(ev.target.value, 10)) },
-        h('option', { value: '', text: 'Leave as it is' }), [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((n) => h('option', { value: n, selected: pane.brightness === n, text: n + '%' })),
+      h('label', { class: 'lbl', text: 'Brightness while this pane shows' }),
+      h('select', { id: 'brightpick', class: 'field', title: 'Sets the mirror’s brightness when this pane comes up. Moving the mirror’s Brightness slider later wins until the next pane change.', onChange: (ev) => this._setPaneField('brightness', ev.target.value === '' ? null : parseInt(ev.target.value, 10)) },
+        h('option', { value: '', text: 'Use the mirror’s brightness' }), [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((n) => h('option', { value: n, selected: pane.brightness === n, text: n + '%' })),
         pane.brightness != null && pane.brightness % 10 ? h('option', { value: pane.brightness, selected: true, text: pane.brightness + '%' }) : null),
       h('div', { class: 'section', text: 'While you edit and on the mirror' }),
       h('label', { class: 'lbl', text: 'Snap to grid' }),
       h('select', { id: 'gridpick', class: 'field', title: 'Snap size while you drag (kept in this browser)',
         onChange: (ev) => { try { localStorage.setItem('glass_panes_grid', ev.target.value); } catch (e) { /* ignore */ } this._renderInspector(); } },
       ops.GRID_CHOICES.map((n) => h('option', { value: n, selected: this._grid() === n, text: n ? n + ' px' : 'Off (any pixel)' }))),
-      toggle('fadepick', 'Fade', 'Widgets switched by "Show when" fade in and out', !!(pane.motion && pane.motion.widgets === 'fade'), (on) => this._setPaneField('motion', on ? { widgets: 'fade' } : null)),
+      h('div', { class: 'hint', 'data-hint': 'snap', text: 'Drags snap to edges, the middle and other widgets. Hold Alt to place freely. Arrow keys move one step, Shift + arrow one pixel.' }),
+      toggle('fadepick', 'Fade', 'Widgets with a When it shows rule fade in and out', !!(pane.motion && pane.motion.widgets === 'fade'), (on) => this._setPaneField('motion', on ? { widgets: 'fade' } : null)),
       ...(pane.motion && pane.motion.widgets === 'fade' ? [
         h('label', { class: 'lbl', text: 'Fade length' }),
         h('select', { id: 'fadelenpick', class: 'field', title: 'How long a widget takes to fade in or out',
@@ -3221,11 +3498,14 @@ class GlassPanesPanel extends HTMLElement {
         if (wantOne) this._loadPhotoNames(v, true);
       } }));
     if (!folder) {
-      fields.push(h('div', { class: 'hint', text: 'A folder inside a Home Assistant media folder. Full-size photos are fine: they are shrunk before the mirror gets them.' }));
+      fields.push(h('div', { class: 'hint', text: 'A folder in your Home Assistant media. Full-size photos are fine.' }));
       return fields;
     }
+    if (this._photoErrors && this._photoErrors.has(folder)) {
+      fields.push(this._loadFailed('the photos in ' + folder, () => { this._photoErrors.delete(folder); this._loadPhotoNames(folder, false); this._renderInspector(); }));
+    }
     if (mode === 'one') {
-      const names = this._photoNames(folder);
+      const names = this._photoErrors && this._photoErrors.has(folder) ? [] : this._photoNames(folder);
       fields.push(h('select', { id: 'photobgpick', class: 'field', title: 'Which photo', onChange: (ev) => set({ photo: ev.target.value }) },
         names.length ? names.map((n) => opt(n, n, n === bg.photo)) : opt(bg.photo || '', bg.photo || 'Looking in the folder…', true),
         bg.photo && names.length && !names.includes(bg.photo) ? opt(bg.photo, bg.photo + ' (not found)', true) : null));
@@ -3246,7 +3526,7 @@ class GlassPanesPanel extends HTMLElement {
   /** File names in a media folder for the "One photo" list, read once per folder from the slideshow listing. */
   _photoNames(folder) {
     const cache = this._photoNameCache || (this._photoNameCache = new Map());
-    if (!cache.has(folder)) this._loadPhotoNames(folder, false);
+    if (!cache.has(folder) && !(this._photoErrors && this._photoErrors.has(folder))) this._loadPhotoNames(folder, false);
     return cache.get(folder) || [];
   }
 
@@ -3254,6 +3534,7 @@ class GlassPanesPanel extends HTMLElement {
     const cache = this._photoNameCache || (this._photoNameCache = new Map());
     if (cache.has(folder) && !pickFirst) return;
     cache.set(folder, cache.get(folder) || []);
+    if (this._photoErrors) this._photoErrors.delete(folder);
     Promise.resolve(this._hass ? this.ws({ type: 'glass_panes/slideshow/list', folder, w: 128, h: 128 }) : { items: [] })
       .then((r) => {
         const names = (r.names || []).filter((n) => typeof n === 'string');
@@ -3261,11 +3542,15 @@ class GlassPanesPanel extends HTMLElement {
         const bg = this.edit && this.edit.pane.photo_background;
         if (pickFirst && bg && bg.folder === folder && !bg.photo && names.length) this._setPaneField('photo_background', { ...bg, photo: names[0] });
         else if (this.edit && !this.edit.selected.length && this._paneView !== 'add') this._renderInspector();
-      }).catch(() => { /* the list shows the saved name only */ });
+      }).catch(() => {
+        (this._photoErrors || (this._photoErrors = new Set())).add(folder);
+        cache.delete(folder);
+        if (this.edit && !this.edit.selected.length && this._paneView !== 'add') this._renderInspector();
+      });
   }
 
   _renderAddPanel(box) {
-    const D = this._addState || (this._addState = { mode: 'add', docked: true, tab: 'entities', query: '', open: null });
+    const D = this._addState || (this._addState = { mode: 'add', docked: true, tab: 'elements', query: '', open: null });
     D.host = box;
     this._renderDrawer(D);
   }
@@ -3277,7 +3562,7 @@ class GlassPanesPanel extends HTMLElement {
       setTimeout(() => { const q = this.$('inspector').querySelector('input'); if (q) q.focus(); }, 60);
       return;
     }
-    this._drawer = { mode, target, host: this.$('drawer'), tab: 'entities', query: '', open: null };
+    this._drawer = { mode, target, host: this.$('drawer'), tab: mode === 'bind' ? 'entities' : 'elements', query: '', open: null };
     this._renderDrawer(this._drawer);
     this.$('scrim').classList.add('open');
     this.$('drawer').classList.add('open');
@@ -3299,11 +3584,11 @@ class GlassPanesPanel extends HTMLElement {
       h('h2', {}, bind ? 'Choose an entity' : 'Add to this pane', D.docked ? null : h('button', { class: 'btn icon ghost', title: 'Close', onClick: () => this._closeDrawer() }, icon('x'))));
     if (!bind) {
       head.append(h('div', { class: 'seg' },
-        ['elements', 'entities', 'groups'].map((t) => h('button', { class: D.tab === t ? 'on' : '', text: t === 'entities' ? 'Your entities' : t === 'groups' ? 'Groups' : 'Widgets', onClick: () => { D.tab = t; this._renderDrawer(D); } }))));
+        ['elements', 'entities', 'groups'].map((t) => h('button', { class: D.tab === t ? 'on' : '', text: t === 'entities' ? 'By entity' : t === 'groups' ? 'Saved sets' : 'Widgets', onClick: () => { D.tab = t; this._renderDrawer(D); } }))));
     }
     if (!bind && D.docked) {
       head.prepend(h('button', { class: 'btn sm ghost backlink', id: 'panelink', onClick: () => { this._paneView = 'pane'; this._renderInspector(); } }, '← This pane'));
-      head.append(h('div', { class: 'hint', text: 'Drag to move, corners to resize, shift-click to pick several. The dashed line is the safe zone.' }));
+      head.append(h('div', { class: 'hint', text: 'Drag to move. Drag a corner to resize.' }));
     }
     if (D.tab === 'entities') head.append(search);
     dr.append(head, h('div', { class: 'list', style: D.docked ? 'padding: 0' : '' }));
@@ -3315,8 +3600,9 @@ class GlassPanesPanel extends HTMLElement {
     if (!list) return;
     list.textContent = '';
     if (D.tab === 'groups') {
+      if (!this.state.groups && this._groupsError) { list.append(this._loadFailed('saved sets', () => this._loadGroups())); return; }
       if (!this.state.groups) { this._loadGroups(); list.append(h('div', { class: 'hint', style: 'padding:8px 6px', text: 'Loading…' })); return; }
-      if (!this.state.groups.length) list.append(h('div', { class: 'hint', style: 'padding:8px 6px', text: 'No groups yet. Select two or more widgets, then press Save as a group in the panel on the right.' }));
+      if (!this.state.groups.length) list.append(h('div', { class: 'hint', style: 'padding:8px 6px', text: 'No saved sets yet. Pick two or more widgets, then press Save as a set.' }));
       this.state.groups.forEach((g) => list.append(h('div', { class: 'row', 'data-group': g.id },
         h('button', { class: 'tile grow', onClick: () => this._dropGroup(g) }, h('b', { text: g.name }), h('span', { class: 'sub', text: g.widgets.length + (g.widgets.length === 1 ? ' widget' : ' widgets') })),
         h('button', { class: 'btn sm ghost danger', title: 'Delete this group', onClick: () => this._deleteGroup(g) }, icon('trash')))));
@@ -3328,7 +3614,8 @@ class GlassPanesPanel extends HTMLElement {
       const cat = D.cat || 'all';
       list.append(h('div', { class: 'cats' }, WIDGET_GROUPS.map(([id, label]) => h('button', { class: 'catchip' + (cat === id ? ' on' : ''), 'data-cat': id, text: label,
         onClick: () => { D.cat = id; this._renderDrawerList(D); } }))));
-      const ww = this._loadWorksWith();
+      const ww = this._worksWithError ? null : this._loadWorksWith();
+      if (this._worksWithError) list.append(this._loadFailed('which integrations feed each widget', () => { this._worksWithError = false; this._loadWorksWith(); this._renderDrawerList(D); }));
       const cards = h('div', { class: 'wcards' });
       ops.catalogueEntries(this.state.registry).filter((e) => e.box && (cat === 'all' || widgetGroup(e.type, this.state.registry[e.type]) === cat)).forEach((e) => {
         const prev = h('span', { class: 'wprev', 'aria-hidden': 'true' });
@@ -3336,7 +3623,7 @@ class GlassPanesPanel extends HTMLElement {
           h('button', { class: 'tile', 'data-type': e.type, title: 'Add ' + e.label + ' to this pane', onClick: () => this._addWidget(e.type, e.label) },
             prev, h('b', { text: e.label }), h('span', { class: 'sub', text: ELEMENT_INFO[e.type] || e.description })));
         const links = (ww && ww[e.type]) || [];
-        if (e.needs) card.append(h('div', { class: 'needs' }, h('span', { text: 'Uses ' + e.needs + '.' }),
+        if (e.needs) card.append(h('div', { class: 'needs' }, h('span', { text: 'Needs ' + e.needs + '.' }),
           ...(links.length ? [h('span', { text: ' Get one from ' }), ...links.flatMap((l, i) => [i ? h('span', { text: i === links.length - 1 ? ' or ' : ', ' }) : null,
             h('a', { href: l.url, target: '_blank', rel: 'noopener', title: l.gives, text: l.name + (l.source === 'hacs' ? ' (HACS)' : '') })].filter(Boolean)), h('span', { text: '.' })] : [])));
         cards.append(card);

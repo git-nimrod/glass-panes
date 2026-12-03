@@ -36,6 +36,8 @@ panes on the Android mirror are built on, and Kiln, the Glassworks web installer
 - A Mirror 1.1, and a way to its U-Boot prompt: the case open and a USB-to-serial (UART) adapter on its console. This is the
   most difficult step; it is covered by [gouda-percha's guide](https://failedattempts.neocities.org/) and LemonadeMirror's
   [Stop at the U-Boot prompt](https://github.com/ikiiftekhar2/lemonademirror/blob/main/docs/06-flash-image.md#1-stop-at-the-u-boot-prompt).
+- You don't need to install LemonadeMirror first. The lemon glass VPY image already includes it, and the flasher writes both
+  together. You only use LemonadeMirror's guide to reach the U-Boot prompt.
 - A USB cable from the mirror's micro-USB port to your computer.
 - A Windows, Mac or Linux computer with about 20 GB free for the backup.
 - Your Wi-Fi name and password.
@@ -99,7 +101,7 @@ does not include Lululemon's files), sets itself up and restarts once. Then it s
 
 ## Pair it
 
-1. In Home Assistant, open **Lemon Glass Panes** in the sidebar, then the **Mirrors** tab, then **Add mirror**.
+1. In Home Assistant, open **Lemon Glass Panes** in the sidebar and press **Add mirror** in the top bar.
 2. On the new mirror's card, press **Pair with a code** and type the code and the address the mirror shows (`<address>:8099`).
 3. The mirror loads your pane.
 
@@ -119,8 +121,8 @@ one before. You can also run the install command again at any time.
 |---|---|
 | Panes, brightness, screen on and off, reload | Yes |
 | Pairing with a code | Yes |
-| Presence from the camera (numbers only, never a picture) | Yes, dim rooms too. Another presence sensor can count as well (**Also use a sensor** on the mirror's Settings page) |
-| Swipe between panes | Yes, switched on from Home Assistant (**Gestures** on the mirror's Settings page). See below if swipes go the wrong way |
+| Presence from the camera (numbers only, never a picture) | Yes, dim rooms too. Another presence sensor can count as well (**Also use a sensor** on the mirror's page) |
+| Swipe between panes | Yes, switched on from Home Assistant (**Gestures** on the mirror's page). See below if swipes go the wrong way |
 | Voice timers and follow-up questions | Yes, with voice on |
 | Turning the screen, a picture of the screen for Home Assistant | Yes |
 | Speaker as a Home Assistant media player | Yes |

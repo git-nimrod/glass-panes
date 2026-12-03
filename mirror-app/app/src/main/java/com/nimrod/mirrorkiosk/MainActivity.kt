@@ -302,6 +302,8 @@ class MainActivity : Activity() {
         }
         // low (10) or worse: the hidden panes kept for quick swiping go first
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) native?.trim("android trim level " + level)
+        // and the pose model rests for two minutes: swipes go on by the motion rules alone
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) PoseCheck.rest(120_000)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

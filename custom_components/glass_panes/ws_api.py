@@ -243,10 +243,12 @@ async def ws_mirror_presence(hass: HomeAssistant, connection, msg: dict[str, Any
     Required("type"): f"{DOMAIN}/mirror/tune", Required("display_id"): str,
     schema_lib.Optional("scans"): int, schema_lib.Optional("vscans"): int, schema_lib.Optional("hold"): int,
     schema_lib.Optional("thr"): int, schema_lib.Optional("fps"): int, schema_lib.Optional("report"): int,
+    schema_lib.Optional("zone_floor"): int, schema_lib.Optional("zone_top"): int, schema_lib.Optional("zone_left"): int,
+    schema_lib.Optional("zone_right"): int, schema_lib.Optional("tall"): int,
 })
 @websocket_api.async_response
 async def ws_mirror_tune(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    values = {k: msg[k] for k in ("scans", "vscans", "hold", "thr", "fps", "report") if k in msg}
+    values = {k: msg[k] for k in ("scans", "vscans", "hold", "thr", "fps", "report", "zone_floor", "zone_top", "zone_left", "zone_right", "tall") if k in msg}
     _send_mirror(connection, msg, *await _manager(hass).mirror_tune(msg["display_id"], values))
 
 
@@ -262,12 +264,14 @@ async def ws_mirror_swipe_panes(hass: HomeAssistant, connection, msg: dict[str, 
 @websocket_api.websocket_command({
     Required("type"): f"{DOMAIN}/mirror/gesture_tune", Required("display_id"): str, schema_lib.Optional("arms"): bool,
     schema_lib.Optional("hands"): bool, schema_lib.Optional("sensitivity"): str, schema_lib.Optional("rotation"): int,
-    schema_lib.Optional("mirrored"): bool,
+    schema_lib.Optional("mirrored"): bool, schema_lib.Optional("band"): int, schema_lib.Optional("close_only"): bool,
+    schema_lib.Optional("up_down"): str, schema_lib.Optional("up_down_panes"): list, schema_lib.Optional("transition"): str,
+    schema_lib.Optional("arrows"): bool, schema_lib.Optional("pose_check"): bool,
 })
 @websocket_api.async_response
 async def ws_mirror_gesture_tune(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """Swipe tuning: arm and hand swipes on or off, sensitivity, how the mirror's camera picture is turned."""
-    values = {k: msg[k] for k in ("arms", "hands", "sensitivity", "rotation", "mirrored") if k in msg}
+    values = {k: msg[k] for k in ("arms", "hands", "sensitivity", "rotation", "mirrored", "band", "close_only", "up_down", "up_down_panes", "transition", "arrows", "pose_check") if k in msg}
     _send_mirror(connection, msg, *await _manager(hass).mirror_gesture_tune(msg["display_id"], values))
 
 

@@ -16,5 +16,6 @@ SIGNAL_DISPLAY_ADDED = f"{DOMAIN}_display_added"
 SIGNAL_DISPLAY_UPDATED = f"{DOMAIN}_display_updated"
 SIGNAL_DISPLAY_REMOVED = f"{DOMAIN}_display_removed"
 SIGNAL_PANES_CHANGED = f"{DOMAIN}_panes_changed"
+SIGNAL_GESTURE = f"{DOMAIN}_gesture"            # (display_id, gesture): a mirror says a gesture was made
 
 DEFAULT_PANE = "mirror"

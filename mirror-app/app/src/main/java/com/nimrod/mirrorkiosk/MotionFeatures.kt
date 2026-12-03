@@ -19,6 +19,9 @@ object MotionFeatures {
         val changed: Int, val cx: Int, val cy: Int,
         val minX: Int, val maxX: Int, val minY: Int, val maxY: Int,
         val shift: Int, val upper: Int,
+        /** How much a square moves when nothing happens: the mean change left over after the shift, in tenths of a brightness
+         *  step, over the squares that did NOT count as changed. The camera's own noise in this light. */
+        val noise: Int = 0,
     ) {
         fun row(tMs: Int, segment: Int): IntArray = intArrayOf(tMs, segment, changed, cx, cy, minX, maxX, minY, maxY, shift, upper)
     }
@@ -45,25 +48,29 @@ object MotionFeatures {
      * Compare two grids. The whole room getting brighter or darker (a lamp, a cloud, the screen itself lighting up) moves every square
      * by the same amount, so that shift is taken out first; a square counts as changed when it moved more than [thr] beyond it.
      */
-    fun compare(prev: IntArray, cur: IntArray, thr: Int, gw: Int = GW, gh: Int = GH): Look {
+    fun compare(prev: IntArray, cur: IntArray, thr: Int, gw: Int = GW, gh: Int = GH, mask: BooleanArray? = null): Look {
         var shift = 0
         for (i in cur.indices) shift += cur[i] - prev[i]
         shift /= maxOf(1, cur.size)
         var changed = 0; var sx = 0L; var sy = 0L; var upper = 0
+        var quietSum = 0L; var quietN = 0
         var minX = gw; var maxX = -1; var minY = gh; var maxY = -1
         for (gy in 0 until gh) for (gx in 0 until gw) {
             val i = gy * gw + gx
-            if (abs(cur[i] - prev[i] - shift) <= thr) continue
+            if (mask != null && !mask[i]) continue                  // outside the zone (PresenceZone): not looked at
+            val moved = abs(cur[i] - prev[i] - shift)
+            if (moved <= thr) { quietSum += moved; quietN++; continue }
             changed++; sx += gx; sy += gy
             if (gy < gh / 2) upper++
             if (gx < minX) minX = gx; if (gx > maxX) maxX = gx
             if (gy < minY) minY = gy; if (gy > maxY) maxY = gy
         }
-        if (changed == 0) return Look(0, -1, -1, -1, -1, -1, -1, shift, 0)
+        val noise = if (quietN > 0) (quietSum * 10 / quietN).toInt() else 0
+        if (changed == 0) return Look(0, -1, -1, -1, -1, -1, -1, shift, 0, noise)
         // centre of the changed squares, 0-1000 across the grid (square centres, so one square at x = 0 is 1000 * 0.5 / gw)
         val cx = ((sx * 2 + changed) * 1000 / (2L * changed * gw)).toInt()
         val cy = ((sy * 2 + changed) * 1000 / (2L * changed * gh)).toInt()
-        return Look(changed, cx, cy, minX, maxX, minY, maxY, shift, upper)
+        return Look(changed, cx, cy, minX, maxX, minY, maxY, shift, upper, noise)
     }
 
     /** "cpu  user nice system idle iowait irq softirq ..." from /proc/stat: (busy ticks, total ticks), or null if it does not parse. */
