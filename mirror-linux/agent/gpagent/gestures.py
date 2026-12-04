@@ -248,6 +248,13 @@ def step(panes: list[str], current: str | None, forward: bool) -> str | None:
     return panes[(panes.index(current) + (1 if forward else -1)) % len(panes)]
 
 
+def existing(panes: list[str], known: list[str] | None) -> list[str]:
+    """`panes` without the ones Home Assistant no longer has (`known`: the display select's options). A pane deleted after it went into
+    the swipe list stayed in the saved list, and a swipe that landed on it was refused, so the kiosk got stuck at that end of the
+    list. Unknown `known` (Home Assistant not reached) keeps the list as it is. Same as Gestures.existing in the Android app."""
+    return list(panes) if not known else [p for p in panes if p in known]
+
+
 def display_of(url: str) -> str | None:
     """The display id in the page address (?display=...)."""
     try:
@@ -361,7 +368,12 @@ class Gestures:
         try:
             code, raw = self._http("GET", f"{base}/api/states/{entity}", None, token)
             state = json.loads(raw.decode() or "{}") if 200 <= code < 300 else {}
-            panes = self.panes() or list((state.get("attributes") or {}).get("options") or [])
+            known = list((state.get("attributes") or {}).get("options") or [])
+            chosen = self.panes()
+            kept = existing(chosen, known)
+            if len(kept) < len(chosen):
+                self._log("gesture", "swipe: skipping panes Home Assistant no longer has: " + ", ".join(p for p in chosen if p not in kept))
+            panes = kept if chosen else known
             target = step(panes, state.get("state"), forward)
             if target is None:
                 return

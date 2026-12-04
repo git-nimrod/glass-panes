@@ -905,6 +905,7 @@ function parseGame(s, time, dayOnly) {
   return {
     kind, name: a.team_name, opp: a.opponent_name, logo: a.team_logo, ologo: a.opponent_logo, ts: a.team_score, os: a.opponent_score, abbr: a.team_abbr, oabbr: a.opponent_abbr, ocolor: (a.opponent_colors || [])[0],
     win: a.team_winner, color: (a.team_colors || [])[0], tv: a.tv_network, t: new Date(t), clock: a.clock, period: a.quarter != null ? a.quarter : a.period, home: a.team_homeaway === 'home',
+    series: typeof a.series_summary === 'string' ? a.series_summary.trim() : '',
   };
 }
 
@@ -925,6 +926,7 @@ function sports(ctx) {
   const o = ctx.opts, teams = asList(ctx.slots.teams), S = ctx.style.size || 32, T = ctx.time;
   const vs = (g) => (g.home ? 'vs' : '@');
   const showLogos = o.show_logos !== false;
+  const series = (g) => (o.show_series !== false && g.series ? g.series : '');
   // no logo, or one that fails: a badge with the team's letters in its colour
   const badge = (ab, c) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 99 99"><circle cx="50" cy="50" r="48" fill="' +
     (/^#\w{3,6}$/.test(c) ? c : '#555') + '"/><text x="50" y="62" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="30" fill="#fff">' + String(ab || '?').replace(/\W/g, '').slice(0, 4) + '</text></svg>');
@@ -937,7 +939,8 @@ function sports(ctx) {
   };
   const render = async () => {
     const list = await Promise.all(teams.map((t) => ctx.data.state(t)));
-    const games = list.map((s) => parseGame(s, T, o.game_day_only === true)).filter(Boolean);
+    // a team with no game or an odd sensor is skipped, never blanking the rest (#21)
+    const games = list.map((s) => { try { return parseGame(s, T, o.game_day_only === true); } catch (e) { return null; } }).filter(Boolean);
     const order = { live: 0, final: 1, tonight: 2, next: 3 };
     games.sort((a, b) => order[a.kind] - order[b.kind] || a.t - b.t);
     const now = games.filter((g) => g.kind !== 'next');
@@ -957,6 +960,7 @@ function sports(ctx) {
           line.appendChild(el('span', 'gp-live', '● '));
           line.appendChild(document.createTextNode(g.name + ' ' + g.ts + '–' + g.os + ' ' + g.opp + (periodText(g) ? '  ·  ' + periodText(g) : '')));
         } else line.appendChild(document.createTextNode(g.name + ' play at ' + T.shortTime(g.t)));
+        if (series(g)) line.appendChild(el('span', 'gp-dim', '  ·  ' + series(g)));
         ctx.root.appendChild(line);
       });
       return;
@@ -975,6 +979,7 @@ function sports(ctx) {
             played ? String(r[2]) : k === 0 ? (T.sameDay(g.t, new Date()) ? todayWord(T, g.t) : T.parts(g.t).wd.slice(0, 3)) : T.ampm(g.t)));
         });
         if (g.kind === 'live') box.appendChild(el('div', 'gp-boxlive', '● ' + liveText(g)));
+        if (series(g)) box.appendChild(el('div', 'gp-boxseries gp-dim', series(g)));
         ctx.root.appendChild(box);
       });
       return;
@@ -1003,6 +1008,7 @@ function sports(ctx) {
       head.appendChild(document.createTextNode(o.verbose_text
         ? (g.kind === 'final' ? (g.win ? g.name + ' win' : g.name + ' lose') + ' · Final' : g.kind === 'live' ? liveText(g) : g.name + ' play at ' + T.shortTime(g.t))
         : (g.kind === 'final' ? 'Final' : g.kind === 'live' ? liveText(g) : todayWord(T, g.t) + ' · ' + T.ampm(g.t))));
+      if (series(g)) head.appendChild(el('span', 'gp-series', ' · ' + series(g)));
       if (o.head_top) {
         const blk = el('div', 'gp-gtop');
         blk.appendChild(head);
@@ -1017,7 +1023,14 @@ function sports(ctx) {
       stack.appendChild(row);
     });
     // only "vs" games (nothing scored yet): pull the two logos in close. With scores in the list the middle keeps its width so the columns line up.
-    if (stack.children.length && now.slice(0, max).every((g) => g.kind === 'tonight')) stack.classList.add('gp-tight');
+    const tight = now.slice(0, max).every((g) => g.kind === 'tonight');
+    if (stack.children.length && tight) stack.classList.add('gp-tight');
+    // head_top rows pack right: every middle as wide as the widest, so "vs" rows line up with scores (#19)
+    if (o.head_top && !tight) {
+      const mids = [...stack.querySelectorAll('.gp-mid')];
+      const widest = Math.max(0, ...mids.map((m) => m.offsetWidth));
+      if (widest > 0) mids.forEach((m) => { m.style.minWidth = widest + 'px'; });
+    }
     if (o.show_next !== false) {
       nexts.slice(0, 2).forEach((g) => {
         ctx.root.appendChild(el('div', 'gp-next gp-dim', 'Next: ' + g.name + ' ' + vs(g) + ' ' + g.opp + ' · ' + T.dayTime(g.t)));

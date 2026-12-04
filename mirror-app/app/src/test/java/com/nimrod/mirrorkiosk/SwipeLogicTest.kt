@@ -241,6 +241,22 @@ class SwipeLogicTest {
         assertEquals(emptyList<Int>(), (0 until 8).map { i -> val p = 250 + 500 * i / 7; lamp.update(i * 67L, 600, p, 0, 1000, true, 900) }.filter { it != 0 } + still(lamp, 469, up = 900))
     }
 
+    /** Read from the tested mirror on Dec 3: with the pose check on, his cleanest sweeps began at the picture's side (93-98 % across)
+     *  and the middle-half band turned every one away as "outside". The pose check already holds the person to the middle. */
+    @Test fun withThePoseCheckASweepMayBeginAtThePicturesSide() {
+        fun fromTheSide(s: SwipeLogic.Swipes) = (0 until 8).map { i -> val p = 900 - 600 * i / 7; s.update(i * 67L, 60, p, p - 40, p + 40, false, 900) }.filter { it != 0 } + still(s, 469, up = 900)
+        // no pose check, the middle half: outside
+        val plain = SwipeLogic.Swipes(tuning = SwipeLogic.Tuning(band = 50))
+        assertEquals(emptyList<Int>(), fromTheSide(plain))
+        assertEquals(1, plain.arm.misses["outside"])
+        // the pose check vouching: it counts
+        assertEquals(listOf(-1), fromTheSide(SwipeLogic.Swipes(tuning = SwipeLogic.Tuning(band = 50, standing = 426))))
+        // an area the person marked in gesture setup still holds
+        val marked = SwipeLogic.Swipes(tuning = SwipeLogic.Tuning(band = 50, standing = 426, bandLo = 200, bandHi = 800))
+        assertEquals(emptyList<Int>(), fromTheSide(marked))
+        assertEquals(1, marked.arm.misses["outside"])
+    }
+
     @Test fun aGapBreaksTheStroke() {
         val d = SwipeLogic.Detector()
         d.update(0, 30, 200); d.update(67, 30, 300)
@@ -272,6 +288,14 @@ class SwipeLogicTest {
         assertEquals("ang", Gestures.step(list, "camera_test", next = true))     // not in the list: start at the first
         assertEquals("radar_test", Gestures.step(list, null, next = false))
         assertNull(Gestures.step(emptyList(), "ang", next = true))
+        // a pane deleted in Home Assistant after it went into the list is skipped, so neither end of the list gets stuck on it
+        val saved = listOf("ang", "morning", "house", "demo_mara_minimal")
+        val kept = Gestures.existing(saved, listOf("house", "mirror", "ang", "morning"))
+        assertEquals(listOf("ang", "morning", "house"), kept)
+        assertEquals("ang", Gestures.step(kept, "house", next = true))
+        assertEquals("house", Gestures.step(kept, "ang", next = false))
+        assertEquals(saved, Gestures.existing(saved, null))                       // Home Assistant not reached: keep the list
+        assertEquals(emptyList<String>(), Gestures.existing(listOf("gone"), listOf("ang")))
         assertEquals(listOf("ang", "morning"), Gestures.parsePanes("ang, morning"))
         assertEquals(emptyList<String>(), Gestures.parsePanes(""))
         assertNull(Gestures.parsePanes("Ang"))

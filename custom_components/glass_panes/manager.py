@@ -348,7 +348,28 @@ class Manager:
                     return "it is showing on " + ", ".join(users) + "; switch those displays first"
             await self.pane_store.async_remove(pane_id)
         async_dispatcher_send(self.hass, SIGNAL_PANES_CHANGED)
+        if pane_id not in self.shipped:                                  # a shipped pane comes back, so a list naming it stays right
+            self.hass.async_create_task(self.prune_swipe_lists())
         return None
+
+    async def prune_swipe_lists(self) -> None:
+        """Take panes Home Assistant no longer has out of every mirror's swipe lists. The lists live on the mirror, so a deleted pane
+        stayed in them, and a swipe that landed on it was refused: the mirror got stuck at that end of the list. A mirror that does not
+        answer now is skipped (its app skips such panes too, from app 1.1.1)."""
+        known = self.pane_ids()
+        for display_id, record in list(self.display_store.displays.items()):
+            if not record.get("endpoint"):
+                continue
+            problem, status = await self.mirror_status(display_id)
+            if problem:
+                continue
+            fixes = mirror_lib.stale_swipe_lists(status, known)
+            if "panes" in fixes:
+                await self.mirror_swipe_panes(display_id, fixes["panes"])
+            if "up_down_panes" in fixes:
+                await self.mirror_gesture_tune(display_id, {"up_down_panes": fixes["up_down_panes"]})
+            if fixes:
+                LOGGER.info("Removed deleted panes from the swipe lists of display %s", display_id)
 
     async def set_pane_bindings(self, pane_id: Any, mapping: Any) -> list[str]:
         """Replace the entities bound to ONE pane (widget id -> slot -> entity). Every other pane's bindings are left exactly as they are.

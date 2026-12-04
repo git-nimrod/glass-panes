@@ -335,14 +335,20 @@ object SwipeLogic {
         private val edge = if (tuning.standing != null) -1 else 50
         private val hard = tuning.standing?.let { (320 * maxOf(1.0, it / 350.0)).toInt().coerceAtMost(600) } ?: 320
         private val body = if (tuning.standing != null) hard else 100
+        // where a sideways sweep may begin. With the pose check vouching, the person was already checked to be standing in the middle
+        // of the zone, and close up their arm starts out at the picture's side (tested mirror, Dec 3: every clean sweep began 93-98 %
+        // across and was turned away as "outside" against the middle-half band, while 0 of 55 sweeps counted). A swipe area the person
+        // marked in gesture setup still holds.
+        private val startLo = if (tuning.standing != null && !marked) 0 else bandLo
+        private val startHi = if (tuning.standing != null && !marked) 1000 else bandHi
         val arm = Detector(name = "arm", minTravel = ((tuning.armTravel ?: 350) * travel).toInt(), maxMs = armMs, gate = gate,
-            maxChanged = body, hardMax = hard, edge = edge, bandLo = bandLo, bandHi = bandHi, minPeak = peak)
+            maxChanged = body, hardMax = hard, edge = edge, bandLo = startLo, bandHi = startHi, minPeak = peak)
         /** Hand flicks: small and quick, at chest height. The mirror no longer uses them (owner, Dec 2: "a more robust set for major
          *  movements"); the detector stays for the Linux kiosk's parity cases and runs only when [Tuning.hands] is on. */
         val hand = Detector(name = "hand", minLooks = 3, minChanged = 2, maxChanged = 40, hardMax = 60, minTravel = ((tuning.handTravel ?: 200) * travel).toInt(),
             maxMs = ((tuning.handMs ?: 800) * time).toLong(), repeatMs = 900, turnBack = 60,
             gate = if (tuning.hands) gate else Gate(),
-            edge = edge, bandLo = bandLo, bandHi = bandHi, minPeak = peak)
+            edge = edge, bandLo = startLo, bandHi = startHi, minPeak = peak)
         /**
          * Up and down (owner, Dec 2): the same detector along the upright picture's height. A third of the height within 0.8 s, and
          * it must stop or come back ([Detector.stallCounts] off): raising a hand and then doing something else with it is not a

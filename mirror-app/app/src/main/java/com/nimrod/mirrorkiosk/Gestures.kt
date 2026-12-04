@@ -231,6 +231,12 @@ object Gestures {
         return list[(i + (if (next) 1 else -1) + list.size) % list.size]
     }
 
+    /** [list] without the panes Home Assistant no longer has ([known]: the display select's options). A pane deleted after it was put
+     *  in a swipe list stays in the mirror's saved list, and a swipe that lands on it is refused, which leaves the mirror stuck at that
+     *  end of the list. Unknown [known] (Home Assistant not reached) keeps the list as it is. */
+    fun existing(list: List<String>, known: List<String>?): List<String> =
+        if (known.isNullOrEmpty()) list else list.filter { it in known }
+
     /** A pane the mirror switched to itself that Home Assistant has not heard about yet (it could not be reached). The native client
      *  keeps showing it, and it is reported again every 15 s until Home Assistant takes it or a newer swipe replaces it. */
     @Volatile var pending: String? = null; private set
@@ -257,7 +263,10 @@ object Gestures {
         thread(isDaemon = true, name = "gesture-swipe") {
             try {
                 val sel = host?.selectState() ?: try { selectState(base, token, "select.glass_panes_$display") } catch (e: Exception) { null }
-                val steps = list.ifEmpty { if (all) ((sel?.get("attributes") as? Map<*, *>)?.get("options") as? List<*>)?.filterIsInstance<String>() ?: emptyList() else emptyList() }
+                val known = ((sel?.get("attributes") as? Map<*, *>)?.get("options") as? List<*>)?.filterIsInstance<String>()
+                val kept = existing(list, known)
+                if (kept.size < list.size) Kiosk.log("gesture", "swipe: skipping panes Home Assistant no longer has: " + (list - kept.toSet()).joinToString(", "))
+                val steps = if (list.isEmpty()) (if (all) known ?: emptyList() else emptyList()) else kept
                 val target = step(steps, Kiosk.shownPane.ifEmpty { sel?.get("state") as? String ?: "" }, next)
                     ?: run { Kiosk.log("gesture", "swipe: no panes chosen for this direction"); return@thread }
                 host?.showLocal(target)

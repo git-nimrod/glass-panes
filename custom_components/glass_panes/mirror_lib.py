@@ -51,6 +51,26 @@ def swipe_panes(value: Any) -> list[str] | None:
         if item not in out:
             out.append(item)
     return out
+
+
+def stale_swipe_lists(status: Any, known: Any) -> dict[str, list[str]]:
+    """The swipe lists a mirror keeps that name panes Home Assistant no longer has (one deleted after it went into a list), each
+    without those panes: {"panes": [...]} for sideways, {"up_down_panes": [...]} for up and down. A list left empty is not offered:
+    an empty sideways list means "every pane", which is not what the person chose. {} when nothing needs fixing."""
+    if not isinstance(status, dict) or not status.get("ok"):
+        return {}
+    known = set(known or ())
+    sideways = ((status.get("presence") or {}).get("settings") or {}).get("swipe_panes")
+    up_down = (((status.get("gesture") or {}).get("tuning")) or {}).get("up_down_panes")
+    out: dict[str, list[str]] = {}
+    for name, current in (("panes", sideways), ("up_down_panes", up_down)):
+        if isinstance(current, list):
+            kept = [p for p in current if p in known]
+            if kept and len(kept) < len(current):
+                out[name] = kept
+    return out
+
+
 BRIGHTNESS_RANGE = (0, 100)
 
 # The Settings page and the device page offer named choices instead of the raw numbers above (which stay under Advanced and in the

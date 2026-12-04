@@ -371,8 +371,19 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
         override fun onMeasure(widthSpec: Int, heightSpec: Int) {
             super.onMeasure(widthSpec, heightSpec)
             if (MeasureSpec.getMode(heightSpec) != MeasureSpec.EXACTLY && lineBox > 0f) {
-                setMeasuredDimension(measuredWidth, if (text.isEmpty()) 0 else Math.round(lineCount * lineBox))
+                setMeasuredDimension(measuredWidth, if (text.isEmpty()) 0 else Math.max(Math.round(lineCount * lineBox), lastGlyphBottom()))
             }
+        }
+
+        /**
+         * Where the last line's descenders end, inside this view. A font taller than its line box (Source Serif 4 at 1.12, say) draws
+         * them below lines x line-height; the browser lets them hang out of the box, but a view cuts off what is outside it, so the
+         * view is made that much taller (#18). 0 before the text is laid out.
+         */
+        private fun lastGlyphBottom(): Int {
+            val l = layout ?: return 0
+            if (l.lineCount == 0) return 0
+            return Math.ceil((l.getLineBaseline(l.lineCount - 1) + paint.fontMetrics.descent).toDouble()).toInt()
         }
     }
 

@@ -173,13 +173,39 @@ class NativePaneHost(
         client.start()
     }
 
-    override fun onPane(pane: Map<String, Any?>, bindings: Map<String, Any?>, display: Map<String, Any?>) {
-        val why = NativeSupport.paneProblem(pane, client.fonts) ?: fetchFonts(pane)
+    /** A pane handed to the web player for a reason that can pass (a font not fetched, a drawing failure): asked again a little later,
+     *  so a pane saved at the wrong moment does not stay in the web player until something else is pushed. */
+    @Volatile private var lastPane: Triple<Map<String, Any?>, Map<String, Any?>, Map<String, Any?>>? = null
+    private var retries = 0
+    private val retry = Runnable {
+        val p = lastPane ?: return@Runnable
+        if (!active || !parked || (p.first.str("id") ?: "") != Kiosk.shownPane) return@Runnable
+        Kiosk.log("native", "trying " + Kiosk.shownPane + " natively again")
+        kotlin.concurrent.thread(name = "pane-retry", isDaemon = true) { onPane(p.first, p.second, p.third, again = true) }
+    }
+    private fun retryLater() {
+        if (retries >= RETRIES) return
+        retries++
+        Kiosk.main.removeCallbacks(retry)
+        Kiosk.main.postDelayed(retry, RETRY_MS * retries)
+    }
+
+    override fun onPane(pane: Map<String, Any?>, bindings: Map<String, Any?>, display: Map<String, Any?>) = onPane(pane, bindings, display, again = false)
+
+    private fun onPane(pane: Map<String, Any?>, bindings: Map<String, Any?>, display: Map<String, Any?>, again: Boolean) {
+        lastPane = Triple(pane, bindings, display)
+        val fixed = NativeSupport.paneProblem(pane, client.fonts)          // the pane itself: the same answer every time
+        val why = fixed ?: fetchFonts(pane)
         val boxes = if (why == null) NativeSupport.islands(pane, client.fonts) else emptyMap()
         Kiosk.main.post {
             if (!active) return@post
+            if (!again) { retries = 0; Kiosk.main.removeCallbacks(retry) }   // a new pane or a new save: a fresh set of tries
             settle()
-            if (why != null) { Kiosk.shownPane = pane.str("id") ?: ""; park("pane '" + Kiosk.shownPane + "' needs the web player: " + why); return@post }
+            if (why != null) {
+                Kiosk.shownPane = pane.str("id") ?: ""; park("pane '" + Kiosk.shownPane + "' needs the web player: " + why)
+                if (fixed == null) retryLater()
+                return@post
+            }
             if (parked) {                          // back from the web player: close its page first, so its memory is free before we draw
                 parked = false
                 Kiosk.log("native", "native again for " + (pane.str("id") ?: "?"))
@@ -209,6 +235,7 @@ class NativePaneHost(
                 // a native drawing bug (or a call this Android version lacks) must never take the app down: hand the pane to the web player and say what happened
                 val at = e.stackTrace.take(3).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber }
                 park("drawing failed: " + e.javaClass.simpleName + ": " + (e.message ?: "") + " at " + at)
+                retryLater()                                        // the data that tripped it may have changed by then
                 return@post
             }
             view.visibility = View.VISIBLE
@@ -274,6 +301,8 @@ class NativePaneHost(
     companion object {
         /** Panes kept built: the one on screen plus two hidden (each pane is a few MB of views and pictures; the mirror has ~950 MB). */
         const val KEEP = 3
+        const val RETRIES = 3            // a pane parked for a reason that can pass is tried again after 30, 60 and 90 s
+        const val RETRY_MS = 30_000L
         const val FADE_MS = 320L
         const val SLIDE_MS = 360L
         private val COMMON_WEIGHTS = listOf(300, 400, 500, 600, 700)

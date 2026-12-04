@@ -155,6 +155,8 @@ export class PaneRenderer {
     if (st.uppercase) s.textTransform = 'uppercase';
     if (st.letter_spacing != null) s.letterSpacing = st.letter_spacing + 'px';
     s.lineHeight = st.line_height || LINE_HEIGHT[type] || 1.3;
+    // also for lines with their own line height (.gp-headline)
+    if (st.line_height) s.setProperty('--gp-line-height', String(st.line_height)); else s.removeProperty('--gp-line-height');
   }
 
   // ---------------------------------------------------------------- widget lifecycle

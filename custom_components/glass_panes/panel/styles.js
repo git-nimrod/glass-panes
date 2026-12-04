@@ -178,6 +178,7 @@ details.more .opt .hint { margin-top: 3px; }
 .box .wtool { position: absolute; right: 0; top: calc(-44px * var(--inv, 3)); display: none; align-items: center; gap: calc(2px * var(--inv, 3)); padding: calc(3px * var(--inv, 3));
   background: var(--ui-surface); border: calc(1px * var(--inv, 3)) solid var(--ui-line); border-radius: calc(9px * var(--inv, 3)); box-shadow: 0 calc(3px * var(--inv, 3)) calc(12px * var(--inv, 3)) rgba(0,0,0,.25); z-index: 5; cursor: default; white-space: nowrap; }
 .box.toolbelow .wtool { top: auto; bottom: calc(-44px * var(--inv, 3)); }
+.box.toolleft .wtool { right: auto; left: 0; }
 .box.sel .wtool { display: flex; }
 .multi .box .wtool { display: none; }
 .box .wtool button { display: inline-flex; align-items: center; justify-content: center; width: calc(30px * var(--inv, 3)); height: calc(30px * var(--inv, 3)); padding: 0; border: 0; border-radius: calc(6px * var(--inv, 3)); background: transparent; color: var(--ui-text); cursor: pointer; }

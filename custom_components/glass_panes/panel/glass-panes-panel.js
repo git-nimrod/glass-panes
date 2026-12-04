@@ -103,7 +103,7 @@ const TOGGLES = {
   now_playing: [['show_art', 'Album art', true], ['cd_case', 'CD case beside the disc (CD look)', true], ['burn_in_saver', 'Burn-in saver (very slow drift)', false]],
   people: [['show_avatar', 'Photos', true]],
   lights_summary: [['show_dots', 'Color dots', true]],
-  sports: [['show_logos', 'Team logos', true], ['show_next', 'Upcoming games', true], ['game_day_only', 'Only on game day', false], ['verbose_text', 'Spell out wins and losses', false], ['head_top', 'Headline above the logos (narrow columns)', false]],
+  sports: [['show_logos', 'Team logos', true], ['show_next', 'Upcoming games', true], ['game_day_only', 'Only on game day', false], ['verbose_text', 'Spell out wins and losses', false], ['head_top', 'Headline above the logos (narrow columns)', false], ['show_series', 'Playoff series (“Series tied 2-2”)', true]],
   news: [['show_source', 'Source name', false]],
   ha_dashboard: [['fit', 'Fit the whole view on the pane', false], ['hide_header', 'Hide Home Assistant’s top bar', true], ['transparent', 'See-through background', true], ['dark', 'Dark cards', true]],
   rss: [['show_source', 'Feed name', false], ['show_time', 'How long ago', false], ['show_summary', 'A line of the story', false]],
@@ -2384,6 +2384,13 @@ class GlassPanesPanel extends HTMLElement {
     return { x: w.x, y: w.y, w: w.w, h: Math.max(w.h, 40), ghost: true };
   }
 
+  /** The widget toolbar sits over the box's right edge; a box too near the canvas' left side for it (a narrow one at x 0, say) gets
+   *  it over its left edge instead, so it is not cut off (a user on the latest release, Dec 3: only "grid" of "Month grid" showed). */
+  _toolSide(box, x, w) {
+    const bar = box.querySelector('.wtool');
+    box.classList.toggle('toolleft', !!bar && bar.offsetWidth > 0 && x + w < bar.offsetWidth);
+  }
+
   _buildOverlay() {
     const overlay = this.$('overlay');
     overlay.textContent = '';
@@ -2451,6 +2458,7 @@ class GlassPanesPanel extends HTMLElement {
       box.classList.toggle('sel', this.edit.selected.includes(w.id));
       box.setAttribute('aria-pressed', String(this.edit.selected.includes(w.id)));
       box.classList.toggle('toolbelow', r.y < 120);
+      this._toolSide(box, r.x, r.w);
       this.$('overlay').classList.toggle('multi', this.edit.selected.length > 1);
       const entityIds = this._boundIds(w.id);
       const explain = r.ghost && entityIds.length > 0 && !this.edit.sample.has(w.id);
@@ -2568,6 +2576,7 @@ class GlassPanesPanel extends HTMLElement {
       const hh = next.auto_height ? rect.h : next.h;
       box.classList.add('dragging');
       box.style.left = next.x + 'px'; box.style.top = next.y + 'px'; box.style.width = next.w + 'px'; box.style.height = Math.max(hh, 36) + 'px';
+      this._toolSide(box, next.x, next.w);
       // resize of a sized-text widget: grow the real text live so you can judge it (committed on drop)
       if (d.mode === 'resize' && this._scalesText(w)) {
         const real = this.$('stage').querySelector('[data-widget="' + id.replace(/"/g, '') + '"]');
@@ -2607,7 +2616,15 @@ class GlassPanesPanel extends HTMLElement {
       }
       return this._dragNext(d, w, rect, dx, dy, e);
     });
+    // a widget dragged well past the widget it was placed below is unlinked (ops.moved): say so, with the way back
+    const before = this.edit.pane.widgets;
+    const freed = d.mode === 'move' ? pane.widgets.filter((w) => !w.flow && (before.find((x) => x.id === w.id) || {}).flow) : [];
     this._commit(pane);
+    if (freed.length) {
+      const name = (w) => (w && (w.name || this._label(w))) || '';
+      const anchor = before.find((x) => x.id === [].concat(before.find((x) => x.id === freed[0].id).flow.after)[0]);
+      this.toast(name(freed[0]) + ' is no longer placed below ' + (name(anchor) || 'the widget above') + '. Undo puts it back.');
+    }
   }
 
   /** An editable box laid over the widget: Text edits options.text, Message edits options.lines (one per line). Enter or blur saves, Escape cancels. */

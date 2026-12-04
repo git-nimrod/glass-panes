@@ -37,6 +37,9 @@ object PaneMore {
 
     // ------------------------------------------------------------------------------------------------ news (feed entities)
 
+    /** A headline's line height: the style's own when set (player.css .gp-headline, var(--gp-line-height, 1.12)). */
+    fun headLh(style: Map<String, Any?>): Float = (style["line_height"] as? Number)?.toFloat()?.takeIf { it > 0f } ?: 1.12f
+
     open class News(spec: Map<String, Any?>, ctx: Context, host: PaneView) : PaneWidgets.Base(spec, LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }, host) {
         private val box = view as LinearLayout
         protected val ctx = ctx
@@ -45,7 +48,7 @@ object PaneMore {
         /** Keep a saved story? [names]: the names of the feeds the widget has now. */
         protected open fun keep(src: String, names: List<String>): Boolean = true
         /** One headline (i: its place in the group). */
-        protected open fun headline(i: Int, size: Float, text: String): View = PaneWidgets.text(ctx, host, style, size, fg, 1.12f, align).apply { this.text = text }
+        protected open fun headline(i: Int, size: Float, text: String): View = PaneWidgets.text(ctx, host, style, size, fg, headLh(style), align).apply { this.text = text }
         /** One story's box with its lines. */
         protected open fun storyBox(i: Int, count: Int, lines: List<View>): View = story(ctx, host, S, lines, last = i == count - 1)
         /** The words when there is no story (null: nothing at all). */
@@ -153,7 +156,7 @@ object PaneMore {
             box.removeAllViews()
             val pick = PaneNews.feedStories(items, o)
             pick.forEachIndexed { i, n ->
-                val lines = arrayListOf<View>(PaneWidgets.text(ctx, host, style, if (i > 0) Math.round(S * 0.85f).toFloat() else S, fg, 1.12f, align)
+                val lines = arrayListOf<View>(PaneWidgets.text(ctx, host, style, if (i > 0) Math.round(S * 0.85f).toFloat() else S, fg, headLh(style), align)
                     .apply { text = n.str("title") })
                 if (o.bool("show_summary") && !n.str("summary").isNullOrEmpty())
                     lines.add(PaneWidgets.text(ctx, host, style, S, color("dim"), lh, align).apply { text = PaneText.collapse(n.str("summary")!!) })

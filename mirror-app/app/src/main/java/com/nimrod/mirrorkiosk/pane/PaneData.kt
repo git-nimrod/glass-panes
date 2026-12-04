@@ -394,7 +394,8 @@ object PaneData {
 
         class Game(val kind: String, val name: String, val opp: String, val ts: String, val os: String, val win: Boolean, val t: Long,
                    val period: String, val logo: String?, val ologo: String?, val abbr: String, val oabbr: String,
-                   val color: String?, val ocolor: String?, val home: Boolean, val won: Boolean?, val rec: String, val orec: String)
+                   val color: String?, val ocolor: String?, val home: Boolean, val won: Boolean?, val rec: String, val orec: String,
+                   val series: String = "")
 
         /** widgets.js parseGame: is this team's game live, a final from today, later today, or next? */
         private fun game(s: Map<String, Any?>?, now: Long, zone: String?, dayOnly: Boolean): Game? {
@@ -415,8 +416,12 @@ object PaneData {
                 won == true, t, periodText(a["quarter"] ?: a["period"], a.str("clock")), a.str("team_logo"), a.str("opponent_logo"),
                 (a["team_abbr"]?.let { jsString(it) } ?: ""), (a["opponent_abbr"]?.let { jsString(it) } ?: ""), a["team_colors"].list().firstOrNull() as? String,
                 a["opponent_colors"].list().firstOrNull() as? String, a.str("team_homeaway") == "home", won,
-                (a["team_record"] as? String) ?: "", (a["opponent_record"] as? String) ?: "")
+                (a["team_record"] as? String) ?: "", (a["opponent_record"] as? String) ?: "",
+                ((a["series_summary"] as? String) ?: "").trim())    // playoffs only ("NE wins series 2-1"); null in the regular season
         }
+
+        /** The playoff series line, when Team Tracker has one and show_series is not off (widgets.js series). */
+        private fun series(g: Game) = if (opts["show_series"] != false) g.series else ""
 
         private fun periodText(period: Any?, clock: String?): String {
             val n = (period as? Double)?.toInt() ?: jsString(period).trim().toIntOrNull() ?: 0
@@ -431,14 +436,18 @@ object PaneData {
         override fun render(now: Long, zone: String?) {
             val o = opts
             val teams = (host.slotValue(id, "teams") as? List<*>)?.mapNotNull { it as? String } ?: listOfNotNull(host.slotValue(id, "teams") as? String)
-            if (teams.any { !host.io.hasState(it) }) return
+            // wait for the first states, but a team that never arrives (removed, renamed) or has no game (Team Tracker's NOT_FOUND in the
+            // off-season) is skipped like the player's parseGame does: it never blanks the other teams
+            if (teams.isNotEmpty() && teams.none { host.io.hasState(it) }) return
             val order = mapOf("live" to 0, "final" to 1, "tonight" to 2, "next" to 3)
-            val games = teams.mapNotNull { game(host.io.state(it), now, zone, o["game_day_only"] == true) }.sortedWith(compareBy<Game>({ order[it.kind] }, { it.t }))
+            val games = teams.mapNotNull { t ->
+                try { game(host.io.state(t), now, zone, o["game_day_only"] == true) } catch (e: Exception) { null }   // an odd sensor: skipped, never the whole pane
+            }.sortedWith(compareBy<Game>({ order[it.kind] }, { it.t }))
             val current = games.filter { it.kind != "next" }
             val nexts = games.filter { it.kind == "next" }
             val max = (o.num("max_games") ?: 3.0).toInt().let { if (it == 0) 3 else it }
             val layout = o.str("layout") ?: "rows"
-            val key = layout + games.joinToString { it.kind + it.name + it.ts + it.os + it.period + it.t } + logos.keys + logos.values.count { it != null } + style.hashCode()
+            val key = layout + games.joinToString { it.kind + it.name + it.ts + it.os + it.period + it.t + it.series } + logos.keys + logos.values.count { it != null } + style.hashCode()
             if (key == shownKey) return
             shownKey = key
             box.removeAllViews()
@@ -464,6 +473,7 @@ object PaneData {
                         }
                         else -> append(g.name + " play at " + PaneText.shortTime(g.t, zone))
                     }
+                    if (series(g).isNotEmpty()) { val s0 = length; append("  ·  " + series(g)); setSpan(ForegroundColorSpan(color("dim")), s0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
                 }
             }
             if (lines.isNotEmpty()) rows(box, ctx, host, style, S, fg, align, lines)
@@ -491,6 +501,7 @@ object PaneData {
             val tight = list.isNotEmpty() && list.all { it.kind == "tonight" }
             val o = opts
             val top = o.bool("head_top")
+            val mids = ArrayList<LinearLayout>()
             for (g in list) {
                 val barColor = g.color?.let { PaneLook.parse(it) } ?: extra.getValue("line")
                 // head_top: no bar, no padding, the row packed to the right under its headline
@@ -514,6 +525,7 @@ object PaneData {
                     mid.addView(sc(g.os, g.kind == "final" && g.win), scLp())
                 }
                 row.addView(mid, LinearLayout.LayoutParams(LP_WRAP, LP_WRAP))
+                mids.add(mid)
                 if (o["show_logos"] != false) row.addView(logo(g.ologo, g.oabbr, g.ocolor, logoSize, false))
                 val head = if (o.bool("verbose_text")) when (g.kind) {
                     "final" -> (if (g.win) g.name + " win" else g.name + " lose") + " · Final"
@@ -527,6 +539,7 @@ object PaneData {
                 val hb = SpannableStringBuilder()
                 if (g.kind == "live") { hb.append("● "); hb.setSpan(ForegroundColorSpan(color("bad")), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
                 hb.append(head)
+                if (series(g).isNotEmpty()) { val s0 = hb.length; hb.append(" · " + series(g)); hb.setSpan(ForegroundColorSpan(color("dim")), s0, hb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
                 if (top) {
                     // .gp-gtop: the headline (.95em, strong, the widget's alignment, .2em under it), then the row; .6em under the block
                     val blk = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -539,6 +552,13 @@ object PaneData {
                 row.addView(PaneWidgets.text(ctx, host, style + ("weight" to 400.0), S * 0.9f * 1.07f, extra.getValue("strong"), 1.35f, "left").apply { text = hb },
                     LinearLayout.LayoutParams(LP_WRAP, LP_WRAP).apply { leftMargin = Math.round(S * 0.9f) })
                 stack.addView(row, LinearLayout.LayoutParams(LP_WRAP, LP_WRAP).apply { bottomMargin = Math.round(S * 0.45f) })
+            }
+            // head_top rows are packed to the right: a "vs" middle narrower than a score middle would pull its left logo out of line,
+            // so every middle gets the width of the widest (widgets.js measures the same way)
+            if (top && !tight && mids.size > 1) {
+                val unspecified = android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED)
+                val widest = mids.maxOf { it.measure(unspecified, unspecified); it.measuredWidth }
+                mids.forEach { it.minimumWidth = widest }
             }
             box.addView(stack, LinearLayout.LayoutParams(LP_WRAP, LP_WRAP).apply { gravity = PaneWidgets.gravityOf(align) })
             if (o["show_next"] != false) nexts.take(2).forEach { g ->
@@ -588,6 +608,8 @@ object PaneData {
                 val liveLeft = (if (packed) maxOf(0, width - gridW) else 0) + (if (logosOn) Math.round(S * 1.7f) else 0)
                 if (g.kind == "live") card.addView(PaneWidgets.text(ctx, host, style, S * 0.8f, color("dim"), 1.3f, "left", spacingEm = 0.1f, upper = true)
                     .apply { text = "● " + liveText(g) }, LinearLayout.LayoutParams(LP_FILL, LP_WRAP).apply { leftMargin = liveLeft })
+                if (series(g).isNotEmpty()) card.addView(PaneWidgets.text(ctx, host, style, S * 0.8f, color("dim"), 1.3f, "left")
+                    .apply { text = series(g) }, LinearLayout.LayoutParams(LP_FILL, LP_WRAP).apply { leftMargin = liveLeft })
                 box.addView(card, LinearLayout.LayoutParams(LP_FILL, LP_WRAP).apply { topMargin = Math.round(S * 0.35f); bottomMargin = Math.round(S * 0.65f) })
             }
         }

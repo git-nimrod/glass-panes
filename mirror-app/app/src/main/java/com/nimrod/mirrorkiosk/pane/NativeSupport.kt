@@ -37,7 +37,7 @@ object NativeSupport {
         "calendar_agenda" to setOf("view", "day_offset", "days", "show_all_day", "skip", "max_items", "hide_when_empty", "empty_text", "time_style",
             "week_start", "face", "cell", "cell_items", "color_mode", "calendar_colors", "agenda_side", "agenda_width", "week_numbers", "grid_lines"),
         "todo_list" to setOf("max_items", "hide_when_empty", "bullets"),
-        "sports" to setOf("layout", "max_games", "game_day_only", "show_next", "show_logos", "verbose_text", "head_top"),
+        "sports" to setOf("layout", "max_games", "game_day_only", "show_next", "show_logos", "verbose_text", "head_top", "show_series"),
         "progress_ring" to setOf("min", "max", "label", "warn_below", "warn_above", "crit_below", "crit_above"),
         "divider" to setOf("thickness", "style", "radius", "fill", "fill_opacity"),
         "icon" to setOf("icon"),

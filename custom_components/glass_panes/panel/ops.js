@@ -51,12 +51,24 @@ export function followsAny(widget, ids) {
   return !!(widget.flow && [].concat(widget.flow.after).some((a) => ids.includes(a)));
 }
 
-/** The widget after a drag ends: moved by (dx, dy) from where it is shown, snapped to whole grid cells, and kept on the canvas. */
+/** How far past its limits (above the widget it is placed below, or a gap over MAX_GAP) a drag must go to unlink a widget. */
+export const UNLINK_PAST = 80;
+
+/**
+ * The widget after a drag ends: moved by (dx, dy) from where it is shown, snapped to whole grid cells, and kept on the canvas.
+ * A widget placed below another stops at that widget and at the largest gap; dragged on more than UNLINK_PAST beyond either, it is
+ * unlinked and goes where it was dragged (a user on the latest release, Dec 3: the box stayed under the widget above, then jumped,
+ * and nothing said why). Undo puts the link back.
+ */
 export function moved(widget, rect, dx, dy, grid = GRID, anchorMoves = false) {
   const w = widget.w;
   const h = widget.auto_height ? Math.min(widget.h, rect.h) : widget.h;
   const x = clamp(snap(rect.x + dx, grid), 0, CANVAS_W - w);
   const y = clamp(snap(rect.y + dy, grid), 0, CANVAS_H - h);
+  if (widget.flow && rect && !anchorMoves) {
+    const gap = (widget.flow.gap || 0) + y - rect.y;
+    if (gap < -UNLINK_PAST || gap > MAX_GAP + UNLINK_PAST) return placed(widget, { x, y, w, h: widget.h });
+  }
   return placed(widget, { x, y, w, h: widget.h }, { rect, anchorMoves });
 }
 

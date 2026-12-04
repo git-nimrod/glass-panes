@@ -71,7 +71,8 @@ Below the settings, **Not counted** lists why recent sweeps didn't count: too sh
 ## Troubleshooting
 
 - **Nothing happens.** Check that **Swipe between panes** is on, that you stood still for a moment first, and that the room is lit.
-- **Swipes are often missed** *(app 1.1)*. Run **Set up gestures…** again where you normally stand, or switch **Check someone is standing there** off.
+- **Swipes stop working at one end of the list.** A pane in **Panes to swipe through** was deleted. From integration 1.1.1 a deleted pane is taken out of the list, and from Mirror app 1.1.1 (Linux kiosk 0.1.2) a swipe skips it. On older versions, remove it from the list by hand.
+- **Swipes are often missed** *(app 1.1)*. Run **Set up gestures…** again where you normally stand. Stand still for a moment before each sweep. On app 1.1.0, if you stand close, widen **Gesture zone**: a sweep that starts at the side of the camera's view was turned away (fixed in 1.1.1 when **Check someone is standing there** is on).
 - **Panes change when nobody meant them to.** Lower **Sensitivity**. On Mirror app 1.0, update to 1.1.
 - **Every swipe goes the wrong way.** Switch **Camera picture is mirrored**.
 - **Swipes never count, or up-and-down moves count as sideways.** Try another **Camera turned** value, one at a time.

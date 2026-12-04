@@ -177,6 +177,8 @@ class PaneCoreTest {
         assertNull(with("""{"id":"a","type":"status_summary","x":0,"y":0,"w":1,"h":1,"options":{"hide_when_ok":true}}"""))
         assertNull(with("""{"id":"a","type":"video","x":0,"y":0,"w":1,"h":1,"options":{"media":"m_1","sources":[]}}"""))
         assertTrue(with("""{"id":"a","type":"video","x":0,"y":0,"w":1,"h":1,"options":{"sources":["a.mp4"]}}""") != null)
+        // the playoff series line (#20) is drawn natively, so turning it off keeps the pane native
+        assertNull(with("""{"id":"a","type":"sports","x":0,"y":0,"w":1,"h":1,"options":{"layout":"rows","head_top":true,"show_series":false}}"""))
     }
 
     @Test fun aDashboardIsNativeWhenItNamesAView() {

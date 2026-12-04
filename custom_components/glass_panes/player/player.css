@@ -200,10 +200,12 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor
 .gp-box img { width: 1.2em; height: 1.2em; object-fit: contain; filter: grayscale(1) brightness(1.25) contrast(1.1); }
 .gp-score { text-align: right; font-weight: 700; }
 .gp-boxlive { grid-column: 2 / 4; font-size: .8em; letter-spacing: .1em; text-transform: uppercase; color: var(--gp-dim); }
+.gp-boxseries { grid-column: 2 / 4; font-size: .8em; }
+.gp-series { color: var(--gp-dim); font-weight: 400; }
 
 /* news */
 .gp-story { padding: .3em 0; border-bottom: 1px solid var(--gp-rule); }
-.gp-headline { font-weight: inherit; line-height: 1.12; }
+.gp-headline { font-weight: inherit; line-height: var(--gp-line-height, 1.12); }
 
 /* alignment: player.js sets data-align (left, center or right) on every widget. Text follows text-align; these rules do the same
    for the layouts that are not plain text. */
