@@ -219,6 +219,12 @@ function lookThumb(type, look) {
     box.innerHTML = '<svg viewBox="0 0 44 44" width="38" height="38" aria-hidden="true">' + (o.depth === false
       ? pad(9, 30, 7, '#4f7a63') + pad(22, 30, 7, '#5f8f6f') + pad(35, 30, 7, '#4f7a63')
       : pad(12, 16, 5, '#5f8f6f') + pad(30, 20, 6, '#4f7a63') + pad(18, 33, 10, '#3f6b55') + '<circle cx="18" cy="30" r="3" fill="#f2a7c3"/>') + '</svg>';
+  } else if (type === 'weather_particles') {
+    const snow = o.effect === 'snow' || o.effect === 'sleet' || o.effect === 'hail';
+    box.innerHTML = '<svg viewBox="0 0 44 44" width="38" height="38" aria-hidden="true">' + (snow
+      ? [[10, 8], [26, 6], [18, 20], [34, 22], [8, 32], [26, 36]].map(([x, y]) => '<circle cx="' + x + '" cy="' + y + '" r="2.6" fill="#ffffff"/>').join('')
+      : [[8, 4], [20, 10], [32, 2], [14, 24], [28, 22], [38, 28]].map(([x, y]) => '<line x1="' + (x + 3) + '" y1="' + y + '" x2="' + x + '" y2="' + (y + 13) + '" stroke="#b8d0ff" stroke-width="2" stroke-linecap="round"/>').join('')) +
+      (o.effect === 'storm' ? '<path d="M24 14l-6 11h5l-3 10 9-13h-5l3-8z" fill="#fff3b0"/>' : '') + '</svg>';
   } else if (type === 'petals') {
     const tones = { white: ['#ffffff', '#f6f1f3'], autumn: ['#ff9f43', '#d9453d'] }[o.palette] || ['#ffc4d6', '#f9a8c0'];
     const petal = 'M12 23C7 19 4.4 13 7.3 7.2C8.4 5 10 3.7 11 3.2L12 5.2L13 3.2C14 3.7 15.6 5 16.7 7.2C19.6 13 17 19 12 23Z';
@@ -1246,8 +1252,18 @@ class GlassPanesPanel extends HTMLElement {
         choice === 'walkup' ? 'How long the screen takes to brighten.' : 'The pane fades in as the screen lights up.'),
       this._slider(this._ent(d, 'update_style'), 'Update style', { live: 'Live', calm: 'Calm', still: 'Still' },
         'Live redraws as things change. Calm redraws at most every 10 seconds. Still redraws once a minute and stops animations.'),
-      choice === 'walkup' ? this._percent(this._ent(d, 'away_brightness'), 'Brightness while nobody is there', '0 is as dark as the screen goes.') : null));
+      choice === 'walkup' ? this._percent(this._ent(d, 'away_brightness'), 'Brightness while nobody is there', '0 is as dark as the screen goes.') : null,
+      this._startupLogo(d)));
     return card;
+  }
+
+  /** Start-up logo (switch, Mirror app 1.2.0): the logo above the loading bar while the mirror starts. */
+  _startupLogo(d) {
+    const e = this._ent(d, 'startup_logo');
+    if (!e) return null;
+    const ok = !!(e.st && e.st.state !== 'unavailable');
+    if (!ok) this._needs.add('Mirror app 1.2.0');
+    return this._toggle(e, 'Logo while starting', ok ? 'Off shows only the loading bar. Words show only when a step is slow.' : 'Needs Mirror app 1.2.0.');
   }
 
   /** The Screen picker writes Screen mode and "Lights up when someone walks up" together (see the table in the UX report). */

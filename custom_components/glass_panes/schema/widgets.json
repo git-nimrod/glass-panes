@@ -923,6 +923,71 @@
         "size"
       ]
     },
+    "weather_particles": {
+      "label": "Weather particles",
+      "description": "Rain, snow, hail, fog or wind across the pane, from a weather entity or always on. Snow piles up, puddles form, leaves blow.",
+      "group": "decorations",
+      "slots": {
+        "weather": {
+          "kind": "entity",
+          "domains": [
+            "weather"
+          ],
+          "required": false,
+          "label": "Weather entity (to follow the weather)"
+        },
+        "snow_depth": {
+          "kind": "entity",
+          "domains": [
+            "sensor",
+            "number",
+            "input_number"
+          ],
+          "required": false,
+          "label": "Snow depth sensor (optional: the real depth for the pile)"
+        }
+      },
+      "looks": [
+        {
+          "id": "auto",
+          "label": "Follows the weather",
+          "options": {
+            "effect": "auto"
+          },
+          "style": {}
+        },
+        {
+          "id": "rain",
+          "label": "Rain",
+          "options": {
+            "effect": "rain"
+          },
+          "style": {}
+        },
+        {
+          "id": "storm",
+          "label": "Storm",
+          "options": {
+            "effect": "storm"
+          },
+          "style": {}
+        },
+        {
+          "id": "snow",
+          "label": "Snow",
+          "options": {
+            "effect": "snow"
+          },
+          "style": {}
+        }
+      ],
+      "basics": [
+        "effect",
+        "amount",
+        "speed",
+        "opacity"
+      ]
+    },
     "moon": {
       "label": "Moon phase",
       "description": "Tonight's moon with its real shadow, the phase name, how much is lit and the next full moon. Needs no setup.",

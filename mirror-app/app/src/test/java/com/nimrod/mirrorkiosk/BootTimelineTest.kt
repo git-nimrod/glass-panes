@@ -65,6 +65,15 @@ class BootTimelineTest {
         assertFalse(b.stuck())
     }
 
+    @Test fun theProblemLineNamesTheSlowStepInMinutes() {
+        val b = timeline()
+        b.reach(BootTimeline.Step.SERVER)
+        t += 181_000
+        assertEquals("Waiting for Wi-Fi · 3 min · taking longer than usual", b.problemLine())
+        b.reach(BootTimeline.Step.NETWORK); b.reach(BootTimeline.Step.PAGE)
+        assertEquals("", b.problemLine())                // nothing left to wait for
+    }
+
     @Test fun stepsCanFinishOutOfOrder() {
         val b = timeline()
         b.reach(BootTimeline.Step.NETWORK)                // seen before the server was marked

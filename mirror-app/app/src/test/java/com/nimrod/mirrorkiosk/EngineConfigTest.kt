@@ -28,15 +28,15 @@ class EngineConfigTest {
 
     @Test fun leftAsFirefoxHasItWritesNoFile() = assertNull(EngineConfig.yaml(EngineConfig.FIREFOX))
 
-    @Test fun theAppsOwnDefaultOnlyLetsThePageProcessEnd() {
-        // from 1.0.0 the default differs from Firefox in keep_process alone (measured on the mirror, Nov 30, 2026)
-        assertEquals(EngineConfig.FIREFOX.copy(keepProcess = false), EngineConfig.Settings())
+    @Test fun theAppsOwnDefaultLetsThePageProcessEndAndStartsNoCrashHelperOrGpuProcess() {
+        // from 1.0.0 the page process may end (measured on the mirror, Nov 30, 2026); from 1.2.0 no crash helper and no GPU process
+        assertEquals(EngineConfig.FIREFOX.copy(gpuProcess = false, keepProcess = false, crashHelper = false), EngineConfig.Settings())
         val y = EngineConfig.yaml(EngineConfig.Settings())!!
-        assertEquals("prefs:\n  dom.ipc.keepProcessesAlive.web: 0\n  dom.ipc.processPrelaunch.enabled: false\n", y.substringAfter("\n"))
+        assertEquals("prefs:\n  layers.gpu-process.enabled: false\n  dom.ipc.keepProcessesAlive.web: 0\n  dom.ipc.processPrelaunch.enabled: false\nenv:\n  MOZ_CRASHREPORTER_DISABLE: 1\n", y.substringAfter("\n"))
     }
 
     @Test fun eachMemorySettingWritesItsOwnPref() {
-        val y = EngineConfig.yaml(EngineConfig.Settings(imageCache = 8, imageExpireS = 15, backCache = false, frameRate = 30))!!
+        val y = EngineConfig.yaml(EngineConfig.FIREFOX.copy(imageCache = 8, imageExpireS = 15, backCache = false, frameRate = 30))!!
         assertTrue(y.contains("prefs:\n"))
         assertTrue(y.contains("  image.mem.surfacecache.size_factor: 8\n"))
         assertTrue(y.contains("  image.mem.surfacecache.min_expiration_ms: 15000\n"))
@@ -87,8 +87,8 @@ class EngineConfigTest {
         org.junit.Assert.assertTrue(yaml, yaml.contains("  dom.ipc.keepProcessesAlive.web: 0\n"))
         org.junit.Assert.assertTrue(yaml, yaml.contains("  dom.ipc.processPrelaunch.enabled: false\n"))
         org.junit.Assert.assertTrue(EngineConfig.json(s, false).contains("\"keep_process\":false"))
-        // on again is Firefox's own: no file at all
-        org.junit.Assert.assertNull(EngineConfig.yaml(EngineConfig.tune(s, mapOf("keep_process" to "1")).first!!))
+        // on again (with the crash helper and GPU process on too) is Firefox's own: no file at all
+        org.junit.Assert.assertNull(EngineConfig.yaml(EngineConfig.tune(s, mapOf("keep_process" to "1", "crash_helper" to "1", "gpu_process" to "1")).first!!))
         org.junit.Assert.assertEquals("keep_process must be 0 or 1", EngineConfig.tune(s, mapOf("keep_process" to "maybe")).second)
     }
 }

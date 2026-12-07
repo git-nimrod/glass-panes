@@ -14,7 +14,7 @@
 //   ?tokenkey=<name>    look for the saved access token under this name in this browser's own storage (default glass_panes_token).
 //                       Lets a device that already has a token saved by an older page reuse it. Only the NAME goes in the address.
 //   ?force=a:hide,b:show  preview only: switch those widgets off or on whatever their "show when" rules say
-//   ?debug=1            show errors on screen
+//   ?debug=1            show errors on screen (and the frame rate measured 3 s after each pane appears)
 //
 // Drawing is done by engine.js (shared with the sidebar builder); this file is the address options, the data client and the token.
 
@@ -109,7 +109,13 @@ let wanted = null;          // the pane the display is supposed to show (the sel
 let beating = false;        // the heartbeat to the mirror app has started
 function beat() {
   if (!cfg.kiosk) return;
-  fetch(cfg.appUrl + '/alive?pane=' + encodeURIComponent(current || '') + '&want=' + encodeURIComponent(wanted || ''), { mode: 'cors' }).catch(() => {});
+  fetch(cfg.appUrl + '/alive?pane=' + encodeURIComponent(current || '') + '&want=' + encodeURIComponent(wanted || '') + (fm ? fm.take() : ''), { mode: 'cors' }).catch(() => {});
+}
+
+// Frame rate once per pane (frames.js)
+let fm = null;
+function measureFrames(id) {
+  if (cfg.kiosk || cfg.debug || cfg.island) import('./frames.js').then((m) => { fm = m; m.measure(id, (t) => { if (cfg.debug) logError('frames', t); if (cfg.island && !cfg.kiosk) m.send(cfg.appUrl, cfg.island); else if (beating) beat(); }); }).catch(() => {});
 }
 
 async function showPane(id) {
@@ -131,6 +137,7 @@ async function showPane(id) {
     // only inside the kiosk app, which listens on the device itself; this is not sent anywhere else
     fetch(cfg.appUrl + '/brightness/' + pane.brightness, { mode: 'cors' }).catch(() => {});
   }
+  measureFrames(pane.id);
   if (beating) beat();            // a pane change reaches the mirror app now, not up to 30 s later
 }
 

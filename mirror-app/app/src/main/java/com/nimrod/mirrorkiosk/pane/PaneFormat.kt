@@ -113,6 +113,15 @@ class PaneFormat(private val words: Map<String, Any?>) {
             return sign + h + " h" + (if (m != 0L) " $m min" else "")
         }
 
+        private val CSS_SPACE = Regex("[ \\t\\n\\r\\u000C]+")
+
+        /**
+         * How the player shows text in a normal (not pre) box: CSS `white-space: normal` turns every run of spaces, tabs and line breaks
+         * into one space and drops them at the ends. A TextView keeps a "\n" as a real line break, so a state like "Mon ·\n48° /\n38°"
+         * grew lines on the mirror and ran into the widget below (public issue #29). A no-break space is left alone, like CSS does.
+         */
+        fun cssText(text: String): String = CSS_SPACE.replace(text, " ").trim(' ')
+
         /** JavaScript's Math.round (halves go up). */
         fun jsRound(v: Double): Long = Math.floor(v + 0.5).toLong()
 

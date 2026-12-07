@@ -21,6 +21,7 @@ import kotlin.concurrent.thread
  *                              -> turn the picture (the screen is landscape-native; remembered across restarts;
  *                                 "auto" leaves it to Android). If it comes out upside down, use the other one.
  *   GET /reload                -> load the mirror page again
+ *   GET /boot/screen?logo=1|0  -> the tree on the start-up screen on or off (remembered; the loading bar stays). No logo= just reads it
  *   Until the mirror is paired (no control key yet), the home network may call only /pair and /status; the rest says 403.
  *   GET /pair?code=482913&url=&token=&key= -> set the mirror up from the code on its screen (only while it is not set up, or after
  *                                 adb ... --es pair 1). ?check=1 only says whether the code is right. See PairLogic.kt.
@@ -293,6 +294,24 @@ class ControlService : Service() {
                                 if (pane.isNotEmpty() && pane == want && Kiosk.boot.reach(BootTimeline.Step.PANE)) {
                                     Kiosk.log("fully_booted", Kiosk.boot.secondsToReady().toString() + " s after the app started")
                                 }
+                            }
+                            // From player 1.2.0 on, once per pane shown: the frame rate it measured for 10 s (how much moving widgets cost)
+                            args["fps"]?.toIntOrNull()?.let { fps ->
+                                Kiosk.log("pane_fps", "pane=" + (args["fps_pane"] ?: "").take(60).filter { it.isLetterOrDigit() || it == '_' } +
+                                    " fps=" + fps + " p95_ms=" + (args["p95"]?.toIntOrNull() ?: -1) + " worst_ms=" + (args["worst"]?.toIntOrNull() ?: -1))
+                            }
+                            reply(s, 200, """{"ok":true}""")
+                        } else reply(s, 403, """{"ok":false,"error":"only the page on the mirror"}""")
+                    }
+                    path == "/frames" -> {
+                        // From player 1.2.0 on, a browser box (island) for one widget has no heartbeat: it sends its frame rate here once,
+                        // so a widget the native renderer can't draw is measured too (FrameWatch counts only the app's own drawing)
+                        if (fromThisDevice) {
+                            val args = params(query)
+                            args["fps"]?.toIntOrNull()?.let { fps ->
+                                Kiosk.log("island_fps", "pane=" + (args["fps_pane"] ?: "").take(60).filter { it.isLetterOrDigit() || it == '_' } +
+                                    " widget=" + (args["island"] ?: "").take(64).filter { it.isLetterOrDigit() || it == '_' } +
+                                    " fps=" + fps + " p95_ms=" + (args["p95"]?.toIntOrNull() ?: -1) + " worst_ms=" + (args["worst"]?.toIntOrNull() ?: -1))
                             }
                             reply(s, 200, """{"ok":true}""")
                         } else reply(s, 403, """{"ok":false,"error":"only the page on the mirror"}""")
@@ -600,6 +619,16 @@ class ControlService : Service() {
                         if (problem != null) reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem) + "\"}")
                         else reply(s, 200, Gestures.json(this))
                     }
+                    path == "/boot/screen" -> {
+                        // logo=1|0: the lemon glass panes tree on the start-up screen (setting "boot_logo", on by default)
+                        val q = params(query)
+                        if (q["logo"] != null && q["logo"] != "0" && q["logo"] != "1") reply(s, 400, "{\"ok\":false,\"error\":\"logo must be 0 or 1\"}")
+                        else {
+                            q["logo"]?.let { Kiosk.prefs(this).edit().putBoolean("boot_logo", it == "1").commit() }
+                            Kiosk.main.post { Kiosk.activity?.bootLogoChanged() }
+                            reply(s, 200, bootScreenJson())
+                        }
+                    }
                     path == "/gesture/swipes" -> {
                         // on=1|0 switches swipe-between-panes on or off; panes=a,b,c (or panes= to clear) sets the panes they step through
                         val q = params(query)
@@ -749,6 +778,7 @@ class ControlService : Service() {
             "\"display_pp\":\"" + DisplayPostProc.state + "\"," +
             "\"display_pp_detail\":\"" + DisplayPostProc.detail.replace("\"", "'") + "\"," +
             "\"boot\":" + Kiosk.boot.json(Kiosk.bootId) + "," +
+            "\"boot_screen\":" + bootScreenJson() + "," +
             "\"recovery\":" + Kiosk.recoveryJson(this) + "," +
             "\"alive_report\":\"" + AliveReport.last.replace("\"", "'") + "\"," +
             "\"audio\":" + AudioPlayer.json() + "," +
@@ -806,6 +836,9 @@ class ControlService : Service() {
     }
 
     /** The ?a=1&b=2 part of an address as a map, with the values decoded. Used by the newer calls. */
+    /** The start-up screen settings for /status and /boot/screen: `{"logo":true}`. */
+    private fun bootScreenJson() = "{\"logo\":" + Kiosk.prefs(this).getBoolean("boot_logo", true) + "}"
+
     private fun params(query: String): Map<String, String> =
         query.split("&").filter { it.isNotEmpty() }.associate { part ->
             val kv = part.split("=", limit = 2)

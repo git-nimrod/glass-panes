@@ -23,7 +23,10 @@ class PaneClient(private val haBase: String, private val token: String, private 
     @Volatile private var running = false
     @Volatile private var ws: WsClient? = null
     private var nextId = 1
-    private var subId = -1
+    // open subscribe_entities subscriptions and the entities they cover: a newly tracked entity gets its own, so Home Assistant does not
+    // send every tracked state again (Glassworks, Dec 2026)
+    private val subIds: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val subbed = HashSet<String>()
     @Volatile private var live = false
     private val waiting = java.util.concurrent.ConcurrentHashMap<Int, (Map<String, Any?>) -> Unit>()   // wsOnce: message id -> its handler
     private val tracked = LinkedHashSet<String>()
@@ -89,7 +92,9 @@ class PaneClient(private val haBase: String, private val token: String, private 
     }
 
     /** Forecasts and to-do items in the shape of a service response (data.js service). Read over the websocket the way Home Assistant's
-     *  own cards read them, so a read-only display login works; the service itself only when that gives nothing (an older full login). */
+     *  own cards read them, so a read-only display login works. When that gives nothing (not connected yet, or a forecast type the
+     *  entity lacks) the integration reads them (/api/glass_panes/forecast or /todo, 1.1.2): a read-only login may not call a service,
+     *  and Home Assistant logs each refused call as a failed login (public issue #25). The service itself only for an older integration. */
     fun service(domain: String, name: String, data: Map<String, Any?>): Map<String, Any?>? {
         val e = data["entity_id"] as? String
         val read = when {
@@ -101,6 +106,19 @@ class PaneClient(private val haBase: String, private val token: String, private 
             else -> null
         }
         if (read != null && e != null) return mapOf("service_response" to mapOf(e to read))
+        if (e != null && (domain == "weather" || domain == "todo")) {
+            val path = "/api/glass_panes/" + (if (domain == "todo") "todo?status=" + (data["status"] ?: "needs_action") else "forecast?type=" + data["type"]) +
+                "&entity_id=" + java.net.URLEncoder.encode(e, "UTF-8")
+            val c = URL(absolute(path)).openConnection() as HttpURLConnection
+            c.connectTimeout = 10_000; c.readTimeout = 20_000
+            c.setRequestProperty("Authorization", "Bearer $token")
+            try {
+                val code = c.responseCode
+                if (code in 200..299) return Json.parse(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }).obj()
+                // only an integration without these addresses (older than 1.1.2) answers a plain 404; any other answer is final
+                if (!ServiceRead.olderIntegration(code, c.contentType)) return null
+            } catch (ex: Exception) { return null } finally { c.disconnect() }
+        }
         return try {
             val c = URL(absolute("/api/services/$domain/$name?return_response")).openConnection() as HttpURLConnection
             c.connectTimeout = 10_000; c.readTimeout = 20_000; c.requestMethod = "POST"; c.doOutput = true
@@ -187,14 +205,16 @@ class PaneClient(private val haBase: String, private val token: String, private 
     }
 
     @Synchronized private fun subscribe() {
-        val ids = synchronized(tracked) { tracked.toList() }
-        if (ids.isEmpty()) return
-        if (subId > 0) send("""{"id":${nextId++},"type":"unsubscribe_events","subscription":$subId}""")
-        subId = nextId++
-        send("""{"id":$subId,"type":"subscribe_entities","entity_ids":[${ids.joinToString(",") { "\"" + it.replace("\"", "") + "\"" }}]}""")
+        val ids = synchronized(tracked) { tracked.filter { it !in subbed } }
+        if (ids.isEmpty()) return                     // an empty list would mean every entity in the house
+        val id = nextId++
+        subIds.add(id); subbed.addAll(ids)
+        send("""{"id":$id,"type":"subscribe_entities","entity_ids":[${ids.joinToString(",") { "\"" + it.replace("\"", "") + "\"" }}]}""")
     }
 
     private fun session() {
+        // a new connection may follow a Home Assistant restart, which changes the key that signs media links: ask for new ones (#25)
+        media = null
         if (fonts == null) fonts = try { PaneFonts(getJson("/glass_panes/player/fonts/native/native.json").obj()) } catch (e: Exception) { null }
         display = getJson("/api/glass_panes/displays/" + java.net.URLEncoder.encode(displayId, "UTF-8")).obj()
         // a pane swiped to while Home Assistant was away stays on screen until it has been reported (Gestures.pending)
@@ -203,7 +223,8 @@ class PaneClient(private val haBase: String, private val token: String, private 
         val wsUrl = (if (u.scheme == "https") "wss" else "ws") + "://" + u.rawAuthority + "/api/websocket"
         val sock = WsClient.connect(wsUrl, 10_000, 75_000)
         ws = sock
-        nextId = 1; subId = -1
+        nextId = 1
+        synchronized(this) { subIds.clear(); subbed.clear() }
         synchronized(stream) { stream.clear() }
         val pinger = thread(name = "pane-ping", isDaemon = true) {
             try { while (running && ws === sock) { Thread.sleep(30_000); send("""{"id":${nextId++},"type":"ping"}""") } } catch (e: Exception) { }
@@ -218,7 +239,7 @@ class PaneClient(private val haBase: String, private val token: String, private 
                     "auth_required" -> send("""{"type":"auth","access_token":"${token.replace("\"", "")}"}""")
                     "auth_ok" -> { live = true; subscribe() }
                     "auth_invalid" -> throw IllegalStateException("Home Assistant refused the display's login")
-                    "event" -> if ((m.num("id") ?: -1.0).toInt() == subId) {
+                    "event" -> if ((m.num("id") ?: -1.0).toInt() in subIds) {
                         val changed = synchronized(stream) { stream.apply(m["event"].obj()) }
                         val select = display.str("entity_id")
                         if (select != null && select in changed) {
@@ -243,4 +264,10 @@ class PaneClient(private val haBase: String, private val token: String, private 
             pinger.interrupt()
         }
     }
+}
+
+/** PaneClient.service's choice, pure for tests: an answer that means the integration has no /forecast or /todo address yet. Home
+ *  Assistant answers an unknown address with a plain-text 404; the integration's own "no such entity" 404 is JSON. */
+internal object ServiceRead {
+    fun olderIntegration(code: Int, contentType: String?): Boolean = code == 404 && contentType?.contains("json") != true
 }

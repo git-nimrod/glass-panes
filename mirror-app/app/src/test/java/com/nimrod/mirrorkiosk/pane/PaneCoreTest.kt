@@ -64,6 +64,11 @@ class PaneCoreTest {
         assertEquals("off", a["state"])
         assertEquals(200.0, a["last_changed"])
         assertTrue("friendly_name" in a["attributes"].obj() && "brightness" !in a["attributes"].obj())
+        // the same whole state again (a new subscription, a reconnect) is not a change; a different one is (Dec 2026)
+        val again = """{"a":{"light.a":{"s":"off","a":{"friendly_name":"A","color_mode":"onoff"},"c":"y","lc":200}}}"""
+        assertEquals("the same state as whole, after the changes", emptyList<String>(), s.apply(Json.parse(again).obj()))
+        assertEquals(emptyList<String>(), s.apply(Json.parse(again).obj()))
+        assertEquals(listOf("light.a"), s.apply(Json.parse(again.replace("\"off\"", "\"on\"")).obj()))
         assertEquals(listOf("light.a"), s.apply(Json.parse("""{"r":["light.a"]}""").obj()))
         assertNull(s.state("light.a"))
     }

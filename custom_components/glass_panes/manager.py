@@ -804,6 +804,7 @@ class Manager:
         "update_style": ("select", "update_style"), "fade_in": ("select", "fade_in"),
         "screen_follows_presence": ("switch", "screen_follows_presence"), "away_brightness": ("number", "away_brightness"),
         "swipe_between_panes": ("switch", "swipe_between_panes"),
+        "startup_logo": ("switch", "startup_logo"),
         "walk_up_pane": ("select", "walk_up_pane"), "walk_up_after": ("select", "walk_up_after"),
         "screen_player": ("media_player", "screen"), "speaker": ("media_player", "audio"), "app_update": ("update", "app_update"),
         "brightness_now": ("sensor", "brightness_now"), "voice": ("switch", "voice"), "bluetooth_proxy": ("switch", "bluetooth_proxy"),
@@ -1119,6 +1120,13 @@ class Manager:
         async def work(endpoint, key):
             data = await mirror.call(self.hass, endpoint, key, path, params)
             return {"ok": True, "cast": mirror_lib.shape_cast(data)}         # None when it was only an acknowledgement
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_boot_logo(self, display_id: Any, on: bool) -> tuple[str | None, dict[str, Any] | None]:
+        """Show or hide the logo on the mirror's start-up screen (the loading bar stays). Kept on the mirror, which reports it back."""
+        async def work(endpoint, key):
+            data = await mirror.call(self.hass, endpoint, key, "/boot/screen", {"logo": 1 if on else 0})
+            return {"ok": True, "logo": bool((data or {}).get("logo"))}
         return await self._mirror_run(display_id, work)
 
     async def mirror_rollback(self, display_id: Any) -> tuple[str | None, dict[str, Any] | None]:

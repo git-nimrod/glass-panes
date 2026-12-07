@@ -1,6 +1,7 @@
 package com.nimrod.mirrorkiosk.pane
 
 import android.content.Context
+import android.view.View
 import android.graphics.Color
 import android.widget.FrameLayout
 import com.nimrod.mirrorkiosk.Kiosk
@@ -73,10 +74,19 @@ object PaneIsland {
                 override fun onKill(session: GeckoSession) = gone("was stopped")
             }
             s.open(MainActivity.runtime(context))
+            // Start paused and draw only while the box is on a visible window (Glassworks, Dec 2026: a box reopened while the screen was
+            // off kept drawing): onWindowVisibilityChanged switches it on when the box is shown and off when the screen goes dark.
+            s.setActive(false)
             view.setSession(s)
             session = s
+            if (isAttachedToWindow && windowVisibility == View.VISIBLE) s.setActive(true)
             s.loadUri(url)
             Kiosk.log("native", "island for $label: started")
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            try { session?.setActive(visibility == View.VISIBLE) } catch (e: Exception) { }
         }
 
         /** The engine's content process went away: open again after a calm wait, three times at most. */

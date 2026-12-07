@@ -17,6 +17,9 @@
 The Screen switch works with the display's Screen mode (select) and quiet hours (two time entities), see screen_schedule.py. While the
 mode is Always on or Always off, switching it the other way is refused with a plain reason.
 
+- Start-up logo (mirror app 1.2.0 and later): the logo above the loading bar while the mirror starts. On by default; off leaves only
+  the bar. Either way, words show only when a start-up step is slow.
+
 Both follow the mirror's real state, so they change by themselves if something else changes it.
 """
 
@@ -40,6 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     await async_setup_controls(hass, entry, async_add_entities, "switch", DisplayScreen.suffix, DisplayScreen)
     await async_setup_controls(hass, entry, async_add_entities, "switch", ScreenFollowsPresence.suffix, ScreenFollowsPresence)
     await async_setup_controls(hass, entry, async_add_entities, "switch", SwipeBetweenPanes.suffix, SwipeBetweenPanes)
+    await async_setup_controls(hass, entry, async_add_entities, "switch", StartupLogo.suffix, StartupLogo)
     # "Casting from phones" (CastingFromPhones, below) is held back from 1.0 (owner, Nov 30, 2026): only Android and desktop apps
     # speak FCast, no iPhone app does. It is on the roadmap; the mirror's receiver stays in the app, off, until then.
     for cls in (DisplayBluetoothProxy, DisplayVoice, DisplayWakeWord, EsphomeLock):
@@ -203,6 +207,35 @@ class CastingFromPhones(MirrorControl, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._command(lambda: self._manager.mirror_cast(self._display_id, "fcast", {"on": 0}))
+
+
+class StartupLogo(MirrorControl, SwitchEntity):
+    """The logo above the loading bar on the mirror's start-up screen. Off leaves only the bar. A setting, so it sits under
+    Configuration. Only a kiosk with the boot_screen capability (mirror app 1.2.0)."""
+
+    suffix = "startup_logo"
+    _attr_name = "Start-up logo"
+    _attr_icon = "mdi:image-filter-hdr"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def _boot_screen(self) -> dict[str, Any]:
+        return (self._status or {}).get("boot_screen") or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or (mirror_lib.can(self._status, "boot_screen")
+                                                               and isinstance(self._boot_screen().get("logo"), bool)))
+
+    @property
+    def is_on(self) -> bool | None:
+        on = self._boot_screen().get("logo")
+        return on if isinstance(on, bool) else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_boot_logo(self._display_id, True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_boot_logo(self._display_id, False))
 
 
 class EsphomeLock(MirrorControl, SwitchEntity):

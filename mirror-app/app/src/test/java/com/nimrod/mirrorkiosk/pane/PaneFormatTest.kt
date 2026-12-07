@@ -23,4 +23,13 @@ class PaneFormatTest {
             assertEquals("case $i ${c["raw"]}: number", want["n"] as? Double, if (shown.n.isNaN()) null else shown.n)
         }
     }
+
+    /** Public issue #29: the mirror shows a state with line breaks on one line, like the player's CSS (white-space: normal). */
+    @Test fun lineBreaksReadLikeThePlayer() {
+        assertEquals("Mon · Cloudy · 48° / 38°", PaneFormat.cssText("Mon · Cloudy ·\n48° /\n38°"))
+        assertEquals("a b c", PaneFormat.cssText("  a\r\n\tb   c \n"))
+        assertEquals("", PaneFormat.cssText("\n \n"))
+        assertEquals("12\u00A0kWh", PaneFormat.cssText("12\u00A0kWh"))
+        assertEquals("\u00A0x\u00A0", PaneFormat.cssText(" \u00A0x\u00A0\n"))
+    }
 }

@@ -58,7 +58,7 @@ let funModule = null;
 const fun = (name) => (ctx) => ctx.refresh(() => (funModule = funModule || import('./fun.js')).then((m) => { if (ctx.root.parentNode) m[name](ctx, { zoneTime, clockPieces, clockLine, clockAngles }); }), [], 0);
 const stackedClock = fun('stackedClock'), sidewaysClock = fun('sidewaysClock'), twoLineClock = fun('twoLineClock');
 const roundClock = (ctx) => ctx.refresh(() => import('./clockface.js').then((m) => { if (ctx.root.parentNode) m.roundClock(ctx, { zoneTime, clockAngles }); }), [], 0);   // analog, alarm, bars
-export const FUN = ['sparkles', 'radar', 'ascii_art', 'petals', 'art_pond'];   // widget types drawn by fun.js
+export const FUN = ['sparkles', 'radar', 'ascii_art', 'petals', 'art_pond', 'weather_particles'];   // widget types drawn by fun.js
 export const LAZY = { moon: './sky.js', flights: './flights.js', countdown: './timebits.js', ha_dashboard: './dashboard.js', camera: './camera.js', todo_list: './notes.js' };   // widget types drawn by their own module, loaded when used
 const lazyMods = {};
 
@@ -909,10 +909,14 @@ function parseGame(s, time, dayOnly) {
   };
 }
 
-export { parseGame, todayWord, quick, cleanTitle };   // exported so the game-picking rules can be tested on their own
+export { parseGame, todayWord, periodText, liveText, quick, cleanTitle };   // exported so the game-picking rules can be tested on their own
 
 // "3rd", "OT", "Halftime"... from the period number if the sensor gives one, else out of the clock text. Never the running clock.
+// A break comes first: Team Tracker keeps the period number through it ("End of 2nd", "Halftime"), public issue #26.
+const BREAK = /^\s*(end of \w+|half ?time|(?:\d+(?:st|nd|rd|th) )?intermission)/i;
 function periodText(g) {
+  const b = BREAK.exec(g.clock || '');
+  if (b) return b[1];
   const n = parseInt(g.period, 10);
   if (n > 0) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
   const m = /(\d+(?:st|nd|rd|th)|OT|overtime|half(?:time)?|end of \w+|(?:top|bot(?:tom)?|mid) \d+\w*)/i.exec(g.clock || '');
@@ -920,7 +924,8 @@ function periodText(g) {
 }
 // A game later today reads "Today" before 5 pm and "Tonight" from 5 pm on (a noon game is not "tonight").
 const todayWord = (T, d) => (T.parts(d).h >= 17 ? 'Tonight' : 'Today');
-const liveText = (g) => { const p = periodText(g); return p ? 'Live · ' + p : 'Live'; };
+// A live game shows just its period or break ("3rd", "End of 2nd"); "Live" only when there is neither (#26).
+const liveText = (g) => periodText(g) || 'Live';
 
 function sports(ctx) {
   const o = ctx.opts, teams = asList(ctx.slots.teams), S = ctx.style.size || 32, T = ctx.time;

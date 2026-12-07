@@ -1,0 +1,44 @@
+package com.nimrod.mirrorkiosk.pane
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Public issue #28: logos are shrunk in halves to their drawn size, not in one jagged step. */
+class ShrinkTest {
+    @Test fun aBigLogoIsHalvedThenFinishedAtItsSize() {
+        // ESPN's 500 px logo, decoded at 250 px, drawn at 46 px (font size 19, rows layout)
+        assertEquals(listOf(125 to 125, 62 to 62, 46 to 46), Shrink.steps(250, 250, 46, 46))
+        // no step ever shrinks by more than half (give or take the odd pixel when a side is odd)
+        var w = 250
+        for ((sw, _) in Shrink.steps(250, 250, 46, 46)) { assertTrue("$w -> $sw", sw * 2 + 1 >= w); w = sw }
+    }
+
+    @Test fun anExactHalfNeedsNoLastStep() {
+        assertEquals(listOf(100 to 100, 50 to 50), Shrink.steps(200, 200, 50, 50))
+    }
+
+    @Test fun aSmallShrinkIsOneStep() {
+        assertEquals(listOf(46 to 46), Shrink.steps(60, 60, 46, 46))
+    }
+
+    @Test fun nothingGrowsOrStaysTheSame() {
+        assertEquals(emptyList<Pair<Int, Int>>(), Shrink.steps(46, 46, 46, 46))
+        assertEquals(emptyList<Pair<Int, Int>>(), Shrink.steps(30, 30, 46, 46))
+        assertEquals(emptyList<Pair<Int, Int>>(), Shrink.steps(0, 0, 46, 46))
+        assertEquals(emptyList<Pair<Int, Int>>(), Shrink.steps(250, 250, 0, 0))
+    }
+
+    @Test fun aWideLogoStopsHalvingWhenItsShortSideWould() {
+        // 400 x 200 into 58 x 29: halves while both sides stay at least twice the goal
+        assertEquals(listOf(200 to 100, 100 to 50, 58 to 29), Shrink.steps(400, 200, 58, 29))
+    }
+
+    @Test fun containKeepsTheShape() {
+        assertEquals(46 to 46, Shrink.contain(250, 250, 46))
+        assertEquals(46 to 23, Shrink.contain(400, 200, 46))
+        assertEquals(23 to 46, Shrink.contain(200, 400, 46))
+        assertEquals(46 to 1, Shrink.contain(5000, 10, 46))
+        assertEquals(46 to 46, Shrink.contain(0, 0, 46))
+    }
+}

@@ -94,11 +94,12 @@ The option `style` picks the look: `card` (the default: album art with a glow, t
 - The builder's Demo data switch and a widget's "Preview with sample data" box play a made-up track with made-up art (a small inline drawing, nothing from the internet).
 
 ## Sports
-Live games show "Live" plus the period ("Live · 3rd"), never a running game clock.
-- The period comes from the sensor's `quarter` (or `period`) attribute when it is a number. Otherwise it is pulled out of the clock text ("3rd", "OT", "Halftime"). If neither gives one, it shows "Live".
+Live games show the period ("3rd") or the break ("End of 2nd"), never a running game clock.
+- During a break, the clock text wins: it shows "End of 2nd", "Halftime" or "Intermission". Team Tracker keeps the period number through a break, so the number alone would read "2nd".
+- Otherwise the period comes from the sensor's `quarter` (or `period`) attribute when it is a number. Without one it is pulled out of the clock text ("3rd", "OT"). If neither gives one, it shows "Live". In the `box` layout the red dot comes before it ("● 3rd").
 - The period is read from the sensor's attributes as described above. This has not been checked against every Team Tracker version. If a live game shows the wrong period, open an issue.
 - Upcoming games still show their start time.
-- In the `rows` layout, each game shows only its status beside the logos and score ("Live · 3rd", "Lions win · Final", "Spurs play at 7"). The matchup text and the TV network are left out, because the logos and score show who is playing.
+- In the `rows` layout, each game shows only its status beside the logos and score ("3rd", "Lions win · Final", "Spurs play at 7"). The matchup text and the TV network are left out, because the logos and score show who is playing.
 - The "Next:" lines for games further out do name the teams, since there are no logos for those.
 - Team and opponent logos come from the sensor's `team_logo` / `opponent_logo` URLs. The display must be able to reach those addresses.
 - Previews with mock data use small lettered badges instead.

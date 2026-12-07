@@ -151,6 +151,11 @@ READ_TOOLS = (
 class GlassPanesAPI(llm.API):
     """The "Glass Panes" tool set."""
 
+    # Home Assistant 2026.11 added `requires_admin` as a dataclass field on llm.API and reads it on every call. This class sets its
+    # own attributes in __init__ and never runs the dataclass __init__, so the field has to be a class attribute here or the lookup
+    # fails (public issue #23). Older versions ignore it. True matches the tools: every one already refuses a non-admin.
+    requires_admin = True
+
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.id = DOMAIN

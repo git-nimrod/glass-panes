@@ -165,7 +165,7 @@
           "enum": [
             "clock", "date", "text", "image", "slideshow", "video", "divider", "icon", "table", "message", "entity_value", "weather",
             "calendar_agenda", "todo_list", "now_playing", "people", "lights_summary", "status_summary",
-            "progress_ring", "sports", "news", "sparkles", "radar", "ascii_art", "petals", "art_pond", "moon", "flights", "rss", "countdown", "ha_dashboard", "camera"
+            "progress_ring", "sports", "news", "sparkles", "radar", "ascii_art", "petals", "art_pond", "weather_particles", "moon", "flights", "rss", "countdown", "ha_dashboard", "camera"
           ]
         },
         "x": { "type": "integer", "minimum": 0, "maximum": 1080 },
@@ -235,6 +235,7 @@
         { "if": { "properties": { "type": { "const": "ascii_art" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_ascii_art" } } } },
         { "if": { "properties": { "type": { "const": "petals" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_petals" } } } },
         { "if": { "properties": { "type": { "const": "art_pond" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_art_pond" } } } },
+        { "if": { "properties": { "type": { "const": "weather_particles" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_weather_particles" } } } },
         { "if": { "properties": { "type": { "const": "countdown" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_countdown" } } } },
         { "if": { "properties": { "type": { "const": "moon" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_moon" } } } },
         { "if": { "properties": { "type": { "const": "flights" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_flights" } } } },
@@ -604,6 +605,24 @@
         "motion": { "enum": ["fall", "still"], "default": "fall", "description": "fall: petals drift down and sway (a slow CSS animation). still: scattered and perfectly still, a new scatter each day." },
         "speed": { "enum": ["slow", "medium", "fast"], "default": "slow", "description": "How fast they fall." },
         "opacity": { "type": "integer", "minimum": 10, "maximum": 100, "default": 85, "description": "In percent." }
+      }
+    },
+    "opt_weather_particles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "effect": { "enum": ["auto", "rain", "downpour", "storm", "lightning", "snow", "sleet", "hail", "fog", "wind"], "default": "auto", "description": "auto: follows the weather entity bound to the widget (rainy: rain, pouring: downpour, lightning-rainy: storm, lightning: lightning, snowy: snow, snowy-rainy: sleet, hail: hail, fog: fog, windy: wind; nothing in clear or cloudy weather, or while no entity is bound). Any other value always shows that effect. fog is slow drifting mist; wind blows leaves (see blowing) across a moderate wind." },
+        "amount": { "enum": ["light", "medium", "heavy"], "default": "medium", "description": "How much falls. A small box gets fewer, and there are never more than 160." },
+        "speed": { "enum": ["slow", "medium", "fast"], "default": "medium", "description": "How fast it falls." },
+        "slant": { "type": "integer", "minimum": -30, "maximum": 30, "description": "The rain's slant in degrees (positive blows to the right). Not set: straight down, or with effect auto, from the entity's wind speed (up to 25)." },
+        "lightning": { "type": "boolean", "default": true, "description": "Soft white flashes now and then in a storm. false keeps the storm's rain without them." },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "One colour for every drop and flake (#rrggbb). Not set: pale blue rain, white snow, ice-white hail." },
+        "opacity": { "type": "integer", "minimum": 10, "maximum": 100, "default": 80, "description": "In percent." },
+        "ground": { "type": "boolean", "default": true, "description": "Snow piles up and puddles form along the bottom of the box. With effect auto they grow while it snows (at 1 °C / 34 °F or colder) or rains and melt or dry after, from the weather entity and the time; a snow depth sensor bound to the widget gives the real depth instead. A chosen effect shows a steady half pile or half puddles. Puddles freeze below 0 °C; hail bounces on the ground." },
+        "blowing": { "enum": ["seasonal", "leaves", "petals", "snow", "off"], "default": "seasonal", "description": "What the wind blows across in 13 mph (21 km/h) or more: seasonal (autumn leaves, spring petals, green leaves in summer, snow in winter when there is some, otherwise dry leaves), or always leaves, petals or snow. More, and faster, as the wind rises." },
+        "hemisphere": { "enum": ["north", "south"], "default": "north", "description": "For the seasons: south swaps them." },
+        "sway": { "type": "boolean", "default": true, "description": "In wind of 13 mph (21 km/h) or more the pane's other widgets rock gently, a little more in a gale (under a degree, so text stays readable). Only with effect auto or wind. Stops with the Still update style and with reduced motion." },
+        "frost": { "type": "boolean", "default": true, "description": "Pale frost in the corners while the weather entity says 0 °C (32 °F) or colder and 60 % humidity or more." }
       }
     },
     "opt_moon": {

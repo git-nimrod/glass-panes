@@ -3,9 +3,7 @@
 //
 // Methods both have:  state(id), track(ids), onChange(fn), calendar(id, start, end), service(domain, name, data)
 //
-// The HAClient is the "developer" data path: it uses a long-lived access token that the owner creates and pastes
-// once, the same way the original mirror page did. The planned per-display endpoint (build step 4) will replace it
-// so nobody has to paste a user token into a display. Only the calls the original page already used are used here.
+// HAClient signs in with the display's own access token (made in Home Assistant or by pairing).
 
 import { blobPicture, slugDomain } from './util.js';
 
@@ -16,6 +14,7 @@ export class HAClient {
     this.onAuthFail = onAuthFail || (() => {});
     this.cache = new Map();
     this.tracked = new Set();
+    this.entSubs = new Set(); this.subbed = new Set();   // open subscribe_entities ids, and the entities they cover
     this.listeners = [];
     this.live = false;
     this.ws = null;
@@ -25,7 +24,7 @@ export class HAClient {
     this.subs = new Map();        // websocket id -> fn(message) for a subscription of a widget (cameraLive's offer)
   }
 
-  // A live camera picture over WebRTC (camera.js): Home Assistant's camera/webrtc/offer subscription, the way its own camera card asks.
+  // A live camera over WebRTC (camera.js), asked the way Home Assistant's own camera card asks.
   // `on` gets { type: 'session' | 'answer' | 'candidate' | 'error', ... }. Returns { candidate(c), close() }; close ends the session.
   cameraLive(entity, offer, on) {
     const ws = this.ws;
@@ -80,18 +79,19 @@ export class HAClient {
     if (this.tracked.size !== before) this._resubscribeSoon();
   }
 
-  // only the shown entities (subscribe_entities), never every change in the house; new entities resubscribe a moment later
+  // only the shown entities (subscribe_entities), never the whole house; new ones get their own subscription (no resend of the rest)
   _resubscribeSoon() {
     if (!this.live || this.resubTimer) return;
     this.resubTimer = setTimeout(() => { this.resubTimer = null; this._subscribe(); }, 300);
   }
 
   _subscribe() {
-    const ws = this.ws;
-    if (!ws || !this.live || !this.tracked.size) return;     // an empty list means "everything"
-    if (this.subId) { try { ws.send(JSON.stringify({ id: this.nextId++, type: 'unsubscribe_events', subscription: this.subId })); } catch (e) { /* closed */ } }
-    this.subId = this.nextId++;
-    ws.send(JSON.stringify({ id: this.subId, type: 'subscribe_entities', entity_ids: [...this.tracked] }));
+    const ws = this.ws, ids = [...this.tracked].filter((id) => !this.subbed.has(id));
+    if (!ws || !this.live || !ids.length) return;     // an empty list would mean "everything"
+    const id = this.nextId++;
+    this.entSubs.add(id);
+    ids.forEach((e) => this.subbed.add(e));
+    ws.send(JSON.stringify({ id, type: 'subscribe_entities', entity_ids: ids }));
   }
 
   // a: whole states, c: changes (+ set, - removed attributes), r: removed; s/a/c/lc/lu as in home-assistant-js-websocket
@@ -99,10 +99,10 @@ export class HAClient {
     const changed = [];
     const iso = (t) => new Date(t * 1000).toISOString();
     for (const [id, c] of Object.entries(ev.a || {})) {
-      const lc = c.lc ? iso(c.lc) : new Date().toISOString();
+      const lc = c.lc ? iso(c.lc) : new Date().toISOString(), old = this.cache.get(id);
       this.cache.set(id, { entity_id: id, state: c.s, attributes: c.a || {}, context: typeof c.c === 'string' ? { id: c.c, parent_id: null, user_id: null } : (c.c || null),
         last_changed: lc, last_updated: c.lu ? iso(c.lu) : lc });
-      changed.push(id);
+      if (!old || old.state !== c.s || old.last_changed !== lc || JSON.stringify(old.attributes) !== JSON.stringify(c.a || {})) changed.push(id);   // same again: no redraw
     }
     for (const [id, diff] of Object.entries(ev.c || {})) {
       const old = this.cache.get(id);
@@ -237,13 +237,14 @@ export class HAClient {
     return Array.isArray(list) ? list : [];
   }
 
-  // Forecasts and to-dos over the websocket, like HA's own cards (a read-only login can); before it connects, the service
+  // Forecasts and to-dos over the websocket, like HA's own cards (a read-only login can); before it connects, the integration's
+  // /forecast or /todo (a read-only login may not call a service: 401, a failed login to HA; issue #25)
   async service(domain, name, data) {
     const e = data.entity_id, w = (v) => v && { service_response: { [e]: v } };
     if (this.live && domain === 'weather') return w(await this._once({ type: 'weather/subscribe_forecast', entity_id: e, forecast_type: data.type }, (m) => m.event && { forecast: m.event.forecast || [] }));
     if (this.live && domain === 'todo') return w(await this._once({ type: 'todo/item/list', entity_id: e }, (m) => ({ items: ((m.result || {}).items || []).filter((i) => i.status === data.status) })));
     try {
-      const r = await fetch(this.base + '/api/services/' + domain + '/' + name + '?return_response', { method: 'POST', headers: this._headers(), body: JSON.stringify(data) });
+      const r = await this._fetch('/api/glass_panes/' + (domain === 'todo' ? 'todo?status=' + data.status : 'forecast?type=' + data.type) + '&entity_id=' + encodeURIComponent(e));
       return r.ok ? await r.json() : null;
     } catch (err) {
       return null;
@@ -286,14 +287,14 @@ export class HAClient {
       try { m = JSON.parse(ev.data); } catch (e) { return; }
       this.lastMsg = Date.now();
       if (m.type === 'pong' && this.pendingPing && m.id === this.pendingPing.id) { this.pendingPing = null; return; }
-      if (m.type === 'result' && m.id === this.subId && m.success === false) { this._down(); return; }   // the subscription was refused
+      if (m.type === 'result' && this.entSubs.has(m.id) && m.success === false) { this._down(); return; }   // a subscription was refused
       if (m.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: this.getToken() }));
       else if (m.type === 'auth_ok') {
         clearTimeout(authTimer);
         this.generation = (this.generation || 0) + 1;      // counts connections: a new one after a drop may mean Home Assistant restarted
         this.cache.clear();
         this.live = true;
-        this.subId = null;
+        this.entSubs.clear(); this.subbed.clear();
         this._subscribe();
         this.tries = 0;
         clearInterval(this.pingTimer);
@@ -306,7 +307,7 @@ export class HAClient {
       } else if (m.type === 'auth_invalid') {
         this.live = false;
         this._refused();
-      } else if (m.type === 'event' && m.id === this.subId && m.event) {
+      } else if (m.type === 'event' && this.entSubs.has(m.id) && m.event) {
         this._applyEntities(m.event);
       } else if (this.subs.has(m.id) && (m.type === 'event' || m.type === 'result')) {
         this.subs.get(m.id)(m);
@@ -321,7 +322,7 @@ export class HAClient {
     const subs = [...this.subs.values()];
     this.subs.clear();
     subs.forEach((fn) => { try { fn({ type: 'event', event: { type: 'error', code: 'disconnected', message: 'lost the connection to Home Assistant' } }); } catch (e) { /* the widget is gone */ } });
-    this.subId = null;
+    this.entSubs.clear(); this.subbed.clear();
     clearTimeout(this.resubTimer); this.resubTimer = null;
     this.cache.clear();
     clearInterval(this.pingTimer);

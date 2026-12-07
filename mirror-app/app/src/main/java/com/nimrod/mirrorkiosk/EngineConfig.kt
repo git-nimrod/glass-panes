@@ -3,11 +3,16 @@ package com.nimrod.mirrorkiosk
 /**
  * Memory switches for the browser engine (GeckoView 143), for the mirror's ~930 MB of RAM. Every one is left as Firefox has it until
  * someone changes it (GET /engine/tune) and measures with /status, except keep_process, which is off from app 1.0.0 on (owner,
- * Nov 30, 2026, after the measurement below):
+ * Nov 30, 2026, after the measurement below), and crash_helper and gpu_process, off from app 1.2.0 on (see below):
  *
  *  - gpu_process=false: draw in the app's own process instead of a separate GPU process (pref `layers.gpu-process.enabled`). On the
- *    tested mirror the GPU process went away but the app grew, so the net saving was small: measure both ways.
- *  - crash_helper=false: no crash reporter process (environment variable `MOZ_CRASHREPORTER_DISABLE`).
+ *    tested mirror the GPU process went away but the app grew, so the net saving is modest. Off by default from app 1.2.0 (owner,
+ *    Dec 6, 2026): test build 1.2.0.3 on a native pane with a heavy-snow browser box held 314 MB with it off against 337 MB on
+ *    (363 vs 348 MB available), and every stress pane drew as fast or faster (heavy snow on a web pane 57 to 60 fps, worst stall
+ *    500 to 17 ms). /engine/tune?gpu_process=1 brings it back.
+ *  - crash_helper=false: no crash reporter process (environment variable `MOZ_CRASHREPORTER_DISABLE`). Off by default from app 1.2.0:
+ *    nothing on the mirror reads its reports, and Glassworks measured it on a Lululemon mirror being killed and started again 18 times
+ *    in 43 minutes for memory (their research notes, Dec 2026). /engine/tune?crash_helper=1 brings it back.
  *  - image_cache=N (4..32): decoded pictures may use 1/N of the RAM (pref `image.mem.surfacecache.size_factor`, Firefox: 4, a quarter,
  *    about 230 MB here). 8 = an eighth.
  *  - image_expire_s=S (5..60): a decoded picture nobody draws may be thrown away after S seconds (pref
@@ -29,8 +34,8 @@ package com.nimrod.mirrorkiosk
  */
 object EngineConfig {
     data class Settings(
-        val gpuProcess: Boolean = true,
-        val crashHelper: Boolean = true,
+        val gpuProcess: Boolean = false,  // true = Firefox's own; off since 1.2.0
+        val crashHelper: Boolean = false, // true = Firefox's own; off since 1.2.0
         val imageCache: Int = 0,          // 0 = Firefox's own (4)
         val imageExpireS: Int = 0,        // 0 = Firefox's own (60 s)
         val backCache: Boolean = true,
@@ -41,8 +46,8 @@ object EngineConfig {
         val isFirefox: Boolean get() = this == FIREFOX
     }
 
-    /** Firefox's own settings (keep_process on). The app's default differs only in keep_process. */
-    val FIREFOX = Settings(keepProcess = true)
+    /** Firefox's own settings (gpu_process, keep_process and crash_helper on). The app's default differs in those three. */
+    val FIREFOX = Settings(gpuProcess = true, keepProcess = true, crashHelper = true)
 
     val IMAGE_CACHE = 4..32
     val IMAGE_EXPIRE_S = 5..60

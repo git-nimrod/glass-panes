@@ -54,7 +54,7 @@ class MainActivity : Activity() {
     private lateinit var barFill: View
     private lateinit var splashStep: TextView           // "3 of 5 · Waiting for Wi-Fi · 42 s"
     private var splashAnim: AnimationDrawable? = null          // only exists while the launch screen is showing
-    private var splashArt = ""                                 // "boot" (starting up) or "tree" (the pairing screen)
+    private var splashArt = ""                                 // "boot" (starting up, or a problem after it) or "tree" (the pairing screen)
     private var errorPageShown = false          // the black "can't reach it" page is what just finished loading
     private lateinit var video: VideoLayer             // the native video over the browser (VideoLayer.kt)
     private lateinit var camera: com.nimrod.mirrorkiosk.camera.CameraLayer   // a live camera over the browser (camera/CameraLayer.kt)
@@ -637,7 +637,11 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- launch screen
 
-    /** The black launch screen: the boot animation (see [loadSplashFrames]) and one line of text. */
+    /**
+     * The black launch screen: the lemon glass panes tree (see [loadSplashFrames]), the loading bar, and words only when they are
+     * needed (owner, Dec 6, 2026): the pairing code, a step that is taking longer than usual, or a problem after the start.
+     * The tree can be switched off (setting "boot_logo", GET /boot/screen?logo=0); the bar stays. The pairing screen always shows it.
+     */
     private fun buildSplash() {
         val dm = resources.displayMetrics
         val picW = minOf((dm.widthPixels * 0.7f).toInt(), 720)
@@ -654,7 +658,7 @@ class MainActivity : Activity() {
             addView(barFill, FrameLayout.LayoutParams(1, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         splashStep = TextView(this).apply {
-            setTextColor(Color.argb(150, 0x6b, 0xc3, 0x70))
+            setTextColor(Color.rgb(0xe0, 0xa0, 0x30))            // only shown when a step is slow, so always amber
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             gravity = Gravity.CENTER
         }
@@ -662,7 +666,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(Color.BLACK)
-            addView(splashPic, LinearLayout.LayoutParams(picW, picW * 270 / 480))
+            addView(splashPic, LinearLayout.LayoutParams(picW * 7 / 10, picW * 7 / 10 * 392 / 400))   // the tree is nearly square
             addView(splashText, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = (24 * dm.density).toInt()
@@ -678,74 +682,72 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Frames boot_00 .. boot_20 (res/drawable-nodpi), read when the launch screen is shown and dropped again when
-     * it is hidden: all of them decoded take about 11 MB, which a mirror with ~950 MB should not hold for nothing.
+     * Frames tree_00 .. tree_23 (res/drawable-nodpi): the lemon glass panes tree rustling, 10 fps on a loop (owner, Nov 30, 2026;
+     * made by the same script as the image's boot animation). Since app 1.2.0 it is the start-up logo too, in place of the old
+     * "GLASS PANES" lettering (owner, Dec 6, 2026). Read when the launch screen is shown and dropped again when it is hidden,
+     * so a mirror with ~950 MB does not hold the decoded frames for nothing.
      */
-    private fun loadSplashFrames(art: String = "boot"): AnimationDrawable {
-        val frames = ArrayList<android.graphics.drawable.Drawable>()
-        while (true) {
-            val id = resources.getIdentifier(art + "_%02d".format(frames.size), "drawable", packageName)
-            if (id == 0) break
-            frames.add(resources.getDrawable(id, theme))
-        }
+    private fun loadSplashFrames(): AnimationDrawable {
         val anim = AnimationDrawable()
-        if (art == "tree") {
-            // the pairing screen: the lemon glass panes tree rustling, 24 frames at 10 fps on a loop (owner, Nov 30, 2026; made by
-            // the same script as the image's boot animation)
-            for (f in frames) anim.addFrame(f, 100)
-            anim.isOneShot = false
-            return anim
-        }
-        for ((i, f) in frames.withIndex()) {
-            // like the original animation: the first frame (empty) and the last (the finished logo) hold longer
-            anim.addFrame(f, when (i) { 0 -> 1050; frames.size - 1 -> 1650; else -> 60 })
+        var i = 0
+        while (true) {
+            val id = resources.getIdentifier("tree_%02d".format(i++), "drawable", packageName)
+            if (id == 0) break
+            anim.addFrame(resources.getDrawable(id, theme), 100)
         }
         anim.isOneShot = false
         return anim
     }
 
-    // Once a second while the launch screen is up: grow the bar, name the step being waited for, turn amber when it is slow.
+    /** Whether the tree shows while starting up (setting "boot_logo", on by default). */
+    private fun bootLogo() = Kiosk.prefs(this).getBoolean("boot_logo", true)
+
+    /** What the launch screen shows right now: the tree, the bar, and words only when needed (see [buildSplash]). */
+    private fun refreshSplash() {
+        val pairing = splashArt == "tree"
+        val booting = !pairing && !Kiosk.boot.fullyBooted()
+        val slow = booting && Kiosk.boot.stuck()
+        val show = { on: Boolean -> if (on) View.VISIBLE else View.GONE }
+        splashPic.visibility = if (pairing || bootLogo()) View.VISIBLE else View.GONE
+        barTrack.visibility = show(booting)
+        splashStep.visibility = show(slow)                       // while starting, the only words are the step that is slow
+        // the pairing code, or a problem after the start (the page failed to load, the engine restarts); never while starting
+        splashText.visibility = show(!booting && splashText.text.isNotEmpty())
+        if (booting) {
+            val w = barTrack.width
+            if (w > 0) {
+                val lp = barFill.layoutParams
+                lp.width = maxOf(2, w * Kiosk.boot.percent() / 100)
+                barFill.layoutParams = lp
+            }
+            barFill.setBackgroundColor(if (slow) Color.rgb(0xe0, 0xa0, 0x30) else Color.rgb(0x6b, 0xc3, 0x70))
+            if (slow) splashStep.text = Kiosk.boot.problemLine()
+        }
+    }
+
+    /** The boot logo setting changed (GET /boot/screen): show or hide the tree at once if the launch screen is up. */
+    fun bootLogoChanged() { if (splash.visibility == View.VISIBLE) refreshSplash() }
+
+    // Once a second while the launch screen is up: grow the bar, and turn it amber with one line of words when a step is slow.
     // After the start has finished (a later "can't reach Home Assistant") the bar is hidden: it only describes starting up.
     private val barTick = object : Runnable {
         override fun run() {
             if (splash.visibility != View.VISIBLE) return
-            val booting = !Kiosk.boot.fullyBooted()
-            val vis = if (booting) View.VISIBLE else View.GONE
-            barTrack.visibility = vis
-            splashStep.visibility = vis
-            if (booting) {
-                val w = barTrack.width
-                if (w > 0) {
-                    val lp = barFill.layoutParams
-                    lp.width = maxOf(2, w * Kiosk.boot.percent() / 100)
-                    barFill.layoutParams = lp
-                }
-                val slow = Kiosk.boot.stuck()
-                barFill.setBackgroundColor(if (slow) Color.rgb(0xe0, 0xa0, 0x30) else Color.rgb(0x6b, 0xc3, 0x70))
-                splashStep.setTextColor(if (slow) Color.rgb(0xe0, 0xa0, 0x30) else Color.argb(150, 0x6b, 0xc3, 0x70))
-                splashStep.text = Kiosk.boot.line()
-            }
+            refreshSplash()
             Kiosk.main.postDelayed(this, 1_000)
         }
     }
 
     fun showSplash(message: String, art: String = "boot") {
         splashText.text = message
+        splashArt = art
         Kiosk.main.removeCallbacks(barTick)
-        Kiosk.main.post(barTick)
         splash.animate().cancel()
         splash.alpha = 1f
         if (splash.visibility != View.VISIBLE) splash.visibility = View.VISIBLE
-        if (splashAnim == null || splashArt != art) {
-            splashAnim?.stop()
-            splashArt = art
-            val lp = splashPic.layoutParams
-            val picW = minOf((resources.displayMetrics.widthPixels * 0.7f).toInt(), 720)
-            // the tree is nearly square; a little narrower than the old wide logo so the code under it stays big
-            if (art == "tree") { lp.width = picW * 7 / 10; lp.height = lp.width * 392 / 400 } else { lp.width = picW; lp.height = picW * 270 / 480 }
-            splashPic.layoutParams = lp
-            splashAnim = loadSplashFrames(art).also { splashPic.setImageDrawable(it) }
-        }
+        if (splashAnim == null) splashAnim = loadSplashFrames().also { splashPic.setImageDrawable(it) }
+        refreshSplash()                                          // right away, so the words never flash up before the first tick
+        Kiosk.main.post(barTick)
         splash.post { splashAnim?.let { if (!it.isRunning) it.start() } }
     }
 

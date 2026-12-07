@@ -11,7 +11,7 @@
   },
   "status": {
     "required": ["ok", "app", "version", "platform", "board", "kiosk_api", "capabilities", "page_ok", "uptime_s"],
-    "optional": ["update", "engine", "esphome", "seconds_since_page_load", "seconds_since_heartbeat", "brightness", "screen", "orientation", "video", "audio", "presence", "memory", "boot", "recovery", "alive_report", "engine_restarts", "blocked_loads", "display_pp", "display_pp_detail", "camera", "cast", "gesture"],
+    "optional": ["update", "engine", "esphome", "seconds_since_page_load", "seconds_since_heartbeat", "brightness", "screen", "orientation", "video", "audio", "presence", "memory", "boot", "recovery", "alive_report", "engine_restarts", "blocked_loads", "display_pp", "display_pp_detail", "camera", "cast", "gesture", "boot_screen"],
     "platforms": ["android", "linux"]
   },
   "capabilities": {
@@ -36,6 +36,7 @@
     "recovery": { "required": false, "paths": ["/recovery", "/recovery/tune"], "read_only_paths": ["/recovery"], "about": "Settings for getting unstuck and the still-alive message." },
     "front": { "required": false, "paths": ["/front"], "about": "Bring the page back to the front over another app's screen, and put the kiosk's own rotation back." },
     "screen_capture": { "required": false, "paths": ["/screen/capture"], "about": "A PNG picture of what the kiosk's screen shows now (optional scale=0.25 to 1), drawn from its own window, never the camera. Made only when asked and kept nowhere; only Home Assistant may ask (not a web page, not the page on the kiosk)." },
+    "boot_screen": { "required": false, "paths": ["/boot/screen"], "about": "The start-up screen: `/boot/screen?logo=1|0` shows or hides the logo above the loading bar (remembered; on by default). Without `logo=` it only reads the setting. Words show only when a start-up step is slow. `/status` reports `boot_screen: {logo}`." },
     "display_fix": { "required": false, "paths": ["/display/fix"], "about": "Board-specific display clean-up (the Qualcomm board's adaptive backlight)." },
     "rotation": { "required": false, "paths": ["/rotation/<value>"], "about": "Turn the kiosk's own picture." },
     "mic_test": { "required": false, "paths": ["/mic/test"], "about": "How loud the microphone hears, numbers only." },

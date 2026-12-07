@@ -235,6 +235,7 @@ export function mockBindings(registry, pane) {
       if (w.type === 'image' && spec.required === false) continue;
       // a countdown counts to its own date unless someone bound a calendar; demo data must not invent one (the preview would lie)
       if (w.type === 'countdown' && spec.required === false && !(w.options && w.options.match)) continue;
+      if (w.type === 'weather_particles' && name === 'snow_depth') continue;   // a made-up depth would bury every preview in a full pile
       if (w.type === 'radar' && w.options && (w.options.url || w.options.source === 'live_map')) continue;   // a radar from the web needs no made-up entity
       const dom = (spec.domains && spec.domains[0]) || 'sensor';
       if (spec.kind === 'entity') out[name] = dom + '.demo_' + w.id;

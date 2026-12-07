@@ -1,6 +1,6 @@
 # Roadmap
 
-This page lists planned work. It has no dates, the order can change, and an item can be dropped if the mirror hardware cannot do it. Last updated for v1.0.0 (November 2026).
+This page lists planned work. It has no dates, the order can change, and an item can be dropped if the mirror hardware cannot do it. Last updated for v1.1.1 (December 2026).
 
 ## Done in earlier releases
 
@@ -11,6 +11,10 @@ These items were on earlier versions of this page and have shipped:
 | Bluetooth proxy | Mirror app 0.13.0 | [Voice assistant, wake word and Bluetooth proxy](voice-and-bluetooth.md) |
 | Voice assistant with an on-mirror wake word | Mirror app 0.13.0 | Same guide |
 | Swipe between panes and gesture setup | Mirror app 1.0.0, Linux kiosk 0.1.0 | [Swipe between panes](swipes.md) |
+| Dependable swipes: no swipe from someone walking past, gesture setup one sweep at a time | v1.1.0, Mirror app 1.1.0 | [Swipe between panes](swipes.md) |
+| Swipes up and down, and a Gesture event in Home Assistant | v1.1.0, Mirror app 1.1.0 | [Swipe between panes](swipes.md) |
+| Presence that ignores part of the room | Mirror app 1.1.0 | [v1.1.0 release notes](release-notes/v1.1.0.md) |
+| One page per mirror in the builder | v1.1.0 | [v1.1.0 release notes](release-notes/v1.1.0.md) |
 | Live cameras on a pane | Mirror app 1.0.0 | [Live cameras on a pane](cameras.md) |
 | Home Assistant dashboards on a pane, drawn natively on the 2AO | v1.0.0, Mirror app 1.0.0 | [Show a Home Assistant dashboard on the mirror](dashboards.md) |
 | Videos and pictures full screen from Home Assistant | Mirror app 1.0.0, Linux kiosk 0.1.0 | [Show videos and pictures on the mirror](screen-player.md) |
@@ -29,6 +33,7 @@ Each item has a status:
 
 | Item | Status | Notes |
 |---|---|---|
+| Weather particles: rain, snow and wind drawn over a pane, following the weather | In progress | Requested in issue #24. |
 | Custom widgets, and a shared place to find widgets other people make | Not started | |
 | A widget catalogue inside the edit area: every widget type with a preview and what to bind to it | Not started | A first version shipped in v0.12.0 as a separate screen and was removed in v0.12.1 until it is rebuilt. |
 | A direct music player in the app (DLNA or Sendspin), so Music Assistant reaches the mirror without Home Assistant in between | Not started | |

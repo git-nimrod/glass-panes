@@ -55,6 +55,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "moon": {"w": 360, "h": 440, "options": {}},
     "flights": {"w": 1000, "h": 240, "options": {}},
     "art_pond": {"w": 1000, "h": 320, "options": {}},
+    "weather_particles": {"w": 1080, "h": 1920, "options": {"effect": "auto"}},
     "rss": {"w": 760, "h": 200, "auto_height": True, "style": {"size": 26}, "options": {"max_stories": 3}},
     "ha_dashboard": {"w": 1000, "h": 1000, "options": {"hide_header": True, "transparent": True, "dark": True}},
     "camera": {"w": 640, "h": 360, "options": {"look": "rounded"}},

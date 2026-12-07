@@ -102,8 +102,8 @@ object Kiosk {
     fun engineSettings(ctx: Context): EngineConfig.Settings {
         val p = prefs(ctx)
         return EngineConfig.Settings(
-            gpuProcess = p.getBoolean("engine_gpu_process", true),
-            crashHelper = p.getBoolean("engine_crash_helper", true),
+            gpuProcess = p.getBoolean("engine_gpu_process", false),     // off by default from 1.2.0 (EngineConfig)
+            crashHelper = p.getBoolean("engine_crash_helper", false),   // off by default from 1.2.0 (EngineConfig)
             imageCache = p.getInt("engine_image_cache", 0),
             imageExpireS = p.getInt("engine_image_expire_s", 0),
             backCache = p.getBoolean("engine_back_cache", true),

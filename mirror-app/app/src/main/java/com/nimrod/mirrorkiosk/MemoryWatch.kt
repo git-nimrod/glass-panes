@@ -7,7 +7,7 @@ package com.nimrod.mirrorkiosk
  * reacts to that one message and then hears nothing more, so whatever the page allocates afterwards is kept. Every two minutes this
  * reads Android's current level for the app (ActivityManager.getMyMemoryState) and, while it is RUNNING_LOW (10) or RUNNING_CRITICAL
  * (15), or any level Android uses for a backgrounded app, sends Gecko "memory-pressure: low-memory" again (the same signal GeckoView
- * itself sends for critical memory). Idea from the Glassworks project's legacy engine (MIT), measured there on an emulator only.
+ * itself sends for critical memory). Idea from the Glassworks project's legacy engine (that file is MPL-2.0; the idea is rewritten here, no code copied), measured there on an emulator only.
  * Pure decision here so it is unit-tested; the timer is in MainActivity.
  */
 object MemoryWatch {

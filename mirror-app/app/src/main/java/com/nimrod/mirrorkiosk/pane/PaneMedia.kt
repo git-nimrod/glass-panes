@@ -54,6 +54,21 @@ object PaneMedia {
         host.io.get("/api/glass_panes/picture_url?entity=" + java.net.URLEncoder.encode(entity, "UTF-8") + "&w=$w&h=$h").obj().str("url")?.let { host.io.absolute(it) }
     } catch (e: Exception) { null }
 
+    /**
+     * [src] shrunk to [w] x [h] with smoothing, halving first while it is more than twice that (#28). One bilinear step from 250 px
+     * to 46 px reads only a few of the source pixels per output pixel, so curves and thin lines come out stair-stepped; halving
+     * averages every pixel on the way down. [src] itself is never recycled (it is shared); the steps between are.
+     */
+    fun smoothScale(src: Bitmap, w: Int, h: Int): Bitmap {
+        var b = src
+        for ((sw, sh) in Shrink.steps(src.width, src.height, w, h)) {
+            val n = Bitmap.createScaledBitmap(b, sw, sh, true)
+            if (b !== src && n !== b) b.recycle()
+            b = n
+        }
+        return b
+    }
+
     /** A sports logo: the picture (contained), or a disc in the team colour with its letters; [gray] like the box layout's filter. */
     class Logo(ctx: Context, private val bmp: Bitmap?, private val abbr: String, private val fill: Int, private val gray: Boolean) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -66,7 +81,9 @@ object PaneMedia {
                     setSaturation(0f)
                     postConcat(ColorMatrix(floatArrayOf(1.375f, 0f, 0f, 0f, -12.75f, 0f, 1.375f, 0f, 0f, -12.75f, 0f, 0f, 1.375f, 0f, -12.75f, 0f, 0f, 0f, 1f, 0f)))
                 })
-                c.drawBitmap(bmp, null, RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), p)
+                // whole pixels: a picture already shrunk to its drawn size (smoothScale) is copied 1:1, not blurred by a half-pixel offset
+                val l = Math.round((w - dw) / 2).toFloat(); val t = Math.round((h - dh) / 2).toFloat()
+                c.drawBitmap(bmp, null, RectF(l, t, l + Math.round(dw), t + Math.round(dh)), p)
                 return
             }
             p.color = fill
@@ -363,5 +380,25 @@ object PaneMedia {
                 view.post { busy = false; if (bmp != null) iv.setImageBitmap(bmp) }
             }
         }
+    }
+}
+
+/** The sizes a picture is shrunk through on its way to a goal size (PaneMedia.smoothScale; plain numbers, so it is unit tested). */
+object Shrink {
+    /** Halve while both sides stay at least twice the goal, then one last step to [tw] x [th]; empty when nothing shrinks. */
+    fun steps(w: Int, h: Int, tw: Int, th: Int): List<Pair<Int, Int>> {
+        if (w <= 0 || h <= 0 || tw <= 0 || th <= 0 || (tw >= w && th >= h)) return emptyList()
+        val out = ArrayList<Pair<Int, Int>>()
+        var cw = w; var ch = h
+        while (cw / 2 >= tw && ch / 2 >= th) { cw /= 2; ch /= 2; out.add(cw to ch) }
+        if (cw != tw || ch != th) out.add(tw to th)
+        return out
+    }
+
+    /** [w] x [h] fitted inside a [box] x [box] square, keeping its shape (object-fit: contain), at least 1 x 1. */
+    fun contain(w: Int, h: Int, box: Int): Pair<Int, Int> {
+        if (w <= 0 || h <= 0) return box to box
+        val k = minOf(box.toFloat() / w, box.toFloat() / h)
+        return maxOf(1, Math.round(w * k)) to maxOf(1, Math.round(h * k))
     }
 }

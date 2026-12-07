@@ -54,8 +54,8 @@ Calm and Still give the mirror more quiet time between redraws.
 | `image_cache` | Decoded pictures may use 1/N of the memory, 4 to 32 (Firefox uses 4, a quarter). A higher number leaves more for the rest |
 | `image_expire_s` | Seconds before a picture nobody draws may be dropped, 5 to 60 (Firefox uses 60) |
 | `back_cache` | Off frees memory after a reload. The mirror never goes back a page |
-| `gpu_process` | Off draws in the app's own process instead of a separate one |
-| `crash_helper` | Off leaves out Firefox's crash reporter |
+| `gpu_process` | Off (the default from Mirror app 1.2.0) draws in the app's own process instead of a separate one. On the tested mirror that left about 15 MB more free with the same frame rate |
+| `crash_helper` | Off (the default from Mirror app 1.2.0) leaves out Firefox's crash reporter |
 | `frame_rate` | 15 to 60 frames a second. 0 is the screen's own rate |
 
 Change one at a time and read **Memory available** before and after.

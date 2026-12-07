@@ -13,6 +13,8 @@ displays are changed through the websocket API and the services, not here.
     GET  /api/glass_panes/slideshow           the photos in a media folder (signed, shrunk addresses); /photo serves one
     GET  /api/glass_panes/feed                the stories of a saved pane's news feed widget (Home Assistant fetches the feed, with a cache)
     GET  /api/glass_panes/picture_url         a signed address for an image or camera entity's picture; /picture serves it, shrunk
+    GET  /api/glass_panes/forecast            ?entity_id=&type=: weather.get_forecasts, for a login that may not call services (a display's)
+    GET  /api/glass_panes/todo                ?entity_id=&status=: todo.get_items, the same way
 """
 
 from __future__ import annotations
@@ -21,7 +23,9 @@ from http import HTTPStatus
 
 from aiohttp import web
 
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components.http import KEY_HASS_USER, HomeAssistantView
+from homeassistant.exceptions import HomeAssistantError
 
 from . import media as media_lib
 from . import photos as photos_lib
@@ -279,6 +283,87 @@ class FeedView(HomeAssistantView):
         return self.json(result, headers=NO_STORE)
 
 
+class _ReadServiceView(HomeAssistantView):
+    """Runs one service that only reads (a weather forecast, a to-do list) for any signed-in login that may read the entity, and
+    answers in the shape of /api/services/...?return_response ({"service_response": {entity: ...}}).
+
+    A display signs in with a read-only login, and Home Assistant refuses a read-only login every service call with 401, which its
+    ban component counts as a failed login (public issue #25). Home Assistant's own cards read forecasts and to-do items over the
+    websocket instead; the player and the app do too, and come here when the websocket is not up yet or refuses a forecast type."""
+
+    requires_auth = True
+    domain = ""
+    service = ""
+
+    def __init__(self, manager: Manager) -> None:
+        self._manager = manager
+
+    def _data(self, entity: str, query, state) -> tuple[dict | None, dict | None]:
+        """(service data, None), or (None, an empty answer to give without calling the service)."""
+        raise NotImplementedError
+
+    async def get(self, request: web.Request) -> web.Response:
+        hass = self._manager.hass
+        user = request.get(KEY_HASS_USER)
+        entity = request.query.get("entity_id", "")
+        if not entity.startswith(self.domain + "."):
+            return self.json_message(f"Send ?entity_id=<a {self.domain} entity>", HTTPStatus.BAD_REQUEST, "bad_entity")
+        if user is None or not user.permissions.check_entity(entity, POLICY_READ):
+            return self.json_message("This login may not read that entity", HTTPStatus.FORBIDDEN, "forbidden")
+        state = hass.states.get(entity)
+        if state is None:
+            return self.json_message("There is no such entity", HTTPStatus.NOT_FOUND, "not_found")
+        try:
+            data, empty = self._data(entity, request.query, state)
+        except ValueError as err:
+            return self.json_message(str(err), HTTPStatus.BAD_REQUEST, "bad_request")
+        if empty is not None:
+            return self.json({"service_response": {entity: empty}}, headers=NO_STORE)
+        try:
+            response = await hass.services.async_call(self.domain, self.service, data, blocking=True, return_response=True)
+        except HomeAssistantError as err:
+            return self.json_message(str(err) or type(err).__name__, HTTPStatus.BAD_REQUEST, "service_failed")
+        return self.json({"service_response": response}, headers=NO_STORE)
+
+
+# weather.WeatherEntityFeature: which forecast types an entity offers (Met.no has no twice-daily one, for example)
+FORECAST_FEATURES = {"daily": 1, "hourly": 2, "twice_daily": 4}
+
+
+class ForecastView(_ReadServiceView):
+    """GET ?entity_id=weather.x&type=daily|hourly|twice_daily: weather.get_forecasts for one entity. A type the entity does not offer
+    answers an empty list (no error), so a display can ask for twice_daily first and then daily, as the Weather widget does."""
+
+    url = f"/api/{DOMAIN}/forecast"
+    name = f"api:{DOMAIN}:forecast"
+    domain = "weather"
+    service = "get_forecasts"
+
+    def _data(self, entity, query, state):
+        kind = query.get("type", "daily")
+        if kind not in FORECAST_FEATURES:
+            raise ValueError("type must be daily, hourly or twice_daily")
+        if not int(state.attributes.get("supported_features") or 0) & FORECAST_FEATURES[kind]:
+            return None, {"forecast": []}
+        return {"entity_id": entity, "type": kind}, None
+
+
+class TodoItemsView(_ReadServiceView):
+    """GET ?entity_id=todo.x[&status=needs_action|completed]: todo.get_items for one list (every item when no status is given)."""
+
+    url = f"/api/{DOMAIN}/todo"
+    name = f"api:{DOMAIN}:todo"
+    domain = "todo"
+    service = "get_items"
+
+    def _data(self, entity, query, state):
+        status = query.get("status")
+        if status not in (None, "needs_action", "completed"):
+            raise ValueError("status must be needs_action or completed")
+        return {"entity_id": entity, **({"status": [status]} if status else {})}, None
+
+
 def views(manager: Manager) -> list[HomeAssistantView]:
     return [BindingsView(manager), PaneView(manager), DisplaysView(manager), DisplayView(manager), DisplayPaneView(manager), DisplayGestureView(manager), MediaListView(manager), MediaFileView(manager),
-            SlideshowListView(manager), PhotoView(manager), PictureUrlView(manager), PictureView(manager), FeedView(manager)]
+            SlideshowListView(manager), PhotoView(manager), PictureUrlView(manager), PictureView(manager), FeedView(manager),
+            ForecastView(manager), TodoItemsView(manager)]

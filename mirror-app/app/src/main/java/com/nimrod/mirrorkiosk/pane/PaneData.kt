@@ -389,6 +389,8 @@ object PaneData {
         protected open val boxPacked: Boolean get() = false
         private var shownKey: String? = null
         private val logos = HashMap<String, android.graphics.Bitmap?>()
+        /** Logos already shrunk to the size they are drawn at ("<address>@<px>"), so a re-render does not shrink them again (#28). */
+        private val shrunk = HashMap<String, android.graphics.Bitmap>()
 
         override fun isEmpty() = box.childCount == 0
 
@@ -423,14 +425,10 @@ object PaneData {
         /** The playoff series line, when Team Tracker has one and show_series is not off (widgets.js series). */
         private fun series(g: Game) = if (opts["show_series"] != false) g.series else ""
 
-        private fun periodText(period: Any?, clock: String?): String {
-            val n = (period as? Double)?.toInt() ?: jsString(period).trim().toIntOrNull() ?: 0
-            if (n > 0) { val v = n % 100; val s = listOf("th", "st", "nd", "rd"); return n.toString() + (s.getOrNull((v - 20) % 10).takeIf { (v - 20) % 10 >= 0 } ?: s.getOrNull(v) ?: s[0]) }
-            val m = Regex("(\\d+(?:st|nd|rd|th)|OT|overtime|half(?:time)?|end of \\w+|(?:top|bot(?:tom)?|mid) \\d+\\w*)", RegexOption.IGNORE_CASE).find(clock ?: "")
-            return m?.groupValues?.get(1) ?: ""
-        }
+        private fun periodText(period: Any?, clock: String?) = GamePeriod.text(period, clock)
 
-        private fun liveText(g: Game) = if (g.period.isNotEmpty()) "Live · " + g.period else "Live"
+        // widgets.js liveText: just the period or break ("3rd", "End of 2nd"); "Live" only when there is neither (#26)
+        private fun liveText(g: Game) = g.period.ifEmpty { "Live" }
         private fun todayWord(t: Long, zone: String?) = if (PaneText.parts(t, zone).h >= 17) "Tonight" else "Today"
 
         override fun render(now: Long, zone: String?) {
@@ -481,7 +479,10 @@ object PaneData {
 
         /** A team logo at [size] px: the picture from its address, or (none, or not loaded) a disc in the team colour with its letters. */
         private fun logo(url: String?, abbr: String, colorHex: String?, size: Int, gray: Boolean): android.view.View {
-            val bmp = url?.let { u -> if (!logos.containsKey(u)) load(u); logos[u] }
+            val bmp = url?.let { u -> if (!logos.containsKey(u)) load(u); logos[u] }?.let { b ->
+                // shrunk once to its drawn size with smoothing; drawing a 250 px logo at 46 px in one go looks jagged (#28)
+                shrunk.getOrPut(url + "@" + size) { Shrink.contain(b.width, b.height, size).let { (w, h) -> PaneMedia.smoothScale(b, w, h) } }
+            }
             val fill = colorHex?.takeIf { Regex("^#\\w{3,6}$").matches(it) }?.let { PaneLook.parse(it) } ?: PaneLook.parse("#555555")!!
             return PaneMedia.Logo(ctx, bmp, abbr, fill, gray).apply { layoutParams = LinearLayout.LayoutParams(size, size) }
         }
@@ -546,7 +547,9 @@ object PaneData {
                     blk.addView(PaneWidgets.text(ctx, host, style + ("weight" to 400.0), S * 0.95f, extra.getValue("strong"), lh, align).apply { text = hb },
                         LinearLayout.LayoutParams(LP_FILL, LP_WRAP).apply { bottomMargin = Math.round(S * 0.95f * 0.2f) })
                     blk.addView(row, LinearLayout.LayoutParams(LP_FILL, LP_WRAP))
-                    stack.addView(blk, LinearLayout.LayoutParams(LP_WRAP, LP_WRAP).apply { bottomMargin = Math.round(S * 0.6f) })
+                    // every block as wide as the widest (the stack wraps the widest; .gp-gtop is a block in a fit-content stack), so each
+                    // row packs against the same right edge whatever the length of its headline (#27)
+                    stack.addView(blk, LinearLayout.LayoutParams(LP_FILL, LP_WRAP).apply { bottomMargin = Math.round(S * 0.6f) })
                     continue
                 }
                 row.addView(PaneWidgets.text(ctx, host, style + ("weight" to 400.0), S * 0.9f * 1.07f, extra.getValue("strong"), 1.35f, "left").apply { text = hb },
@@ -613,5 +616,19 @@ object PaneData {
                 box.addView(card, LinearLayout.LayoutParams(LP_FILL, LP_WRAP).apply { topMargin = Math.round(S * 0.35f); bottomMargin = Math.round(S * 0.65f) })
             }
         }
+    }
+}
+
+/** widgets.js periodText: "3rd", "OT", "End of 2nd", "Halftime"... never the running clock. */
+internal object GamePeriod {
+    // A break comes first: Team Tracker keeps the period number through it ("End of 2nd", "Halftime"), public issue #26.
+    private val BREAK = Regex("""^\s*(end of \w+|half ?time|(?:\d+(?:st|nd|rd|th) )?intermission)""", RegexOption.IGNORE_CASE)
+    private val IN_CLOCK = Regex("""(\d+(?:st|nd|rd|th)|OT|overtime|half(?:time)?|end of \w+|(?:top|bot(?:tom)?|mid) \d+\w*)""", RegexOption.IGNORE_CASE)
+
+    fun text(period: Any?, clock: String?): String {
+        BREAK.find(clock ?: "")?.let { return it.groupValues[1] }
+        val n = (period as? Double)?.toInt() ?: jsString(period).trim().toIntOrNull() ?: 0
+        if (n > 0) { val v = n % 100; val s = listOf("th", "st", "nd", "rd"); return n.toString() + (s.getOrNull((v - 20) % 10).takeIf { (v - 20) % 10 >= 0 } ?: s.getOrNull(v) ?: s[0]) }
+        return IN_CLOCK.find(clock ?: "")?.groupValues?.get(1) ?: ""
     }
 }

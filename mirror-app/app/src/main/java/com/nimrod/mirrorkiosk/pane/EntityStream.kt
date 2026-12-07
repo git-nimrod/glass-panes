@@ -17,9 +17,11 @@ class EntityStream {
         for ((id, raw) in ev["a"].obj()) {
             val c = raw.obj()
             val lc = c.num("lc")
-            states[id] = mapOf("entity_id" to id, "state" to c["s"], "attributes" to c["a"].obj(),
+            val next = mapOf("entity_id" to id, "state" to c["s"], "attributes" to c["a"].obj(),
                 "last_changed" to lc, "last_updated" to (c.num("lu") ?: lc))
-            changed.add(id)
+            // the same state sent again (a new subscription, a reconnect) redraws nothing (Glassworks, Dec 2026)
+            if (states[id] != next) changed.add(id)
+            states[id] = next
         }
         for ((id, raw) in ev["c"].obj()) {
             val old = states[id] ?: continue

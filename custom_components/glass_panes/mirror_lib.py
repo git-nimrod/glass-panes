@@ -320,7 +320,7 @@ KIOSK_API = 1
 REQUIRED_CAPABILITIES = frozenset({"status", "reload", "log", "pair", "brightness"})
 KNOWN_CAPABILITIES = REQUIRED_CAPABILITIES | frozenset({
     "screen", "presence", "presence_screen", "presence_external", "presence_zone", "swipes", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test",
-    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone"})
+    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone", "boot_screen"})
 PLATFORMS = ("android", "linux")
 _BOARD = re.compile(r"^[a-z0-9_.-]{1,40}\Z")
 
@@ -447,6 +447,8 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
         "esphome": shape_esphome(raw.get("esphome")),
         "cast": shape_cast(raw.get("cast")),
         "gesture": shape_gesture(raw.get("gesture")),
+        # app 1.2.0: the start-up screen ({logo}). None from an older app.
+        "boot_screen": {"logo": raw["boot_screen"]["logo"]} if isinstance(raw.get("boot_screen"), dict) and isinstance(raw["boot_screen"].get("logo"), bool) else None,
     }
 
 

@@ -62,12 +62,12 @@ object PaneLooks {
                 val raw = o.str("attribute")?.let { a[it] } ?: if (o.str("attribute") != null) null else s["state"]
                 val shown = host.format.describe(raw, PaneFormat.Options(entity.substringBefore('.'), if (o.str("attribute") != null) null else a.str("device_class"),
                     o.str("format"), o.num("decimals")?.toInt(), o["thousands_separator"] as? Boolean, o.bool("raw_state"), o.str("duration_unit"), zone), now)
-                v = shown.text
+                v = PaneFormat.cssText(shown.text)
                 unit = if (!shown.n.isNaN()) (o.str("unit") ?: if (o.str("attribute") != null) "" else (a.str("unit_of_measurement") ?: "")) else (o.str("unit") ?: "")
             }
             // a style rule's icon wins, then the widget's own, else the entity's own
             val icon = if (o["show_icon"] != false) (style.str("icon")?.let { cleanIconName(it) }?.takeIf { it.isNotEmpty() } ?: chosenIcon(o.str("icon") ?: "auto", s)) else ""
-            val name = o.str("label") ?: a.str("friendly_name") ?: ""
+            val name = PaneFormat.cssText(o.str("label") ?: a.str("friendly_name") ?: "")
             val showName = if (chip) o["show_label"] == true else o["show_label"] != false
             val value = v + (if (unit.isNotEmpty()) (if (unit.startsWith("%") || unit.startsWith("°")) "" else " ") + unit else "")
             redrawIf(listOf(value, icon, name, showName, chip, style, tokens).toString()) { draw(chip, value, icon, if (showName) name else "") }

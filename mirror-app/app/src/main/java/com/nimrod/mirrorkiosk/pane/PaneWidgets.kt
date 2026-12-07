@@ -179,10 +179,10 @@ object PaneWidgets {
                 val raw = o.str("attribute")?.let { a[it] } ?: if (o.str("attribute") != null) null else s["state"]
                 val shown = host.format.describe(raw, PaneFormat.Options(entity.substringBefore('.'), if (o.str("attribute") != null) null else a.str("device_class"),
                     o.str("format"), o.num("decimals")?.toInt(), o["thousands_separator"] as? Boolean, o.bool("raw_state"), o.str("duration_unit"), zone), now)
-                v = shown.text
+                v = PaneFormat.cssText(shown.text)
                 unit = if (!shown.n.isNaN()) (o.str("unit") ?: if (o.str("attribute") != null) "" else (a.str("unit_of_measurement") ?: "")) else (o.str("unit") ?: "")
             }
-            val name = if (o["show_label"] == false) "" else (o.str("label") ?: a.str("friendly_name") ?: "")
+            val name = PaneFormat.cssText(if (o["show_label"] == false) "" else (o.str("label") ?: a.str("friendly_name") ?: ""))
             // an icon beside the value: a name, or "auto" for the entity's own (nothing when there is no such icon, like the player)
             val icon = (style.str("icon")?.let { PaneLooks.cleanIconName(it) }?.takeIf { it.isNotEmpty() } ?: PaneLooks.chosenIcon(o.str("icon"), s)).takeIf { it.isNotEmpty() && MdiIcons.pathDataOrNull(it) != null }
             redrawIf(listOf(v, unit, name, icon, style.hashCode()).joinToString("|")) {

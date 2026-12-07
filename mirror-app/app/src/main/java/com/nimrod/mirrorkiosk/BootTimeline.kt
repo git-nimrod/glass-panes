@@ -88,6 +88,13 @@ class BootTimeline(private val now: () -> Long = { System.nanoTime() / 1_000_000
         return "$n of ${all.size} · ${step.label} · ${waitedS()} s" + (if (stuck()) " · taking longer than usual" else "")
     }
 
+    /** The one line the launch screen shows when a step is slow, like "Waiting for Wi-Fi · 3 min · taking longer than usual". */
+    @Synchronized fun problemLine(): String {
+        val step = waitingFor() ?: return ""
+        val s = waitedS()
+        return step.label + " · " + (if (s < 120) "$s s" else "${s / 60} min") + " · taking longer than usual"
+    }
+
     /** JSON for /status. */
     @Synchronized fun json(bootId: Int): String {
         val sb = StringBuilder()

@@ -14,7 +14,7 @@ object KioskContract {
     val CAPABILITIES = listOf(
         "status", "reload", "log", "pair", "brightness",
         "screen", "presence", "presence_screen", "presence_external", "presence_zone", "swipes", "gesture_tuning", "gesture_setup", "gesture_zone", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test", "engine",
-        "esphome", "bluetooth_proxy", "voice", "wake_word", "front", "screen_capture", "cast",
+        "esphome", "bluetooth_proxy", "voice", "wake_word", "front", "screen_capture", "cast", "boot_screen",
     )
 
     /** Calls that exist only on some mirrors, added to the list at run time: "app_update" when the app may install its own updates. */

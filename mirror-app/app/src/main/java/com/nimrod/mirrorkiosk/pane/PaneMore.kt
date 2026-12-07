@@ -321,7 +321,7 @@ object PaneMore {
                 .take((o.num("max_rows") ?: 8.0).toInt().let { if (it == 0) 8 else it })
             if (ids.any { !host.io.hasState(it) }) return
             val cols = o["columns"].list().map { it.obj() }
-            val cells = ids.map { eid -> val st = host.io.state(eid); cols.map { c -> host.format.tableCell(c, st, eid, zone, now) } }
+            val cells = ids.map { eid -> val st = host.io.state(eid); cols.map { c -> host.format.tableCell(c, st, eid, zone, now).let { (t, raw) -> PaneFormat.cssText(t) to raw } } }
             val key = cells.toString() + style.hashCode()
             if (key == shownKey) return
             shownKey = key
@@ -331,7 +331,7 @@ object PaneMore {
             val grid = Grid(ctx, cols.size, Math.round(size * 0.9f), Math.round(size * 0.3f), cols.map { it.str("align") ?: "left" })
             if (o["show_header"] != false && cols.any { !it.str("header").isNullOrEmpty() }) cols.forEach { c ->
                 grid.addView(PaneWidgets.text(ctx, host, style, Math.round(size * 0.7f).toFloat(), color("dim"), lh, c.str("align"), upper = true)
-                    .apply { text = c.str("header") ?: ""; letterSpacing = 1f / textSize })
+                    .apply { text = PaneFormat.cssText(c.str("header") ?: ""); letterSpacing = 1f / textSize })
             }
             cells.forEach { row -> row.forEachIndexed { i, (text, raw) ->
                 val c = cols[i]
