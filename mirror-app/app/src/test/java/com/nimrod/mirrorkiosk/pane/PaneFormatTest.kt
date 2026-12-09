@@ -32,13 +32,4 @@ class PaneFormatTest {
         assertEquals("12\u00A0kWh", PaneFormat.cssText("12\u00A0kWh"))
         assertEquals("\u00A0x\u00A0", PaneFormat.cssText(" \u00A0x\u00A0\n"))
     }
-
-    /** Public issue #31: keep_line_breaks. Same cases as the player tests. */
-    @Test fun keepLineBreaksReadsLikePreLine() {
-        assertEquals("TD Freiermuth Q2\nFG C. Boswell Q3\nFG C. Boswell Q4", PaneFormat.preLineText("TD Freiermuth Q2\nFG C. Boswell Q3\nFG C. Boswell Q4"))
-        assertEquals("a b\nc", PaneFormat.preLineText("\n\n  a\t  b \r\n c  \n \n"))
-        assertEquals("a\n\nb", PaneFormat.preLineText("a\r\rb"))
-        assertEquals("", PaneFormat.preLineText(" \n\t\n"))
-        assertEquals("12\u00A0kWh", PaneFormat.preLineText("12\u00A0kWh"))
-    }
 }

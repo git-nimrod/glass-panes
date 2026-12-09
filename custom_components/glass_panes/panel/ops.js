@@ -420,7 +420,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 /**
  * A plain-language reason a bound widget has nothing to show, for the builder to display. `states` maps entity id -> its state object.
- * Only sports has a specific story (it shows games that are live, ended since noon yesterday or in the last 18 hours, tonight, or within the next 7 days).
+ * Only sports has a specific story (it shows games that are live, ended in the last 18 hours, tonight, or within the next 7 days).
  */
 // What each display is showing right now. A display's select entity says so when it has one and it is working (an automation may have
 // changed it); otherwise the pane saved on the display is used. Returns [{ id, name, pane, paneName, known }], one per display, in order.
@@ -454,7 +454,7 @@ export function whyEmpty(type, entityIds, states, now = Date.now()) {
     const t = Date.parse(s.attributes && s.attributes.date);
     if (['NOT_FOUND', 'BYE'].includes(s.state)) notes.push(name + ': no game scheduled');
     else if (s.state === 'PRE' && !isNaN(t) && t - now >= 7 * DAY) { const d = new Date(t); notes.push(name + ': next game ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCDate() + ', shown once it is within a week'); }
-    else if (s.state === 'POST' && !isNaN(t) && now - t >= 18 * 3600000) notes.push(name + ': last game is over (a final shows until noon the next day)');
+    else if (s.state === 'POST' && !isNaN(t) && now - t >= 18 * 3600000) notes.push(name + ': last game ended over 18 hours ago');
     else notes.push(name + (s.state === 'PRE' ? ': waiting for the next game' : ': ' + s.state));
   }
   return (notes.join('. ') || 'No games right now') + '.';
@@ -879,18 +879,4 @@ export function motionLoad(pane) {
   if (pane && pane.photo_background && pane.photo_background.folder) add(1, 'photo background');
   const parts = [...counts].map(([label, n]) => (n > 1 ? label + ' x' + n : label));
   return { score, parts, heavy: score >= MOTION_LIMIT };
-}
-
-/**
- * The mirror's diary as the Show log dialog lists it (issue #34): the kinds it holds (for the filter), the last `limit` lines of one kind
- * (or all), each with its time, and the same lines as plain text for Copy. `when(e)` formats an event's time; by default the clock time
- * when the mirror sent one (`ms`), else seconds since the app started (`t`).
- */
-export function logView(events, kind = '', limit = 100, when = null) {
-  const list = Array.isArray(events) ? events.filter((e) => e && typeof e === 'object') : [];
-  const kinds = [...new Set(list.map((e) => String(e.kind || '')).filter(Boolean))].sort();
-  const shown = (kind ? list.filter((e) => e.kind === kind) : list).slice(-Math.max(1, limit));
-  const time = when || ((e) => (Number(e.ms) > 0 ? new Date(Number(e.ms)).toLocaleTimeString() : Number.isFinite(Number(e.t)) ? Number(e.t) + ' s after start' : ''));
-  const rows = shown.map((e) => ({ when: time(e), kind: String(e.kind || ''), detail: String(e.detail || '') }));
-  return { kinds, rows, total: list.length, text: rows.map((r) => [r.when, r.kind, r.detail].filter(Boolean).join('  ')).join('\n') };
 }

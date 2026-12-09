@@ -31,9 +31,6 @@ object EspLogic {
         else -> TurnTimer.WAIT
     }
 
-    /** Ping Home Assistant after a third of the read timeout with nothing heard (30 s of 90 s), so a live link never times out. */
-    fun pingAfterMs(idleTimeoutMs: Int): Long = maxOf(1000L, idleTimeoutMs / 3L)
-
     /** Plaintext is accepted only while there is no key; after the handover only encrypted connections are. */
     fun acceptsPlaintext(s: Switches): Boolean = !s.hasKey
 

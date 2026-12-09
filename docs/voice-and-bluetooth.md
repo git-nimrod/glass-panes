@@ -172,12 +172,6 @@ Changing any of the three switches makes Home Assistant reconnect to the mirror,
 | `waiting_for_assist` | Home Assistant is connected but has not set up the voice assistant on that connection | Open **Settings > Devices & services > ESPHome**, then the three-dot menu on the mirror's entry, and click **Reload** |
 | `ready` | Voice works | |
 
-### The mirror listens, but Home Assistant never hears anything
-
-On Home Assistant 2026.12 or newer with Mirror app 1.2.0 or older, every conversation shows Listening, then ends after 15 seconds with no text (in the Assist debug view: `stt-start`, no `stt-vad-start`, then `run-end`). Home Assistant 2026.12 reads a volume setting older apps never sent and turns the mic audio into silence. Update the Mirror app to 1.2.1 ([Update the mirror app](mirror-app/update-app.md)).
-
-The same old apps also drop the ESPHome connection about every 90 seconds while the Bluetooth proxy is busy. 1.2.1 fixes that too.
-
 ### "Switch this mirror's Voice on first"
 
 Home Assistant shows this when you switch on **Wake word** while the mirror's **Voice** is off. Switch **Voice** on, then **Wake word**.

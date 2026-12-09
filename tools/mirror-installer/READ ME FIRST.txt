@@ -4,15 +4,6 @@ GLASS PANES MIRROR INSTALLER
 This puts Lemon Glass Panes on a Lululemon Studio mirror (the Qualcomm MSM8916 board,
 sticker MIR63A0-00-P1). It ERASES the mirror's own software, and there is no way back.
 
-Before you start: Lemon Glass Panes is a community project, not made by, affiliated with
-or endorsed by lululemon. Flashing ends Lululemon Studio on this mirror: their terms don't
-allow other software on it, so they can close your Studio account, and it almost certainly
-voids any warranty. lululemon's apps and the Studio service are not part of what this installs.
-You're changing hardware you own, at your own risk.
-
-Video plays in software on this mirror right now. If your video is slow or stuttery,
-open an issue at https://github.com/git-nimrod/glass-panes/issues and I'll personally reach out.
-
 You need: a Windows computer with internet, and a micro-USB DATA cable
 (many cables only charge).
 
@@ -29,8 +20,6 @@ You need: a Windows computer with internet, and a micro-USB DATA cable
 4. When it says so, put the mirror in fastboot: power switch off, hold the VOL- button
    (SW3 on the board), switch the power on, keep holding about 5 seconds.
    The screen stays black. That is normal.
-   Hold ONLY VOL-. If Windows shows "QHUSB_BULK", the mirror is in a different mode the
-   installer can't use: switch it off and try again with VOL- alone.
 
 5. Type FLASH when it asks. Nothing is erased before that.
 

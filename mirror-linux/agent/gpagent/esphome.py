@@ -39,9 +39,6 @@ PORT = 6053
 MAX_TURN_MS = 15_000
 MAX_ANSWER_MS = 30_000
 IDLE_TIMEOUT_S = 90
-# Ping a quiet Home Assistant after a third of that (issue #35): aioesphomeapi only pings while it hears nothing, so while we stream
-# (Bluetooth advertisements, mic audio) HA sent nothing and the read timeout dropped the link every 90 s. ESPHome firmware pings too.
-PING_AFTER_S = IDLE_TIMEOUT_S / 3
 PENDING_AUDIO_MAX = 32_000 * 2
 ESPHOME_VERSION = "2025.9.0"
 
@@ -168,7 +165,6 @@ class Connection:
         self.hello = False
         self.voice_subscribed = False
         self.closed = False
-        self._last_rx = time.monotonic()
 
     def send(self, msg_type: int, payload: bytes) -> None:
         if self._session is not None:
@@ -219,33 +215,17 @@ class Connection:
                 return
             if self.link != PROVISIONING:
                 srv.opened(self)
-                threading.Thread(target=self._keep_alive, name="esphome-ping", daemon=True).start()
             for f in pending:
                 self._handle(*f)
             while not self.closed:
                 f = self._read()
                 if f is None:
                     break
-                self._last_rx = time.monotonic()
                 self._handle(*f)
         except (OSError, EOFError, ValueError, P.HandshakeFailed):
             pass
         finally:
             self.close()
-
-    def _keep_alive(self) -> None:
-        """Send a PingRequest when Home Assistant has been quiet for PING_AFTER_S; its PingResponse resets _last_rx."""
-        last_ping = 0.0
-        while not self.closed:
-            time.sleep(1)
-            now = time.monotonic()
-            if now - self._last_rx >= PING_AFTER_S and now - last_ping >= PING_AFTER_S:
-                last_ping = now
-                try:
-                    self.send(P.PING_REQUEST, b"")
-                except (OSError, ValueError):
-                    self.close()
-                    return
 
     def _handle(self, t: int, payload: bytes) -> None:
         srv = self.server

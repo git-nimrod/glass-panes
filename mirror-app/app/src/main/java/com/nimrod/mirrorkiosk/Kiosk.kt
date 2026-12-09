@@ -26,7 +26,6 @@ object Kiosk {
     @Volatile var loadStartedMs = 0L       // when the latest page load was started (0 = none yet)
     @Volatile var lastFinishedMs = 0L      // when a page load last finished, well or badly. A load started after this has not ended yet
     @Volatile var shownPane = ""           // the pane the player last said it is showing
-    @Volatile var browserBoxes = 0         // browser boxes on the native pane now showing (0 on the web engine or with none)
     @Volatile var bootId = 0               // counts every start of the app, kept across restarts and power cycles
     val pair = PairLogic()                 // the code shown while the mirror is not set up (see PairLogic)
     val boot = BootTimeline { mono() }     // the steps of this start, for the loading bar and /status
@@ -194,8 +193,6 @@ object Kiosk {
      *   app_total_pss_mb    app_pss_mb + engine_pss_mb
      *   processes           each of this app's processes with its own pss_mb
      *   presence_enabled    whether camera presence is switched on, so readings can be compared with and without
-     *   trim_level          Android's last "free memory" level for this app (getMyMemoryState; 15 = RUNNING_CRITICAL), app 1.2.1+
-     *   browser_boxes       browser boxes on the pane now showing, so a blank dashboard card can be tied to memory (issue #32)
      * "pss" is the memory a process really holds, with shared pages divided between the processes using them.
      */
     fun memoryJson(ctx: Context): String {
@@ -221,9 +218,6 @@ object Kiosk {
             }
         }
         val presenceOn = prefs(ctx).getBoolean("presence", true)
-        val trim = try {
-            val me = ActivityManager.RunningAppProcessInfo(); ActivityManager.getMyMemoryState(me); me.lastTrimLevel
-        } catch (e: Exception) { 0 }
         return "{\"total_mb\":${info.totalMem / 1048576}," +
             "\"available_mb\":${info.availMem / 1048576}," +
             "\"low_memory\":${info.lowMemory}," +
@@ -234,8 +228,6 @@ object Kiosk {
             "\"engine_pss_mb\":${mb(engineKb)}," +
             "\"app_total_pss_mb\":${mb(appKb + engineKb)}," +
             "\"processes\":[$list]," +
-            "\"trim_level\":$trim," +
-            "\"browser_boxes\":$browserBoxes," +
             "\"presence_enabled\":$presenceOn}"
     }
 }

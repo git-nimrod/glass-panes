@@ -407,7 +407,7 @@ object PaneData {
             val st = jsString(s["state"]); val h = 3_600_000L
             val kind = when {
                 st == "IN" -> "live"
-                st == "POST" && GameFinal.kept(t, now, zone) && (!dayOnly || PaneText.sameDay(t, now, zone)) -> "final"
+                st == "POST" && now - t < 18 * h && (!dayOnly || PaneText.sameDay(t, now, zone)) -> "final"
                 st == "PRE" && t - now < 18 * h && t > now - 3 * h && PaneText.sameDay(t, now, zone) -> "tonight"
                 !dayOnly && st == "PRE" && t - now < 7 * 24 * h && t > now -> "next"
                 else -> return null
@@ -630,17 +630,5 @@ internal object GamePeriod {
         val n = (period as? Double)?.toInt() ?: jsString(period).trim().toIntOrNull() ?: 0
         if (n > 0) { val v = n % 100; val s = listOf("th", "st", "nd", "rd"); return n.toString() + (s.getOrNull((v - 20) % 10).takeIf { (v - 20) % 10 >= 0 } ?: s.getOrNull(v) ?: s[0]) }
         return IN_CLOCK.find(clock ?: "")?.groupValues?.get(1) ?: ""
-    }
-}
-
-/** widgets.js finalKept: a final stays until noon (the display's zone) the day after the game's day, or 18 hours after the start
- *  if that is later. Public issue #30: Team Tracker's `date` is the START, so 18 hours from it lost afternoon games by breakfast. */
-internal object GameFinal {
-    fun kept(start: Long, now: Long, zone: String?): Boolean {
-        if (now - start < 18 * 3_600_000L) return true
-        if (PaneText.sameDay(start, now, zone)) return true
-        val tz = zone?.let { java.util.TimeZone.getTimeZone(it) }?.takeIf { it.id == zone } ?: java.util.TimeZone.getDefault()
-        val next = java.util.Calendar.getInstance(tz).apply { timeInMillis = start; add(java.util.Calendar.DAY_OF_MONTH, 1) }.timeInMillis
-        return PaneText.sameDay(next, now, zone) && PaneText.parts(now, zone).h < 12
     }
 }

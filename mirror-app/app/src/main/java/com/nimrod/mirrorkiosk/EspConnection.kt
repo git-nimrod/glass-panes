@@ -51,8 +51,6 @@ class EspConnection(private val sock: Socket, private val host: Host) {
     }
 
     private val closed = AtomicBoolean(false)
-    /** When a frame last came in (Kiosk-free clock, so EspWireTest can run it). */
-    @Volatile private var lastRx = System.nanoTime()
     @Volatile private var transport: Transport? = null
     @Volatile var hello = false; private set
     /** Set by the host when HA subscribes to the voice assistant on this connection. */
@@ -99,10 +97,9 @@ class EspConnection(private val sock: Socket, private val host: Host) {
                 }
                 else -> return
             }
-            if (kind != EspLogic.Link.PROVISIONING) { host.opened(this); keepAlive(idleTimeoutMs) }
+            if (kind != EspLogic.Link.PROVISIONING) host.opened(this)
             while (!closed.get()) {
                 val f = transport!!.read() ?: break
-                lastRx = System.nanoTime()
                 handle(f)
             }
         } catch (e: Exception) {
@@ -120,27 +117,6 @@ class EspConnection(private val sock: Socket, private val host: Host) {
             EspProto.NOISE_SET_KEY_REQUEST -> setKey(f.payload)
             EspProto.LIST_ENTITIES_REQUEST -> if (kind != EspLogic.Link.PROVISIONING) send(EspProto.LIST_ENTITIES_DONE, ByteArray(0))
             else -> if (kind != EspLogic.Link.PROVISIONING) host.message(this, f)     // the handover connection may only hand over the key
-        }
-    }
-
-    /**
-     * Ask Home Assistant for a sign of life when it has been quiet, as ESPHome firmware does. aioesphomeapi only pings while IT hears
-     * nothing, so while the mirror streams (Bluetooth advertisements, mic audio) HA sends nothing at all, and our read timeout
-     * (idleTimeoutMs) used to drop the connection every 90 s (issue #35). HA answers a PingRequest with a PingResponse, which resets
-     * lastRx. A link that is really dead still ends at idleTimeoutMs.
-     */
-    private fun keepAlive(idleTimeoutMs: Int) {
-        val quietNs = EspLogic.pingAfterMs(idleTimeoutMs) * 1_000_000L
-        thread(isDaemon = true, name = "esphome-ping") {
-            var lastPing = 0L
-            while (!closed.get()) {
-                try { Thread.sleep(1000) } catch (e: InterruptedException) { return@thread }
-                val now = System.nanoTime()
-                if (now - lastRx >= quietNs && now - lastPing >= quietNs) {
-                    lastPing = now
-                    try { send(EspProto.PING_REQUEST, ByteArray(0)) } catch (e: Exception) { close(); return@thread }
-                }
-            }
         }
     }
 

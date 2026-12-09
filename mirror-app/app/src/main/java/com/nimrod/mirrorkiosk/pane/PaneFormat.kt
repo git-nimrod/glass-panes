@@ -122,18 +122,6 @@ class PaneFormat(private val words: Map<String, Any?>) {
          */
         fun cssText(text: String): String = CSS_SPACE.replace(text, " ").trim(' ')
 
-        private val LINE_SPACE = Regex("[ \\t\\u000C]+")
-
-        /**
-         * Entity value's keep_line_breaks (public issue #31), the player's preLineText: CSS `white-space: pre-line`. Line breaks stay
-         * (CR LF and CR count as one), every other run of spaces and tabs becomes one space, spaces at a line's ends go, and blank lines
-         * at the very start and end are dropped. Blank lines in between stay.
-         */
-        fun preLineText(text: String): String {
-            val rows = text.replace("\r\n", "\n").replace('\r', '\n').split('\n').map { LINE_SPACE.replace(it, " ").trim(' ') }
-            return rows.dropWhile { it.isEmpty() }.dropLastWhile { it.isEmpty() }.joinToString("\n")
-        }
-
         /** JavaScript's Math.round (halves go up). */
         fun jsRound(v: Double): Long = Math.floor(v + 0.5).toLong()
 

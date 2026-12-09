@@ -162,13 +162,7 @@ What the parts mean:
 - `url` is the Lemon Glass Panes player for **your** display. `kiosk=1` lets the page use the app for brightness and video. `tokenkey=glass_panes_token` is the name the player saves its login under (the default).
 - `token` is the display's login. The app adds `#t=<token>` when it loads the page. The player saves it and removes it from the address. You only need to give it once.
 
-The app declares itself a home screen so that Android starts it at boot and restarts it if it crashes. Android's stock launcher is a second home screen, so hide it, or the mirror stops on **Select a home app** (with no touch screen to answer it):
-
-```bash
-adb shell pm hide com.android.launcher3
-```
-
-It should answer `Package com.android.launcher3 new hidden state: true`. Hidden apps stay hidden after a restart, and the mirror has a single home screen from then on.
+If Android asks **which app to use as the home screen**, choose **Mirror Kiosk** and **Always**. The app declares itself a home screen so that Android starts it at boot and restarts it if it crashes. The exact wording of the prompt depends on the Android build.
 
 **If the mirror is showing Android's Settings or its home screen instead,** the app isn't running. Send the command above again, or press the home key from your computer:
 
@@ -176,7 +170,7 @@ It should answer `Package com.android.launcher3 new hidden state: true`. Hidden 
 adb shell input keyevent 3
 ```
 
-If it still asks which home screen to use, run the `pm hide` line above, then the key command again. After this, the app starts automatically when the mirror is switched on (allow about two and a half minutes for Wi-Fi), so rebooting the mirror also restarts the app.
+Choose **Mirror Kiosk**. If **Always** isn't offered the first time, run the key command once more and choose again. After this, the app starts automatically when the mirror is switched on (allow about two and a half minutes for Wi-Fi), so rebooting the mirror also restarts the app.
 
 ### 7c. What you should see
 
@@ -291,7 +285,7 @@ You can combine several: `/presence/tune?scans=30&vscans=6&hold=60`. You can als
 | `adb` worked, and now shows nothing | Try a different USB port on the computer, then `adb kill-server` and `adb devices` |
 | The screen is plain white | See the table in [step 7c](#7c-what-you-should-see): check `seconds_since_heartbeat` in `/status` |
 | The player says it can't find the display, or the page is blank in a browser | The display id has a capital letter or a typo. Copy the address from **Open this display's player** in Lemon Glass Panes instead of typing it |
-| The mirror shows Android's Settings or its home screen | The app isn't running: run `adb shell pm hide com.android.launcher3`, then step 7 again or `adb shell input keyevent 3` |
+| The mirror shows Android's Settings or its home screen | The app isn't running: run step 7 again, or `adb shell input keyevent 3` and choose **Mirror Kiosk**, **Always** |
 | `unauthorized` | Accept **Allow USB debugging?** on the mirror's screen with `scrcpy --otg` ([how](adb-commands.md#approving-allow-usb-debugging-with-no-touch-screen)), or redo the project key step in part 1 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | See step 4 (a different signing key; uninstalling erases the settings) |
 | The screen says "Not set up yet" | Step 7 was not done, or the address was cut short (the quoting in step 7 matters) |

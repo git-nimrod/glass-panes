@@ -392,8 +392,7 @@
         "attribute": { "type": "string", "pattern": "^[a-z0-9_]{1,64}$", "description": "Show this attribute of the entity instead of its state (an attribute name, never an entity id)." },
         "format": { "type": "string", "enum": ["auto", "relative", "time", "date", "datetime", "duration", "raw"], "default": "auto", "description": "How a date, time or duration is shown. duration turns a number of minutes (see duration_unit) into '1 h 15 min'. auto: '12 min ago' for recent moments, a date otherwise; raw: exactly as Home Assistant has it." },
         "duration_unit": { "enum": ["seconds", "minutes", "hours"], "default": "minutes", "description": "What a number means when format is duration." },
-        "raw_state": { "type": "boolean", "default": false, "description": "Show the state as Home Assistant stores it ('on') instead of words ('Open')." },
-        "keep_line_breaks": { "type": "boolean", "default": false, "description": "Plain look: a line break in the value starts a new line (spaces in a line still collapse to one; blank lines at the start and end are dropped). Off shows the value on one line. With auto_height the box grows to fit the lines." }
+        "raw_state": { "type": "boolean", "default": false, "description": "Show the state as Home Assistant stores it ('on') instead of words ('Open')." }
       }
     },
     "opt_weather": {
@@ -503,7 +502,7 @@
         "layout": { "enum": ["line", "rows", "box"], "default": "rows", "description": "line = one text line, rows = logo/score/logo rows, box = compact two-row box scores for narrow columns." },
         "max_games": { "type": "integer", "minimum": 1, "maximum": 6, "default": 3 },
         "show_next": { "type": "boolean", "default": true },
-        "game_day_only": { "type": "boolean", "default": false, "description": "Show sports only on game day: live games, tonight's game, and a final only until midnight. Later games are never announced (this overrides show_next). Off keeps a final until noon the next day (or 18 hours after the start, if later), so last night's score is still there in the morning." },
+        "game_day_only": { "type": "boolean", "default": false, "description": "Show sports only on game day: live games, tonight's game, and a final only until midnight. Later games are never announced (this overrides show_next). Off keeps a final for about 18 hours, so last night's score is still there in the morning." },
         "show_logos": { "type": "boolean", "default": true, "description": "Draw the team logos." },
         "verbose_text": { "type": "boolean", "default": false, "description": "Spell results out (\"Lions win · Final\", \"Lions play at 7:30\") instead of just Final or the time. The scores already show who won." },
         "head_top": { "type": "boolean", "default": false, "description": "Rows layout: put the headline (Final, Live, Today · 7 PM) above the logos instead of beside them. For narrow columns." },

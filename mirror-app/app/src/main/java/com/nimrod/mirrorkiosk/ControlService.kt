@@ -313,11 +313,6 @@ class ControlService : Service() {
                                     " widget=" + (args["island"] ?: "").take(64).filter { it.isLetterOrDigit() || it == '_' } +
                                     " fps=" + fps + " p95_ms=" + (args["p95"]?.toIntOrNull() ?: -1) + " worst_ms=" + (args["worst"]?.toIntOrNull() ?: -1))
                             }
-                            // From app 1.2.1: an error inside a dashboard's Home Assistant frontend in a browser box (issue #34), which
-                            // used to reach only adb logcat. Plain text, cut short; EventLog blanks anything that looks like a login.
-                            args["error"]?.takeIf { it.isNotBlank() }?.let { err ->
-                                Kiosk.log("island_error", "widget=" + (args["island"] ?: "").take(64).filter { it.isLetterOrDigit() || it == '_' } + " " + err.take(200))
-                            }
                             reply(s, 200, """{"ok":true}""")
                         } else reply(s, 403, """{"ok":false,"error":"only the page on the mirror"}""")
                     }

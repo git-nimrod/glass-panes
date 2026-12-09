@@ -288,8 +288,7 @@ class MainActivity : Activity() {
             try {
                 val info = android.app.ActivityManager.RunningAppProcessInfo()
                 android.app.ActivityManager.getMyMemoryState(info)
-                if (MemoryWatch.shouldSignal(info.lastTrimLevel)) Kiosk.signalLowMemory("android trim level is still " + info.lastTrimLevel +
-                    (if (Kiosk.browserBoxes > 0) " with " + Kiosk.browserBoxes + " browser box(es) on screen; a dashboard card in one can stay blank" else ""))
+                if (MemoryWatch.shouldSignal(info.lastTrimLevel)) Kiosk.signalLowMemory("android trim level is still " + info.lastTrimLevel)
             } catch (e: Exception) { /* never let this break the screen */ }
             Kiosk.main.postDelayed(this, MemoryWatch.EVERY_MS)
         }
@@ -433,34 +432,7 @@ class MainActivity : Activity() {
                     canvas.drawBitmap(frame, null, at, null)
                     frame.recycle()
                 }
-                // the same for browser boxes (issue #33): a GeckoView comes out solid white on a software canvas, so ask each box's
-                // engine for its picture and draw it at the box's spot; one that gives none in 3 s gets a labelled placeholder
-                val boxes = com.nimrod.mirrorkiosk.pane.PaneIsland.boxesIn(root)
-                val rootAt = IntArray(2).also { root.getLocationInWindow(it) }
-                val spots = boxes.map { b ->
-                    val at = IntArray(2).also { b.getLocationInWindow(it) }
-                    val x = (at[0] - rootAt[0]).toFloat(); val y = (at[1] - rootAt[1]).toFloat()
-                    android.graphics.RectF(x, y, x + b.width, y + b.height)
-                }
-                val join = com.nimrod.mirrorkiosk.pane.CaptureJoin(boxes.size) { done(pic, null) }
-                val timeUp = Runnable {
-                    for (i in join.timeUp()) boxes[i].drawPlaceholder(canvas, spots[i])
-                    join.settle()
-                }
-                boxes.forEachIndexed { i, b ->
-                    b.capture({ shot ->
-                        if (join.answer(i)) canvas.drawBitmap(shot, null, spots[i], null)
-                        shot.recycle()
-                        join.settle()
-                        if (!join.open) Kiosk.main.removeCallbacks(timeUp)
-                    }, {
-                        if (join.answer(i)) b.drawPlaceholder(canvas, spots[i])
-                        join.settle()
-                        if (!join.open) Kiosk.main.removeCallbacks(timeUp)
-                    })
-                }
-                join.settle()                                                  // no boxes: done now
-                if (join.open) Kiosk.main.postDelayed(timeUp, 3000)
+                done(pic, null)
             } catch (e: OutOfMemoryError) {
                 done(null, "not enough memory for the picture")
             }

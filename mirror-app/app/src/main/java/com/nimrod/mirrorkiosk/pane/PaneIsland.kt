@@ -1,13 +1,8 @@
 package com.nimrod.mirrorkiosk.pane
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.view.View
-import android.view.ViewGroup
+import android.graphics.Color
 import android.widget.FrameLayout
 import com.nimrod.mirrorkiosk.Kiosk
 import com.nimrod.mirrorkiosk.MainActivity
@@ -43,7 +38,7 @@ object PaneIsland {
     } catch (e: Exception) { null }
 
     /** The browser box itself: its own session in the app's one browser engine, held to the Home Assistant address like the page. */
-    class Box(ctx: Context, private val url: String, private val label: String, private val background: Int) : FrameLayout(ctx) {
+    class Box(ctx: Context, private val url: String, private val label: String, background: Int) : FrameLayout(ctx) {
         private val view = GeckoView(ctx)
         private var session: GeckoSession? = null
         private var crashes = 0
@@ -105,25 +100,6 @@ object PaneIsland {
             }
         }
 
-        /**
-         * This box's picture for a screen capture (issue #33): a software canvas can't draw a GeckoView, so it came out solid white.
-         * [ok] gets the engine's own picture of the box, [fail] is called when there is none. Main thread.
-         */
-        fun capture(ok: (Bitmap) -> Unit, fail: () -> Unit) {
-            if (closed || session == null || width <= 0 || height <= 0) { fail(); return }
-            try { view.capturePixels().accept({ b -> if (b != null) ok(b) else fail() }, { fail() }) } catch (e: Exception) { fail() }
-        }
-
-        /** What a capture shows when the engine gave no picture: the pane background and a plain label, never white. */
-        fun drawPlaceholder(canvas: Canvas, at: RectF) {
-            canvas.drawRect(at, Paint().apply { color = background })
-            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (Color.red(background) + Color.green(background) + Color.blue(background) > 384) Color.DKGRAY else Color.LTGRAY   // Color.luminance needs Android 7
-                textSize = 22f; textAlign = Paint.Align.CENTER
-            }
-            canvas.drawText("browser box (not captured)", at.centerX(), at.centerY(), text)
-        }
-
         fun close() {
             if (closed) return
             closed = true
@@ -143,18 +119,6 @@ object PaneIsland {
         }
 
         override fun destroy() { box?.close() }
-    }
-
-    /** The browser boxes shown under [root], for a screen capture. */
-    fun boxesIn(root: View): List<Box> {
-        val out = ArrayList<Box>()
-        fun walk(v: View) {
-            if (v.visibility != View.VISIBLE) return
-            if (v is Box) { out.add(v); return }
-            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
-        }
-        walk(root)
-        return out
     }
 
     /** The colour a box shows before its page draws: the pane's background (transparent pages are not a thing in this engine). */

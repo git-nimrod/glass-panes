@@ -104,7 +104,7 @@ Already downloaded `system.img`, `userdata.sparse` and `SHA256SUMS` yourself? Pu
    .\install-mirror.ps1 -WifiSsid "Your network"
    ```
 
-4. Enter your Wi-Fi password when asked (leave it empty for an open network). On a 2AO image newer than 2ao-v1.0.1226, the installer puts the network into your copy of userdata before flashing, so the mirror joins Wi-Fi by itself on its first boot, even on a unit that never shows up over USB once Android runs. That copy is deleted right after flashing. On older images it sends the network over the cable instead. Android keeps it in its Wi-Fi settings either way, and the installer keeps no copy.
+4. Enter your Wi-Fi password when asked (leave it empty for an open network). The installer sends the password to the mirror over the cable, into Android's Wi-Fi settings, and does not save it.
 5. When it asks, type **FLASH**. That is the **point of no return**: the lululemon software is erased.
 
 What it does, in order:
@@ -113,7 +113,7 @@ What it does, in order:
 2. Downloads the image if you didn't give `-ImageDir`, and checks both images against `SHA256SUMS`.
 3. Reads **your** adb public key (`%USERPROFILE%\.android\adbkey.pub`; it makes one if you've never used `adb`) and writes it into a **copy** of the userdata image, `userdata-yours.sparse`. Your download isn't changed, and your private key never leaves your computer.
 4. Waits for the mirror in fastboot (helping with the driver if Windows needs one, see step 2), flashes `system.img` and your userdata, then restarts the mirror. If a flash step fails it stops there and says so.
-5. Waits for the first boot (up to about 5 minutes), then finishes the setup over the cable: it confirms the app is built in, allows the camera, microphone and location, gets the screen-off switch ready, hides Android's stock launcher where the image still has one (and says whether that worked) and joins your Wi-Fi. If the mirror never shows up over USB after it starts, the installer says so and what to do instead (see [If something goes wrong](#if-something-goes-wrong)).
+5. Waits for the first boot (up to about 5 minutes), then finishes the setup over the cable: it confirms the app is built in, allows the camera, microphone and location, gets the screen-off switch ready and joins your Wi-Fi.
 6. Prints the mirror's address. The mirror shows its six-digit pairing code.
 
 To test the installer without changing the mirror, run it with `-NoFlash` first: it checks the files and writes `userdata-yours.sparse`, then stops.
@@ -121,7 +121,7 @@ To test the installer without changing the mirror, run it with `-NoFlash` first:
 | Option | What it does |
 |---|---|
 | `-ImageDir <folder>` | The folder with files you downloaded yourself. Leave it out and the installer downloads them |
-| `-WifiSsid "<name>"` | The Wi-Fi network the mirror should join. You're asked for the password. On images newer than `lemonglass-panes-2ao-v1.0.1226` it goes into the image before flashing |
+| `-WifiSsid "<name>"` | The Wi-Fi network the mirror should join. You're asked for the password |
 | `-WifiHidden` | The network doesn't show its name |
 | `-NetworkAdb` | Turns on adb over the network (port 5555), kept on across restarts. Off unless you ask. It's set before flashing, so changing it later means running the installer again, which erases the mirror |
 | `-NoFlash` | Only checks the files and makes `userdata-yours.sparse`. Nothing is sent to the mirror |
@@ -145,7 +145,7 @@ To change panes with a swipe of your arm or hand, stand where you usually stand 
 ## What to expect
 
 - **The first boot is slow:** about 5 minutes before the pairing code shows.
-- **The picture is already upright** and the screen stays on. There's no lock screen and no "which home screen" prompt. (Images up to `lemonglass-panes-2ao-v1.0.1226` still carry Android's stock launcher, which the installer hides over USB. Flashed by hand, run the `pm hide` line in step 4 of [Install by hand](#install-by-hand).)
+- **The picture is already upright** and the screen stays on. There's no lock screen and no "which home screen" prompt.
 - **Wi-Fi after a cold power-on** can take a couple of minutes. The first attempt can fail once, then Android tries again by itself.
 - **A soft reboot can leave stripes in the text.** A full power cut fixes it. The Lemon Glass Panes app also turns off the display feature that causes it.
 - **Android's time zone stays on UTC.** Lemon Glass Panes shows Home Assistant's time zone, so you do not need to change it.
@@ -198,14 +198,6 @@ adb shell "am start -n com.nimrod.mirrorkiosk/.MainActivity --es wifi_ssid 'Your
 
 This puts the password in your terminal's history; clear it afterwards if you share the computer. Alternatively, join the network in Android's Settings through scrcpy.
 
-On images up to `lemonglass-panes-2ao-v1.0.1226`, also hide Android's stock launcher, or the mirror sits on **Select a home app** (it has no touch screen to answer it):
-
-```bash
-adb shell pm hide com.android.launcher3
-```
-
-It should answer `Package com.android.launcher3 new hidden state: true`. Images newer than `lemonglass-panes-2ao-v1.0.1226` don't have that launcher, and the command just says it's unknown.
-
 **5. Pair it** as in [step 5](#5-pair-it-in-home-assistant).
 
 ## Coming from `mirror-android-1` or `mirror-android-2`
@@ -224,9 +216,6 @@ The 2AO image is a **fresh install**: its userdata carries your own adb key and 
 - **"IS the shared project key":** your computer is still using the project key from images 1 and 2. Put your own key back (the `.mine` files) and run it again.
 - **"more than one device is plugged in by USB":** unplug the other Android devices, then run `.\install-mirror.ps1 -SetupOnly`.
 - **Android didn't finish starting, or no mirror in `adb devices`:** wait the full 5 minutes, check the cable and USB port, then run `.\install-mirror.ps1 -SetupOnly`.
-- **"the mirror never showed up over USB after Android started":** the flash worked, but some units never show up on USB once Android runs (fastboot still works on them). An Ethernet cable in the mirror's jack does the same, because the jack and the micro-USB port share one controller. On an image newer than `lemonglass-panes-2ao-v1.0.1226`, given `-WifiSsid`, the mirror joins your Wi-Fi by itself: pair it with the code on screen. Otherwise unplug the USB cable, plug in Ethernet, and pair with the code on screen. Your router's device list shows its address.
-- **The mirror shows "Select a home app":** the image still has Android's stock launcher (up to `lemonglass-panes-2ao-v1.0.1226`) and it wasn't hidden. With the mirror on USB, run `adb shell pm hide com.android.launcher3`. If adb never sees the mirror, flash an image newer than `lemonglass-panes-2ao-v1.0.1226`, which doesn't have the launcher.
-- **Device Manager shows "QHUSB_BULK" (or `VID_05C6&PID_9008`):** that's Qualcomm's emergency download mode (EDL), not fastboot or adb, and no ADB or fastboot driver works with it. It usually comes from holding the wrong button, or both, at power-on. Leave its driver alone (if you forced one, right-click the device, **Uninstall device**, tick **Delete the driver** if offered), cut the power, and power on again holding **only VOL-**. Fastboot shows up as `VID_18D1&PID_D00D`.
 - **The mirror didn't join Wi-Fi:** check the name and password, then run `.\install-mirror.ps1 -SetupOnly -WifiSsid "Your network"`.
 - **Still stuck:** open an issue and say which board revision and software version you have.
 

@@ -145,18 +145,6 @@ get_mirror_status:
       selector:
         text:
 
-get_mirror_log:
-  fields:
-    display:
-      required: true
-      example: hallway_mirror
-      selector:
-        text:
-    boot:
-      example: previous
-      selector:
-        text:
-
 set_mirror_presence:
   fields:
     display:
