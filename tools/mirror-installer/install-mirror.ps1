@@ -13,7 +13,7 @@
   Steps:
     1. finds Google's `adb` and `fastboot`; when they are not on this computer it downloads Google's own platform-tools into
        %LOCALAPPDATA%\GlassPanes and checks that Google signed them,
-    2. downloads the lemon glass panes 2AO release files (lemonglass-panes-2ao-v1.0.1226) when you give no -ImageDir (or uses yours), and checks every file's
+    2. downloads the lemon glass panes 2AO release files (lemonglass-panes-2ao-v1.2.1209) when you give no -ImageDir (or uses yours), and checks every file's
        SHA-256 against SHA256SUMS,
     3. reads YOUR adb public key (%USERPROFILE%\.android\adbkey.pub; created if missing),
     4. writes userdata-yours.sparse with your key in place of the project key, and checks it,
@@ -40,7 +40,7 @@
 
 .PARAMETER ImageDir
   Folder holding system.img, userdata.sparse and SHA256SUMS (the release download). Leave it out and the installer downloads
-  them (about 1.2 GB) into Downloads\lemonglass-panes-2ao-v1.0.1226, skipping files that are already there and correct.
+  them (about 1.2 GB) into Downloads\lemonglass-panes-2ao-v1.2.1209, skipping files that are already there and correct.
 
 .PARAMETER KeyPub
   Your adb public key. Default: %USERPROFILE%\.android\adbkey.pub.
@@ -79,8 +79,8 @@
   launcher uses this.
 .EXAMPLE
   .\install-mirror.ps1
-  .\install-mirror.ps1 -ImageDir C:\lemonglass-panes-2ao-v1.0.1226 -NoFlash
-  .\install-mirror.ps1 -ImageDir C:\lemonglass-panes-2ao-v1.0.1226 -WifiSsid "My Home Wi-Fi"
+  .\install-mirror.ps1 -ImageDir C:\lemonglass-panes-2ao-v1.2.1209 -NoFlash
+  .\install-mirror.ps1 -ImageDir C:\lemonglass-panes-2ao-v1.2.1209 -WifiSsid "My Home Wi-Fi"
   .\install-mirror.ps1 -SetupOnly -WifiSsid "My Home Wi-Fi"
 #>
 [CmdletBinding()]
@@ -119,7 +119,7 @@ $WIFI_SIZE = 512
 # signature (Authenticode) instead of a fixed hash, so a newer release still passes and a changed file never does.
 $PLATFORM_TOOLS_URL = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
 $USB_DRIVER_URL     = "https://dl.google.com/android/repository/usb_driver_r13-windows.zip"
-$IMAGE_RELEASE_API  = "https://api.github.com/repos/git-nimrod/glass-panes/releases/tags/lemonglass-panes-2ao-v1.0.1226"
+$IMAGE_RELEASE_API  = "https://api.github.com/repos/git-nimrod/glass-panes/releases/tags/lemonglass-panes-2ao-v1.2.1209"
 $FASTBOOT_ID        = "VID_18D1&PID_D00D"       # the mirror in fastboot, as Windows sees it
 
 # True when Windows says `file` carries a valid signature whose signer name contains `who`.
@@ -510,7 +510,7 @@ if ($SetupOnly) {
 }
 if (-not $ImageDir -and (Test-Path (Join-Path $Here "userdata.sparse")) -and (Test-Path (Join-Path $Here "SHA256SUMS"))) { $ImageDir = $Here }
 if (-not $ImageDir) {
-  $ImageDir = Join-Path $env:USERPROFILE "Downloads\lemonglass-panes-2ao-v1.0.1226"
+  $ImageDir = Join-Path $env:USERPROFILE "Downloads\lemonglass-panes-2ao-v1.2.1209"
   Get-ImageRelease $ImageDir
 }
 if (-not $NoFlash) { Need adb; Need fastboot }

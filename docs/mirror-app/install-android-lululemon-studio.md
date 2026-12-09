@@ -1,6 +1,6 @@
 # Lululemon Studio mirror, part 1: install Android
 
-This guide puts Lemon Glass Panes on a **Lululemon Studio mirror** ("Model One", formerly Mirror.co). It replaces the mirror's own software with Android 6.0.1 and the Lemon Glass Panes Mirror app, using the **lemon glass panes 2AO** image (`lemonglass-panes-2ao-v1.0.1226`; earlier versions were called `mirror-android-1` to `mirror-android-3`).
+This guide puts Lemon Glass Panes on a **Lululemon Studio mirror** ("Model One", formerly Mirror.co). It replaces the mirror's own software with Android 6.0.1 and the Lemon Glass Panes Mirror app, using the **lemon glass panes 2AO** image (`lemonglass-panes-2ao-v1.2.1209`; earlier versions were called `mirror-android-1` to `mirror-android-3`).
 
 Summary: **put the mirror in fastboot, double-click the installer, then pair the mirror in Home Assistant.** The installer downloads what it needs (Google's `adb` and `fastboot`, and the image), checks every file, makes the mirror trust your computer's own adb key, flashes the mirror, joins your Wi-Fi and shows the pairing code. You do not install anything first, build anything, or tap anything on the mirror. (Fastboot is a mode of the mirror's bootloader in which it waits for your computer to send it files.)
 
@@ -34,7 +34,7 @@ Older units are more likely to have the Qualcomm board, and later-production uni
 |---|---|
 | A mirror | Model One with the **MIR63A0-00-P1 RevP21** board. The sticker is on the main board near the micro-USB and Ethernet end. (The "FW AD V1.01" sticker is **not** the board id.) RevP18, RevP19 and RevP20 units on newer stock software have also worked (see [which mirrors work](../compatibility.md#which-mirrors-work)) |
 | Cable and computer | A **data** micro-USB cable (many cables only charge) and a Windows computer with an internet connection. Nothing to install first: the installer fetches Google's `adb` and `fastboot` itself if they aren't there. [scrcpy](https://github.com/Genymobile/scrcpy) is optional |
-| The installer | One download: **[Glass-Panes-Mirror-Installer.zip](https://github.com/git-nimrod/glass-panes/releases/download/lemonglass-panes-2ao-v1.0.1226/Glass-Panes-Mirror-Installer.zip)**. It downloads the image itself (about 1.2 GB). No Git, GitHub account or programming tools needed |
+| The installer | One download: **[Glass-Panes-Mirror-Installer.zip](https://github.com/git-nimrod/glass-panes/releases/download/lemonglass-panes-2ao-v1.2.1209/Glass-Panes-Mirror-Installer.zip)**. It downloads the image itself (about 1.2 GB). No Git, GitHub account or programming tools needed |
 | Home Assistant | Lemon Glass Panes 1.0.0 or newer, for pairing at the end |
 | Time | About an hour, most of it opening the mirror. The first boot after flashing takes about 5 minutes |
 
@@ -72,10 +72,10 @@ A **cold boot** means cutting wall power. One method: plug the mirror into a **s
 
 ## 3. Download the installer
 
-1. Download **[Glass-Panes-Mirror-Installer.zip](https://github.com/git-nimrod/glass-panes/releases/download/lemonglass-panes-2ao-v1.0.1226/Glass-Panes-Mirror-Installer.zip)** (one small file).
+1. Download **[Glass-Panes-Mirror-Installer.zip](https://github.com/git-nimrod/glass-panes/releases/download/lemonglass-panes-2ao-v1.2.1209/Glass-Panes-Mirror-Installer.zip)** (one small file).
 2. Right-click it and choose **Extract All...**, then open the folder it makes. (Double-clicking inside the zip without extracting doesn't work.)
 
-The folder holds the double-click launcher, the installer script and a short **READ ME FIRST** with these steps. The installer downloads the image files itself into `Downloads\lemonglass-panes-2ao-v1.0.1226` and checks each one against the fingerprint GitHub publishes, then against `SHA256SUMS`. If the download breaks off, run it again: files that are already there and correct are kept.
+The folder holds the double-click launcher, the installer script and a short **READ ME FIRST** with these steps. The installer downloads the image files itself into `Downloads\lemonglass-panes-2ao-v1.2.1209` and checks each one against the fingerprint GitHub publishes, then against `SHA256SUMS`. If the download breaks off, run it again: files that are already there and correct are kept.
 
 Already downloaded `system.img`, `userdata.sparse` and `SHA256SUMS` yourself? Put them in one folder and pass it with `-ImageDir` (see the options below).
 

@@ -292,10 +292,10 @@ To check the board:
 
 You need a Windows computer with Google's `platform-tools` (`adb` and `fastboot`) and a micro-USB cable that carries data. The guides explain each step; this is a summary.
 
-**Install Android and the app** ([full guide](mirror-app/install-android-lululemon-studio.md)). Download the `lemonglass-panes-2ao-v1.0.1226` release (lemon glass panes 2AO). Hold **VOL-** while the mirror powers on to enter fastboot. Then, from the folder with the download, run:
+**Install Android and the app** ([full guide](mirror-app/install-android-lululemon-studio.md)). Download the `lemonglass-panes-2ao-v1.2.1209` release (lemon glass panes 2AO). Hold **VOL-** while the mirror powers on to enter fastboot. Then, from the folder with the download, run:
 
 ```powershell
-.\install-mirror.ps1 -ImageDir C:\lemonglass-panes-2ao-v1.0.1226 -WifiSsid "Your network"
+.\install-mirror.ps1 -ImageDir C:\lemonglass-panes-2ao-v1.2.1209 -WifiSsid "Your network"
 ```
 
 The installer checks the download, makes the mirror trust your computer's adb key, flashes the mirror, joins your Wi-Fi and shows a six-digit code. The first boot takes about 5 minutes. Then pair the mirror in Lemon Glass Panes: **Add mirror** in the top bar, then **Pair with a code**. The guide also covers the Windows USB driver and installing by hand on Linux.
