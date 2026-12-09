@@ -154,6 +154,12 @@ public class WsClient private constructor(
         internal const val MAX_MESSAGE = 4L * 1024 * 1024
 
         /**
+         * The TLS factory for `wss://`, when the app has its own list of trusted roots (Android 6 does not trust
+         * ISRG Root X1, so the app adds it). Null means the system default ([SSLSocketFactory.getDefault]).
+         */
+        @Volatile public var tlsSocketFactory: SSLSocketFactory? = null
+
+        /**
          * Opens `ws://host:port/path` (or `wss://`, TLS with the system's trusted CAs and hostname
          * check) and completes the upgrade. [readTimeoutMs] then bounds each read in [receive]. Blocks:
          * not on the main thread. Throws [IOException] when it can't connect or the server refuses.
@@ -192,7 +198,7 @@ public class WsClient private constructor(
             try {
                 plain.tcpNoDelay = true
                 if (tls) {
-                    val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    val ssl = (tlsSocketFactory ?: SSLSocketFactory.getDefault() as SSLSocketFactory)
                         .createSocket(plain, host, port, true) as SSLSocket
                     s = ssl
                     if (Compat.hasEndpointIdentification) ssl.sslParameters = ssl.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }

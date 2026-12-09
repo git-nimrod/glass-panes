@@ -1,6 +1,7 @@
 package com.nimrod.mirrorkiosk
 
 import android.content.Context
+import dev.glassworks.sendspin.WsClient
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -12,7 +13,8 @@ import javax.net.ssl.X509TrustManager
 /**
  * Android 6 does not trust ISRG Root X1, the Let's Encrypt root that most web sites now end at (ESPN's team logos, for one), so the
  * app's own downloads (pictures, logos) failed where the browser engine, with its own list, had no trouble. This adds that one root
- * (res/raw/isrg_root_x1.crt, SHA-256 96:BC:EC:06:...:DF:08:C6) to Android's own list for the app's HTTPS connections. Nothing is
+ * (res/raw/isrg_root_x1.crt, SHA-256 96:BC:EC:06:...:DF:08:C6) to Android's own list for the app's HTTPS connections and its
+ * websocket to Home Assistant (WsClient opens raw TLS sockets, which do not go through HttpsURLConnection's default). Nothing is
  * taken away: every certificate Android trusts is still trusted, and the browser engine is not touched.
  */
 object Roots {
@@ -34,6 +36,7 @@ object Roots {
             val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
             val ssl = SSLContext.getInstance("TLS").apply { init(null, tmf.trustManagers, null) }
             HttpsURLConnection.setDefaultSSLSocketFactory(ssl.socketFactory)
+            WsClient.tlsSocketFactory = ssl.socketFactory
             Kiosk.log("roots", "Let's Encrypt root added (" + system.acceptedIssuers.size + " system roots kept)")
         } catch (e: Exception) {
             Kiosk.log("roots", "could not add the Let's Encrypt root: " + e.javaClass.simpleName)

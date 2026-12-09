@@ -31,8 +31,8 @@ android {
         // 1.0.1 (Dec 1, 2026): Vitro updated; the 2AO image keeps 1.0.0 built in and is offered 1.0.1 as its first update.
         // 1.1.0 (Dec 2, 2026): swipes apart from presence, one-sweep gesture setup, up and down, presence zone. Its test builds were
         // 1.1.0.1 to 1.1.0.7 (1010001-1010007), so a mirror that ran one of those takes the next release above 1010007, not this one.
-        versionCode = 1020100
-        versionName = "1.2.1"
+        versionCode = 1020200
+        versionName = "1.2.2"
         ndk { abiFilters += listOf("arm64-v8a") }   // the mirror's CPU; we only ship the 64-bit engine
     }
 
