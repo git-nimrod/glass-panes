@@ -24,8 +24,13 @@
          newest app release on GitHub, checked against GitHub's SHA-256),
        - camera, microphone and location permissions, the screen-off switch, and the stock launcher hidden (all already done by
          the built-in app on the 2AO image from mirror-android-3 on; repeated here so older images get them too),
-       - Wi-Fi: with -WifiSsid the app adds your network (you type the password here; it is never written to a file),
+       - Wi-Fi: with -WifiSsid the app adds your network (you type the password here),
        - the pairing code on the mirror's screen, and the mirror's address to type into Home Assistant.
+
+  On a 2AO image whose userdata has room for a Wi-Fi network (in images newer than 2ao-v1.0.1226), -WifiSsid puts the network into your
+  copy of userdata before flashing instead, so the mirror joins Wi-Fi by itself even if adb never comes up after the first
+  boot (some units never show up on USB once Android runs). The password goes in as the 64-character WPA key Android derives
+  from it; that copy is deleted right after flashing.
 
   Your private key never leaves your computer; only the public half goes into the image.
   Flashing userdata ERASES the mirror's data (a fresh install). It asks before that step.
@@ -45,7 +50,9 @@
 
 .PARAMETER WifiSsid
   The name of the Wi-Fi network the mirror should join. You are asked for the password (leave it empty for an open network).
-  The password goes to the mirror over the USB cable and into Android's own Wi-Fi settings; this script keeps no copy.
+  On a 2AO image newer than 2ao-v1.0.1226, the network goes into your copy of userdata before flashing (deleted after flashing); on older
+  images, and with -SetupOnly, it goes to the mirror over the USB cable. Android's own Wi-Fi settings keep it either way; this
+  script keeps no copy.
 
 .PARAMETER WifiHidden
   The network does not show its name (a hidden network).
@@ -91,6 +98,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$script:Flashed = $false; $script:WifiInImage = $false; $script:LauncherFree = $false
 $ProgressPreference = "SilentlyContinue"      # Windows PowerShell 5.1 downloads many times slower while it draws a progress bar
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -101,6 +109,11 @@ $KEY_CHARS = 700          # every Android adb RSA public key is 700 base64 chara
 # userdata.sparse stores persist.adb.tcp.port as this text; adb reads only the leading number (0 = off)
 $NET_ADB_OFF = "0000 glass-panes-network-adb"
 $NET_ADB_ON  = "5555 glass-panes-network-adb"
+# userdata in images newer than 2ao-v1.0.1226 carries /data/misc/wifi/wpa_supplicant.conf ending in a 512-byte block of comment lines that
+# starts with this line. A network given here replaces the block byte for byte (same length), padded the same way. The image
+# build makes the block with internal/image-assets/gp-system9/add-wifi-placeholder.py (pad_block): keep the two in step.
+$WIFI_HEAD = "# glass-panes-wifi: the installer writes your network here`n"
+$WIFI_SIZE = 512
 
 # Google's own downloads. The address always gives the newest platform-tools; the files inside are checked for Google's
 # signature (Authenticode) instead of a fixed hash, so a newer release still passes and a changed file never does.
@@ -239,8 +252,8 @@ function Verify-Sha($dir, [string[]]$required) {
 }
 
 # Find `old` exactly once in `buf` and overwrite it with `new` (same length). Returns the offset.
-function Swap-Once([byte[]]$buf, [byte[]]$old, [byte[]]$new) {
-  if ($old.Length -ne $new.Length) { throw "internal: the two keys differ in length." }
+function Swap-Once([byte[]]$buf, [byte[]]$old, [byte[]]$new, [string]$what = "the project key") {
+  if ($old.Length -ne $new.Length) { throw "internal: the old and new $what differ in length." }
   $first = -1; $count = 0
   $last = $buf.Length - $old.Length
   $b0 = $old[0]
@@ -250,8 +263,8 @@ function Swap-Once([byte[]]$buf, [byte[]]$old, [byte[]]$new) {
     for ($j = 1; $j -lt $old.Length; $j++) { if ($buf[$i + $j] -ne $old[$j]) { $match = $false; break } }
     if ($match) { if ($first -lt 0) { $first = $i }; $count++ }
   }
-  if ($count -eq 0) { throw "the project key was not found in userdata.sparse. Is this a lemon glass panes 2AO (or mirror-android) image?" }
-  if ($count -gt 1) { throw "the project key appears $count times in userdata.sparse; the file is not as expected." }
+  if ($count -eq 0) { throw "$what was not found in userdata.sparse. Is this a lemon glass panes 2AO (or mirror-android) image?" }
+  if ($count -gt 1) { throw "$what appears $count times in userdata.sparse; the file is not as expected." }
   [System.Array]::Copy($new, 0, $buf, $first, $new.Length)
   return $first
 }
@@ -265,6 +278,58 @@ function Count-Of([byte[]]$buf, [byte[]]$pat) {
     if ($m) { $n++ }
   }
   return $n
+}
+
+# `text` followed by comment lines ('#', dots, newline; at most 64 bytes each, which wpa_supplicant reads as one line) up to
+# exactly `size` bytes. Same bytes as pad_block in add-wifi-placeholder.py.
+function Pad-Block([byte[]]$text, [int]$size) {
+  if ($text.Length -gt $size) { throw "the Wi-Fi entry is too long for the space in userdata ($($text.Length) of $size bytes)." }
+  $out = New-Object System.Collections.Generic.List[byte]
+  $out.AddRange($text)
+  while ($out.Count -lt $size) {
+    $n = [math]::Min(64, $size - $out.Count)
+    if ($n -eq 1) { $out.Add(10) } else { $out.Add(35); for ($k = 0; $k -lt $n - 2; $k++) { $out.Add(46) }; $out.Add(10) }
+  }
+  return ,$out.ToArray()
+}
+
+function To-Hex([byte[]]$b) { return (($b | ForEach-Object { $_.ToString("x2") }) -join "") }
+
+# WPA's key from a passphrase: PBKDF2-HMAC-SHA1(passphrase, SSID, 4096 rounds, 32 bytes), as wpa_passphrase and Android compute
+# it. Written out because .NET's Rfc2898DeriveBytes refuses a salt shorter than 8 bytes, and an SSID can be one byte.
+function Wpa-Psk([byte[]]$pass, [byte[]]$ssid) {
+  $hmac = New-Object System.Security.Cryptography.HMACSHA1 (, $pass)
+  $key = New-Object byte[] 32
+  for ($blk = 1; $blk -le 2; $blk++) {
+    $u = $hmac.ComputeHash([byte[]]($ssid + [byte[]](0, 0, 0, $blk)))
+    $t = [byte[]]$u.Clone()
+    for ($r = 1; $r -lt 4096; $r++) { $u = $hmac.ComputeHash($u); for ($k = 0; $k -lt 20; $k++) { $t[$k] = $t[$k] -bxor $u[$k] } }
+    $take = [math]::Min(20, 32 - ($blk - 1) * 20)
+    [System.Array]::Copy($t, 0, $key, ($blk - 1) * 20, $take)
+  }
+  $hmac.Dispose()
+  return ,$key
+}
+
+# The network={...} entry for wpa_supplicant.conf, padded to the placeholder's size. SSID and key in hex, so no character in
+# either can break the file. Empty password = open network.
+function Wifi-Block([string]$ssid, [string]$pass, [bool]$hidden) {
+  $ssidBytes = [System.Text.Encoding]::UTF8.GetBytes($ssid)
+  if ($ssidBytes.Length -lt 1 -or $ssidBytes.Length -gt 32) { throw "a Wi-Fi network name is 1 to 32 bytes; '$ssid' is $($ssidBytes.Length)." }
+  $lines = @("network={", "`tssid=" + (To-Hex $ssidBytes))
+  if ($hidden) { $lines += "`tscan_ssid=1" }
+  if ($pass) {
+    if ($pass -match '^[0-9a-fA-F]{64}$') { $psk = $pass.ToLower() }
+    elseif ($pass.Length -ge 8 -and $pass.Length -le 63 -and $pass -match '^[\x20-\x7e]+$') {
+      $psk = To-Hex (Wpa-Psk ([System.Text.Encoding]::ASCII.GetBytes($pass)) $ssidBytes)
+    } else { throw "a WPA password is 8 to 63 plain characters (letters, digits, symbols, spaces), or 64 hex digits." }
+    $lines += "`tpsk=$psk", "`tkey_mgmt=WPA-PSK"
+  } else {
+    $lines += "`tkey_mgmt=NONE"
+  }
+  $lines += "`tpriority=1", "}"
+  $text = [System.Text.Encoding]::ASCII.GetBytes((($lines -join "`n") + "`n"))
+  return ,(Pad-Block $text $WIFI_SIZE)
 }
 
 $KIOSK = "com.nimrod.mirrorkiosk"
@@ -284,7 +349,32 @@ function Use-OneMirror {
     if ($ready.Count -eq 1) { $env:ANDROID_SERIAL = $ready[0]; return }
     Start-Sleep -Seconds 5
   }
+  if ($script:Flashed) { No-Adb-After-Flash }
   throw "no mirror showed up in 'adb devices' within 10 minutes. Check the USB cable, then run: .\install-mirror.ps1 -SetupOnly"
+}
+
+# The flash worked but the mirror never showed up over USB once Android was running. Some units never do (lemon.glass:
+# "Never shows on USB"), and a plugged-in Ethernet cable does the same (the jack and micro-USB share one controller). Say what
+# that means for this mirror and stop, instead of a bare timeout.
+function No-Adb-After-Flash {
+  Write-Host ""
+  Write-Host "The flash finished, but the mirror never showed up over USB after Android started." -ForegroundColor Yellow
+  Write-Host "Some mirrors never do once Android is running, so the installer can't finish the setup over the cable. That's OK:"
+  if ($script:WifiInImage) {
+    Write-Host "  - Your Wi-Fi network is already in the image, so the mirror should join '$WifiSsid' by itself."
+  } else {
+    Write-Host "  - Unplug the USB cable and plug an Ethernet cable into the mirror (Ethernet doesn't work while the USB cable is in)."
+  }
+  if ($script:LauncherFree) {
+    Write-Host "  - This image has no other home app, so the mirror goes straight to Lemon Glass Panes."
+  } else {
+    Write-Host "  - This image still has Android's stock launcher, which the installer hides over USB. Without USB the mirror can stay on"
+    Write-Host "    'Select a home app'. Flash a 2AO image newer than v1.0.1226, which doesn't have it."
+  }
+  Write-Host "  - Pair it in Home Assistant with the six-digit code on the mirror's screen (Lemon Glass Panes > Mirrors > Add mirror >"
+  Write-Host "    Pair with a code). Your router's device list shows the mirror's address."
+  if ($Guided) { Read-Host "`nPress Enter to close" | Out-Null }
+  exit 2
 }
 
 function Wait-Booted {
@@ -350,10 +440,26 @@ function Finish-Setup {
     adb shell pm grant $KIOSK $perm 2>$null | Out-Null
   }
   adb shell dpm set-active-admin "$KIOSK/.ScreenAdmin" 2>$null | Out-Null
-  if ((adb shell pm path com.android.launcher3 2>$null | Out-String).Trim()) { adb shell pm hide com.android.launcher3 2>$null | Out-Null }
-  Write-Host "  ok  camera, microphone and location allowed; screen switch ready; stock launcher out of the way" -ForegroundColor Green
+  Write-Host "  ok  camera, microphone and location allowed; screen switch ready" -ForegroundColor Green
+  # Images up to 2ao-v1.0.1226 still carry Android's stock launcher (priv-app/Trebuchet, package com.android.launcher3), so
+  # Android asks "Select a home app" until it is hidden. `pm hide` answers "Package ... new hidden state: true" when it worked.
+  if ((adb shell pm path com.android.launcher3 2>$null | Out-String).Trim()) {
+    $hide = (adb shell pm hide com.android.launcher3 2>&1 | Out-String).Trim()
+    if ($hide -match 'new hidden state: true') {
+      Write-Host "  ok  Android's stock launcher is hidden, so the mirror won't ask which home app to use" -ForegroundColor Green
+      adb shell am start -n "$KIOSK/.MainActivity" 2>$null | Out-Null
+    } else {
+      Write-Host "  Could not hide Android's stock launcher, so the mirror may ask 'Select a home app'. Android said: $hide" -ForegroundColor Yellow
+      Write-Host "  Try once more by hand: adb shell pm hide com.android.launcher3   (it should answer 'new hidden state: true')" -ForegroundColor Yellow
+    }
+  } else {
+    Write-Host "  ok  no stock launcher to hide (not in this image, or already hidden)" -ForegroundColor Green
+  }
 
-  if ($WifiSsid) {
+  if ($WifiSsid -and $script:WifiInImage) {
+    adb shell am start -n "$KIOSK/.MainActivity" | Out-Null
+    Write-Host "  your Wi-Fi network went into the image; waiting for the mirror to join it..."
+  } elseif ($WifiSsid) {
     if ($WifiSsid.Contains('"')) { throw "The network name contains a double quote, which this script cannot pass on. Join it with scrcpy instead." }
     $secure = Read-Host "Wi-Fi password for '$WifiSsid' (leave empty for an open network)" -AsSecureString
     $pass = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
@@ -452,12 +558,26 @@ if ($NetworkAdb) {
   }
   Write-Host "  ok  network adb will be on (port 5555), kept across restarts" -ForegroundColor Green
 }
+$wifiOld = Pad-Block ($enc.GetBytes($WIFI_HEAD)) $WIFI_SIZE
+$script:LauncherFree = ((Count-Of $buf $wifiOld) -eq 1)     # the userdata with a Wi-Fi place came with the image that has no stock launcher
+if ($WifiSsid -and -not $NoFlash -and $script:LauncherFree) {
+  $secure = Read-Host "Wi-Fi password for '$WifiSsid' (leave empty for an open network)" -AsSecureString
+  $pass = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+  $wifiNew = Wifi-Block $WifiSsid $pass ([bool]$WifiHidden)
+  $pass = $null
+  $wifiAt = Swap-Once $buf $wifiOld $wifiNew "the Wi-Fi space"
+  $script:WifiInImage = $true
+  Write-Host "  ok  your Wi-Fi network '$WifiSsid' goes into the image (the mirror joins it by itself after flashing)" -ForegroundColor Green
+}
 [System.IO.File]::WriteAllBytes($out, $buf)
+$buf = $null
 $check = [System.IO.File]::ReadAllBytes($out)
 if ((Count-Of $check ($enc.GetBytes($SHIPPED_KEY))) -ne 0) { throw "the project key is still in the copy." }
 if ((Count-Of $check ($enc.GetBytes($yourKey))) -ne 1) { throw "your key is not in the copy exactly once." }
 if ($check.Length -ne (Get-Item $udata).Length) { throw "the copy changed size." }
 if ($NetworkAdb -and (Count-Of $check ($enc.GetBytes($NET_ADB_ON))) -ne 1) { throw "the network adb setting is not in the copy exactly once." }
+if ($script:WifiInImage -and ((Count-Of $check $wifiNew) -ne 1 -or (Count-Of $check $wifiOld) -ne 0)) { Remove-Item $out; throw "the Wi-Fi network is not in the copy exactly once." }
+$check = $null; $wifiNew = $null
 Write-Host "  ok  your key is in userdata-yours.sparse (at byte $at); the download is untouched." -ForegroundColor Green
 
 if ($NoFlash) {
@@ -467,16 +587,29 @@ if ($NoFlash) {
 
 # confirm, then flash
 Write-Host "`n*** This ERASES the mirror and installs Lemon Glass Panes. It cannot be undone. ***" -ForegroundColor Red
+Write-Host "Lemon Glass Panes is a community project, not made by, affiliated with or endorsed by lululemon. Flashing ends" -ForegroundColor Yellow
+Write-Host "Lululemon Studio on this mirror (their terms don't allow other software, so they can close your Studio account)" -ForegroundColor Yellow
+Write-Host "and almost certainly voids any warranty. No lululemon apps are installed. Your hardware, your risk." -ForegroundColor Yellow
 Write-Host "Connect the USB cable and put the mirror in fastboot: with the power switch off, hold VOL- and switch it on, keep"
 Write-Host "holding about 5 seconds (the screen stays black). A mirror already running Lemon Glass Panes: adb reboot bootloader."
 $go = Read-Host "Type FLASH to continue, anything else to stop"
-if ($go -ne "FLASH") { Write-Host "Stopped. Nothing was flashed. userdata-yours.sparse is ready whenever you are."; exit 0 }
+if ($go -ne "FLASH") {
+  if ($script:WifiInImage) { Remove-Item $out; Write-Host "Stopped. Nothing was flashed. userdata-yours.sparse held your Wi-Fi key, so it was deleted." }
+  else { Write-Host "Stopped. Nothing was flashed. userdata-yours.sparse is ready whenever you are." }
+  exit 0
+}
 
-Wait-Fastboot
-Fastboot-Step @("getvar", "product")
-Fastboot-Step @("flash", "system", $system)
-Fastboot-Step @("-S", "0", "flash", "userdata", $out)     # -S 0 as in the install guide: send userdata exactly as built
-Fastboot-Step @("reboot")
+try {
+  Wait-Fastboot
+  Fastboot-Step @("getvar", "product")
+  Fastboot-Step @("flash", "system", $system)
+  Fastboot-Step @("-S", "0", "flash", "userdata", $out)     # -S 0 as in the install guide: send userdata exactly as built
+  Fastboot-Step @("reboot")
+} finally {
+  # the copy holds your Wi-Fi key: never leave it on disk, flashed or not (the next run makes a new one)
+  if ($script:WifiInImage -and (Test-Path $out)) { Remove-Item $out; Write-Host "  (deleted userdata-yours.sparse: it held your Wi-Fi key)" }
+}
+$script:Flashed = $true
 
 Write-Host "`nRebooting. The first boot is slow (up to about 5 minutes)."
 Finish-Setup

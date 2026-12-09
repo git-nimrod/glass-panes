@@ -144,6 +144,27 @@ function note(ctx, words) {
   ctx.root.appendChild(d);
 }
 
+/**
+ * In a browser box the mirror app opened (?island=), send errors from the dashboard's own frontend to the app's diary (/frames, app
+ * 1.2.1; issue #34): they used to reach only adb logcat. At most 5 per page load, each once, cut to 200 characters. The frame is
+ * same-origin, so its window can be listened to. An older app ignores the extra field.
+ */
+export function reportErrors(frame, appUrl, island, send = (u) => fetch(u, { mode: 'cors' }).catch(() => {})) {
+  const seen = new Set();
+  const report = (text) => {
+    const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!t || seen.has(t) || seen.size >= 5) return;
+    seen.add(t);
+    send(appUrl + '/frames?island=' + encodeURIComponent(island) + '&error=' + encodeURIComponent(t));
+  };
+  try {
+    const win = frame.contentWindow;
+    win.addEventListener('error', (e) => report((e.message || 'error') + (e.filename ? ' at ' + e.filename.split('/').pop() + ':' + (e.lineno || 0) : '')));
+    win.addEventListener('unhandledrejection', (e) => report('unhandled: ' + ((e.reason && (e.reason.message || e.reason)) || 'rejection')));
+  } catch (e) { /* not same-origin after all: nothing to listen to */ }
+  return report;
+}
+
 export function ha_dashboard(ctx) {
   const o = ctx.opts || {};
   const path = typeof o.path === 'string' ? o.path.replace(/^\/+|\/+$/g, '') : '';
@@ -180,6 +201,8 @@ export function ha_dashboard(ctx) {
   size(zoom);
   frame.src = '/' + path;
   ctx.root.appendChild(frame);
+  const island = new URLSearchParams(location.search).get('island');
+  if (island && ctx.appUrl) frame.addEventListener('load', () => reportErrors(frame, ctx.appUrl, island));
 
   // the frontend builds itself over a few seconds after "load" and rebuilds parts when the view changes, so keep dressing it
   // (a full search of the frontend's shadow roots is not free on the mirror, so once dressed only a quick look at the same element)

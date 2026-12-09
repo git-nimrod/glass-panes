@@ -87,4 +87,10 @@ class EspLogicTest {
         assertEquals(EspLogic.TurnTimer.WAIT, EspLogic.turnTimer(true, true, 20_000, 15_000, 30_000))
         assertEquals(EspLogic.TurnTimer.GIVE_UP, EspLogic.turnTimer(true, true, 45_000, 15_000, 30_000))
     }
+
+    /** Issue #35: ping a quiet Home Assistant well before the 90 s read timeout would drop it. */
+    @Test fun pingsLongBeforeTheReadTimeout() {
+        assertEquals(30_000L, EspLogic.pingAfterMs(90_000))
+        assertEquals(1000L, EspLogic.pingAfterMs(900))
+    }
 }

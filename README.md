@@ -46,6 +46,8 @@ If you'd rather install by hand, copy `custom_components/glass_panes/` into your
 
 Flashing an image replaces Lululemon's software, and there's no self-serve way back yet. Read [Going back to stock](https://lemon.glass/guides/#doc/mirror/back-to-stock) on lemon.glass before you flash a mirror you might still want for Lululemon Studio.
 
+Flashing also ends Lululemon Studio on that mirror. Lululemon's terms don't allow other software on it, so they can close your Studio account, and it almost certainly voids any warranty you have left. You're changing hardware you own, at your own risk.
+
 1. Install the mirror software:
    - Lululemon Studio mirror (2AO): follow [part 1 of the mirror guide](docs/mirror-app/install-android-lululemon-studio.md). The installer flashes the **lemon glass panes 2AO** image, which already has the mirror app on it. (Earlier versions of this image were called `mirror-android-1` to `mirror-android-3`.)
    - Mirror 1.1 (VPY): follow [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). Its flasher writes the **lemon glass VPY** image, which already has the Lemon Glass Panes kiosk on it. If your mirror already runs LemonadeMirror, one command over SSH adds Lemon Glass Panes instead.
@@ -210,6 +212,10 @@ Built in:
 - Cut-outs from Claude Monet's *Water Lilies* (public domain) for the lily pond.
 - [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers (Apache 2.0).
 - 57 fonts under open licences. Each font's licence ships next to it in `custom_components/glass_panes/player/fonts/`.
+
+## Not affiliated with lululemon
+
+Lemon Glass Panes is a community project. It isn't made by, affiliated with or endorsed by lululemon athletica. Lululemon, Lululemon Studio and Mirror are their trademarks, and they're used here only to say which hardware this runs on. The images and the installer don't include lululemon's apps or the Studio service.
 
 ## License
 

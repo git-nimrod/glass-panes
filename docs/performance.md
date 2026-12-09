@@ -69,6 +69,7 @@ On the mirror's page, under **Advanced**, **Measure what presence costs…** ask
 - The pane goes blank and comes back (Android restarted the page).
 - **Memory available** stays near the level `get_mirror_status` calls low.
 - Switching panes gets slow.
+- A dashboard card in a browser box stays blank while other cards in the same view draw, with no error. On app 1.2.1 and later the mirror's memory reading in **Diagnostics** says so when Android has asked the app to free memory and the pane on screen has a browser box, and the mirror log's `engine_low_memory` line counts the browser boxes. Move that dashboard to a pane of its own.
 
 Try, in this order: set the camera widget to go live only while someone is there, move a heavy dashboard to its own pane, choose **Calm**, run `free_mirror_memory`, and then the engine settings above. If the page still restarts, open [an issue](https://github.com/git-nimrod/glass-panes/issues/new/choose) with the **Diagnostics** readings and which pane was showing.
 

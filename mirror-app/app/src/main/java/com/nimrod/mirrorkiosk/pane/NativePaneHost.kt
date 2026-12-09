@@ -251,6 +251,7 @@ class NativePaneHost(
                 }
             }
             Kiosk.shownPane = pane.str("id") ?: ""
+            Kiosk.browserBoxes = boxes.size
             val now = Kiosk.mono()
             Kiosk.pageOk = true; Kiosk.lastLoadMs = now; Kiosk.lastFinishedMs = now; Kiosk.lastAliveMs = now
             if (Kiosk.boot.reach(BootTimeline.Step.PAGE)) Kiosk.log("page_loaded", "native, " + Kiosk.boot.secondsTo(BootTimeline.Step.PAGE) + " s after the app started")
@@ -285,6 +286,7 @@ class NativePaneHost(
 
     /** Hand the current pane to the web player; the client keeps following the display, so the next pane it can draw comes back. */
     fun park(why: String) {
+        Kiosk.browserBoxes = 0              // the web player takes over: no browser boxes of ours on screen
         if (!active) return
         status = "web player for this pane: $why"
         Kiosk.log("native", status)

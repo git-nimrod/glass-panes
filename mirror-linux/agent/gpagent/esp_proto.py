@@ -110,6 +110,12 @@ class Writer:
     def string(self, f: int, v: str) -> "Writer":
         return self.bytes(f, v.encode())
 
+    def float(self, f: int, v: float) -> "Writer":
+        if v:
+            self._tag(f, 5)
+            self.buf += struct.pack("<f", v)
+        return self
+
     def message(self, f: int, v: bytes) -> "Writer":
         self._tag(f, 2)
         self.buf += _varint(len(v)) + v
@@ -274,8 +280,17 @@ def raw_advertisements(batch: list[Adv]) -> bytes:
     return w.out()
 
 
+def audio_settings(noise_suppression: int = 0, auto_gain: int = 0, volume: float = 1.0) -> bytes:
+    """VoiceAssistantAudioSettings. Always sent with a start: without it Home Assistant reads volume_multiplier 0.0 and, since
+    HA 2026.12 (core PR #190096), multiplies every sample by it, so it hears silence (issue #35)."""
+    return Writer().uint(1, noise_suppression).uint(2, auto_gain).float(3, volume).out()
+
+
 def voice_assistant_request(start: bool, conversation_id: str = "", flags: int = 0, wake_word_phrase: str = "") -> bytes:
-    return Writer().bool(1, start).string(2, conversation_id).uint(3, flags).string(5, wake_word_phrase).out()
+    w = Writer().bool(1, start).string(2, conversation_id).uint(3, flags)
+    if start:
+        w.message(4, audio_settings())
+    return w.string(5, wake_word_phrase).out()
 
 
 def voice_audio(pcm: bytes, end: bool = False) -> bytes:

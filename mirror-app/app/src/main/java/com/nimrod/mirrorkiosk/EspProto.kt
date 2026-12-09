@@ -262,8 +262,19 @@ object EspProto {
         return w.bytes()
     }
 
-    fun voiceAssistantRequest(start: Boolean, conversationId: String = "", flags: Int = 0, wakeWordPhrase: String = ""): ByteArray =
-        Writer().bool(1, start).string(2, conversationId).uint(3, flags).string(5, wakeWordPhrase).bytes()
+    /**
+     * VoiceAssistantAudioSettings with volume_multiplier 1.0 (no noise suppression, no auto gain). It must always be sent: a request
+     * without it reads as volume_multiplier 0.0 on Home Assistant's side, and since HA 2026.12 (core PR #190096, "Pass ESPHome device
+     * audio settings to the pipeline") HA multiplies every sample by that, so it hears pure silence (issue #35).
+     */
+    fun audioSettings(noiseSuppression: Int = 0, autoGain: Int = 0, volume: Float = 1.0f): ByteArray =
+        Writer().uint(1, noiseSuppression).uint(2, autoGain).float(3, volume).bytes()
+
+    fun voiceAssistantRequest(start: Boolean, conversationId: String = "", flags: Int = 0, wakeWordPhrase: String = ""): ByteArray {
+        val w = Writer().bool(1, start).string(2, conversationId).uint(3, flags)
+        if (start) w.message(4, audioSettings())
+        return w.string(5, wakeWordPhrase).bytes()
+    }
 
     fun voiceAudio(pcm: ByteArray, end: Boolean = false): ByteArray = Writer().bytes(1, pcm).bool(2, end).bytes()
 

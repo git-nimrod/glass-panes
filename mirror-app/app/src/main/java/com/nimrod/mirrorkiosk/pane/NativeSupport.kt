@@ -20,7 +20,7 @@ object NativeSupport {
         "text" to setOf("text"),
         "message" to setOf("lines", "rotate_minutes", "prefix", "suffix", "tail", "bubble_color"),
         "status_summary" to setOf("hide_when_ok", "ok_text", "max_items", "stale_days"),
-        "entity_value" to setOf("attribute", "format", "decimals", "thousands_separator", "raw_state", "duration_unit", "unit", "label", "show_label", "icon", "look", "radius", "show_icon"),
+        "entity_value" to setOf("attribute", "format", "decimals", "thousands_separator", "raw_state", "duration_unit", "unit", "label", "show_label", "icon", "look", "radius", "show_icon", "keep_line_breaks"),
         "people" to setOf("avatar_size", "show_avatar"),
         "lights_summary" to setOf("show_dots"),
         "video" to setOf("media", "sources"),
