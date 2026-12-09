@@ -107,7 +107,7 @@ const TOGGLES = {
   news: [['show_source', 'Source name', false]],
   ha_dashboard: [['fit', 'Fit the whole view on the pane', false], ['hide_header', 'Hide Home Assistant’s top bar', true], ['transparent', 'See-through background', true], ['dark', 'Dark cards', true]],
   rss: [['show_source', 'Feed name', false], ['show_time', 'How long ago', false], ['show_summary', 'A line of the story', false]],
-  entity_value: [['show_label', 'Name label', true]],
+  entity_value: [['show_label', 'Name label', true], ['keep_line_breaks', 'Keep line breaks', false, (o) => !o.look || o.look === 'plain']],
 };
 
 // pick-one choices per widget type: [option, label, [[value, words], ...], default]
@@ -1725,6 +1725,9 @@ class GlassPanesPanel extends HTMLElement {
     const g = m.status && m.status.gesture;
     if (g) box.append(h('div', { class: 'name', style: 'margin-top:10px', text: 'Swipes' }), this._swipeReadout(g));
     box.append(this._mirrorSection(d));
+    box.append(h('div', { class: 'row', style: 'margin-top:10px;gap:8px;flex-wrap:wrap' },
+      h('button', { class: 'btn sm', 'data-settings': 'show-log', onClick: () => this._mirrorLogDialog(d) }, 'Show log…'),
+      h('span', { class: 'hint', text: 'What the mirror did: browser boxes, low memory, blocked loads, restarts.' })));
     box.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Also on the mirror’s device page, for automations.' }));
     return h('div', { class: 'card' },
       h('details', { class: 'fold', 'data-settings': 'diagnostics', style: 'margin-top:0;border-top:0', open: !!this.state.diagOpen || !!m.error, onToggle: (ev) => { this.state.diagOpen = ev.target.open; } },
@@ -1743,6 +1746,56 @@ class GlassPanesPanel extends HTMLElement {
       ? h('button', { class: 'btn sm primary', 'data-settings': 'app-install', disabled: busy, onClick: () => this._svc('update', 'install', { entity_id: u.id }) }, busy ? 'Installing…' : 'Install ' + (a.latest_version || ''))
       : h('span', { class: 'hint', text: newer ? (a.latest_version || 'A newer version') + ' is out' : 'Up to date' }),
       newer && a.release_summary ? a.release_summary : null);
+  }
+
+  /**
+   * Show log (issue #34): the mirror's diary for this run or the one before, newest last, filtered by kind, with Copy. Read through
+   * Home Assistant (glass_panes/mirror/log, administrators only); the app never writes a login or key into it.
+   */
+  _mirrorLogDialog(d) {
+    const v = { boot: 'current', kind: '', events: null, error: '', loading: false };
+    const body = h('div', { 'data-log': 'body' });
+    const kindSel = h('select', { class: 'field', 'data-log': 'kind', style: 'flex:1;min-width:200px', onChange: (ev) => { v.kind = ev.target.value; draw(); } });
+    const bootSel = h('select', { class: 'field', 'data-log': 'boot', style: 'flex:1;min-width:200px', onChange: (ev) => { v.boot = ev.target.value; v.kind = ''; load(); } },
+      h('option', { value: 'current', text: 'Since it last started' }), h('option', { value: 'previous', text: 'Before the last restart' }));
+    const copy = h('button', { class: 'btn sm', 'data-log': 'copy', disabled: true, onClick: async () => {
+      try { await navigator.clipboard.writeText(ops.logView(v.events, v.kind).text); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select the lines and copy them'; }
+    } }, icon('copy'), 'Copy');
+    const draw = () => {
+      body.replaceChildren();
+      copy.disabled = true;
+      if (v.loading) { body.append(h('div', { class: 'hint', 'data-log': 'loading', text: 'Reading the log from ' + d.name + '…' })); return; }
+      if (v.error) {
+        body.append(h('div', { class: 'warnbox poor', role: 'alert', 'data-log': 'error' }, h('span', { text: 'Couldn’t read the log: ' + v.error })),
+          h('button', { class: 'btn sm', style: 'margin-top:8px', onClick: load }, 'Try again'));
+        return;
+      }
+      const view = ops.logView(v.events, v.kind);
+      kindSel.replaceChildren(h('option', { value: '', text: 'Every kind (' + view.total + ')' }), ...view.kinds.map((k) => h('option', { value: k, selected: k === v.kind, text: k })));
+      if (!view.rows.length) { body.append(h('div', { class: 'hint', 'data-log': 'empty', text: v.boot === 'previous' ? 'Nothing kept from before the last restart.' : 'Nothing in the log yet.' })); return; }
+      copy.disabled = false;
+      body.append(h('div', { class: 'hint', text: view.rows.length < view.total && !v.kind ? 'The last ' + view.rows.length + ' of ' + view.total + ' lines, newest at the bottom.' : 'Newest at the bottom.' }),
+        h('div', { class: 'mono', 'data-log': 'rows', style: 'max-height:50vh;overflow:auto;font-size:12px;line-height:1.45;margin-top:6px;white-space:pre-wrap;word-break:break-word' },
+          view.rows.map((r) => h('div', {}, h('span', { class: 'hint', text: r.when + '  ' }), h('b', { text: r.kind }), r.detail ? '  ' + r.detail : ''))));
+      requestAnimationFrame(() => { const rows = body.querySelector('[data-log="rows"]'); if (rows) rows.scrollTop = rows.scrollHeight; });
+    };
+    const load = async () => {
+      v.loading = true; v.error = ''; draw();
+      const r = await this._mirrorCall(d, { type: 'glass_panes/mirror/log', boot: v.boot }, { quiet: true });
+      v.loading = false;
+      if (r && r.ok !== false) v.events = r.events || [];
+      else v.error = (r && r.error) || this._mirrorSt(d.id).error || 'the mirror did not answer';
+      draw();
+    };
+    const modal = h('div', { class: 'modal', 'data-log': 'dialog' }, h('div', { class: 'dialog', style: 'width:min(720px,100%)' },
+      h('h2', { text: d.name + ': log' }),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;margin-top:8px' }, bootSel, kindSel),
+      h('div', { style: 'margin-top:10px' }, body),
+      h('div', { class: 'row', style: 'margin-top:14px;gap:8px;flex-wrap:wrap' }, copy,
+        h('button', { class: 'btn sm', onClick: load }, 'Refresh'),
+        h('button', { class: 'btn', style: 'margin-left:auto', text: 'Close', onClick: () => modal.remove() }))));
+    this.shadowRoot.querySelector('.app').append(modal);
+    load();
   }
 
   _mirrorMeasureDialog(d) {

@@ -78,8 +78,21 @@ class EspProtoTest {
         assertTrue(r.bool(1)); assertEquals(0, r.int(3))
         val stop = EspProto.parse(EspProto.voiceAssistantRequest(false))
         assertEquals(false, stop.bool(1))
+        assertEquals(0, stop.all(4).size)
         val a = EspProto.parse(EspProto.voiceAudio(byteArrayOf(1, 2, 3, 4)))
         assertArrayEquals(byteArrayOf(1, 2, 3, 4), a.bytes(1))
+    }
+
+    /** Issue #35: without audio_settings HA 2026.12 reads volume_multiplier 0.0 and silences every sample. */
+    @Test fun aTurnRequestCarriesVolumeOne() {
+        val r = EspProto.parse(EspProto.voiceAssistantRequest(true, wakeWordPhrase = "Hey Jarvis"))
+        assertEquals(1, r.all(4).size)
+        val settings = EspProto.parse(r.bytes(4))
+        assertEquals(1.0f, java.lang.Float.intBitsToFloat(settings.long(3).toInt()), 0f)
+        assertEquals(0, settings.int(1)); assertEquals(0, settings.int(2))
+        assertEquals("Hey Jarvis", r.string(5))
+        // the exact bytes aioesphomeapi 46.34 decodes as VoiceAssistantAudioSettings(0, 0, 1.0)
+        assertArrayEquals(byteArrayOf(0x1d, 0, 0, 0x80.toByte(), 0x3f), EspProto.audioSettings())
     }
 
     @Test fun eventParsing() {

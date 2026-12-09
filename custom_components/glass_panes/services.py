@@ -1,6 +1,6 @@
 """Services: glass_panes.show_pane, set_pane_bindings, get_schema, list_panes, get_pane, create_pane, save_pane, delete_pane, set_bindings, get_bindings,
 save_display, delete_display,
-get_mirror_status, set_mirror_presence, tune_mirror_presence, set_mirror_swipes, set_up_mirror_gestures, set_mirror_brightness, measure_presence_cost.
+get_mirror_status, get_mirror_log, set_mirror_presence, tune_mirror_presence, set_mirror_swipes, set_up_mirror_gestures, set_mirror_brightness, measure_presence_cost.
 
 show_pane is the friendly way to switch a display from an automation; it does the same as select.select_option on the
 display's select entity. The rest manage panes, bindings and displays and need an administrator (reading panes does not).
@@ -35,6 +35,7 @@ SERVICE_CREATE_PANE = "create_pane"
 SERVICE_SAVE_PANE = "save_pane"
 SERVICE_DELETE_PANE = "delete_pane"
 SERVICE_GET_MIRROR_STATUS = "get_mirror_status"
+SERVICE_GET_MIRROR_LOG = "get_mirror_log"
 SERVICE_SET_MIRROR_PRESENCE = "set_mirror_presence"
 SERVICE_SET_MIRROR_SWIPES = "set_mirror_swipes"
 SERVICE_SET_UP_MIRROR_GESTURES = "set_up_mirror_gestures"
@@ -45,7 +46,7 @@ SERVICE_SET_MIRROR_RENDERER = "set_mirror_renderer"
 SERVICE_ROLLBACK_MIRROR_APP = "rollback_mirror_app"
 SERVICE_SET_MIRROR_BRIGHTNESS = "set_mirror_brightness"
 SERVICE_MEASURE_PRESENCE_COST = "measure_presence_cost"
-MIRROR_SERVICES = (SERVICE_GET_MIRROR_STATUS, SERVICE_SET_MIRROR_PRESENCE, SERVICE_TUNE_MIRROR_PRESENCE, SERVICE_SET_MIRROR_SWIPES, SERVICE_SET_MIRROR_BRIGHTNESS, SERVICE_MEASURE_PRESENCE_COST)
+MIRROR_SERVICES = (SERVICE_GET_MIRROR_STATUS, SERVICE_GET_MIRROR_LOG, SERVICE_SET_MIRROR_PRESENCE, SERVICE_TUNE_MIRROR_PRESENCE, SERVICE_SET_MIRROR_SWIPES, SERVICE_SET_MIRROR_BRIGHTNESS, SERVICE_MEASURE_PRESENCE_COST)
 ALL = MIRROR_SERVICES + tuple(t.name for t in draft_tools.TOOLS) + (SERVICE_SET_PANE_BINDINGS, SERVICE_LIST_MEDIA, SERVICE_GET_SCHEMA, SERVICE_LIST_PANES, SERVICE_GET_PANE, SERVICE_CREATE_PANE, SERVICE_SAVE_PANE, SERVICE_DELETE_PANE, SERVICE_SHOW_PANE, SERVICE_SET_BINDINGS, SERVICE_GET_BINDINGS, SERVICE_SAVE_DISPLAY, SERVICE_DELETE_DISPLAY)
 
 
@@ -77,7 +78,7 @@ def schema_for_agents(manager: Manager) -> dict:
             "A pane holds layout only. Entities are bound separately: in a draft with bind_widget (or `entities` on add_widget), and on a saved pane with set_pane_bindings {widget id: {slot: entity id or list}}, using the slot names in `widgets`. Find real entity ids with find_entities first. (set_bindings replaces EVERY pane's bindings at once: only for restoring a backup.)",
             "A widget with auto_height sizes itself; flow {after: widget id} places it below another widget instead of at a fixed y.",
             "Never put entity ids inside a pane.",
-            "An entity_value can be drawn as a tile (`options.look: tile`: a rounded card with the entity's icon in a tinted circle, the name over the value) or a chip (`look: chip`: a small pill with the icon and value); a style rule's colour tints the icon.",
+            "An entity_value can be drawn as a tile (`options.look: tile`: a rounded card with the entity's icon in a tinted circle, the name over the value) or a chip (`look: chip`: a small pill with the icon and value); a style rule's colour tints the icon. A plain entity_value shows its value on one line; `options.keep_line_breaks: true` makes each line break in the value a new line (use with auto_height).",
             "Icons: the `icon` widget (or `options.icon` on an entity_value) shows a Material Design Icons name such as thermometer or door-open (no mdi: prefix); `auto` means the bound entity's own icon.",
             "A `table` widget binds several entities to its `rows` slot (one row each); `options.columns` (up to 8) say what each column shows: {source: name|state|attribute|text, attribute, text, header, format: auto|time|date|datetime|relative|duration|number|raw, decimals, unit, duration_unit, align, style_rules}.",
             "style_rules (conditional formatting) on a widget with an `entity` slot, or on a table column: [{test: above|below|between|is|is_not, value, to, attribute, style: {color, size, weight, opacity, icon}}]; the first rule that holds wins, and a number test never matches a state that is not a number.",
@@ -227,6 +228,11 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
         await _require_admin(hass, call)
         return _mirror_outcome(*await manager.mirror_status(call.data.get("display")))
 
+    async def get_mirror_log(call: ServiceCall) -> dict:
+        """The mirror's diary for one run (issue #34): what it drew natively or in a browser box, low memory, blocked loads, crashes."""
+        await _require_admin(hass, call)
+        return _mirror_outcome(*await manager.mirror_log(call.data.get("display"), str(call.data.get("boot") or "current")))
+
     async def set_mirror_presence(call: ServiceCall) -> dict:
         await _require_admin(hass, call)
         return _mirror_outcome(*await manager.mirror_set_presence(call.data.get("display"), call.data.get("enabled")))
@@ -298,6 +304,7 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
     for tool in draft_tools.TOOLS:
         reg(DOMAIN, tool.name, _draft_service(tool), supports_response=SupportsResponse.ONLY if tool.read_only else SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_GET_MIRROR_STATUS, get_mirror_status, supports_response=SupportsResponse.ONLY)
+    reg(DOMAIN, SERVICE_GET_MIRROR_LOG, get_mirror_log, supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, SERVICE_SET_MIRROR_PRESENCE, set_mirror_presence, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SET_MIRROR_SWIPES, set_mirror_swipes, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SET_UP_MIRROR_GESTURES, set_up_mirror_gestures, supports_response=SupportsResponse.OPTIONAL)

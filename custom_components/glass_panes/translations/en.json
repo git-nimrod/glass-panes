@@ -179,6 +179,20 @@
         }
       }
     },
+    "get_mirror_log": {
+      "name": "Get mirror log",
+      "description": "Read a mirror's diary for one run (the last 200 lines): which widgets it drew itself and which went to a browser box, low memory, blocked loads, restarts and crashes. Administrators only. Never holds a key or a login.",
+      "fields": {
+        "display": {
+          "name": "Mirror",
+          "description": "The mirror's id."
+        },
+        "boot": {
+          "name": "Run",
+          "description": "current (the default), previous (before the last restart), or a run number."
+        }
+      }
+    },
     "set_mirror_swipes": {
       "name": "Set mirror swipes",
       "description": "Turn swipe between panes on or off on a mirror, choose the panes a swipe steps through, in order (an empty list: all of them), and tune it. Needs a mirror app with swipes (tuning: Mirror app 1.0.0 or the Linux kiosk). Administrators only.",

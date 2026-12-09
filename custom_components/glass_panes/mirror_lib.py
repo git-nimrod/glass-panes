@@ -306,7 +306,8 @@ def _bool(value: Any) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-_MEMORY_NUMBERS = ("total_mb", "available_mb", "threshold_mb", "free_mb", "cached_mb", "app_pss_mb", "engine_pss_mb", "app_total_pss_mb")
+_MEMORY_NUMBERS = ("total_mb", "available_mb", "threshold_mb", "free_mb", "cached_mb", "app_pss_mb", "engine_pss_mb", "app_total_pss_mb",
+                   "trim_level", "browser_boxes")      # app 1.2.1 and later; older apps send none
 _SETTINGS_NUMBERS = ("scans_per_min", "video_scans_per_min", "hold_s", "threshold", "preview_w", "preview_fps", "report_interval_s",
                      "away_brightness", "fade_ms",      # kiosks with presence_screen
                      "zone_floor", "zone_top", "zone_left", "zone_right", "head_line", "low_ignored")      # kiosks with presence_zone
@@ -777,6 +778,19 @@ def verdict(memory: dict[str, Any]) -> dict[str, str]:
     if memory.get("low_memory") is None and available is None:
         return {"level": "unknown", "text": "The mirror did not report its memory. Update the mirror app to a version that does (see mirror-app/README.md)."}
     shown = f"{available:g} MB of {total:g} MB" if available is not None and total is not None else "an unknown amount"
+    result = _verdict(memory, available, threshold, shown)
+    boxes, trim = memory.get("browser_boxes"), memory.get("trim_level")
+    if boxes and trim is not None and trim >= 15:    # 15 = TRIM_MEMORY_RUNNING_CRITICAL (issue #32)
+        many = "a browser box" if boxes == 1 else f"{boxes:g} browser boxes"
+        lead = f"Android has asked the mirror app to free memory ({shown} available), and the pane on screen has {many}." if result["level"] == "ok" \
+            else result["text"] + f" Android has also asked the mirror app to free memory, and the pane on screen has {many}."
+        return {"level": "low" if result["level"] == "low" else "tight", "text": lead +
+                " A Home Assistant dashboard card in a browser box can stay blank at times like this, with no error. Moving that dashboard"
+                " to a pane of its own, or taking heavy widgets (maps, radar, news) off the pane, gives it room."}
+    return result
+
+
+def _verdict(memory: dict[str, Any], available: Any, threshold: Any, shown: str) -> dict[str, str]:
     if memory.get("low_memory"):
         return {"level": "low", "text": f"Android says this mirror is low on memory right now ({shown} available). Anything extra, such as presence or a large video, risks the page being restarted."}
     if available is not None and threshold is not None:

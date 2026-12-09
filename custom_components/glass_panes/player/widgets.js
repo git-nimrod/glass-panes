@@ -22,7 +22,7 @@ function setText(node, text) {
 
 // ---------------------------------------------------------------- plain widgets
 
-// ---- time zones: a clock or a date can show another place than the display's own zone (option `timezone`, an IANA name such as America/Chicago)
+// ---- time zones: option `timezone` (an IANA name) shows another place than the display's own zone
 const zoneCache = new Map();
 
 /** True for a name Intl knows as a time zone. (An empty or odd value is simply "not set": the display's own zone is used.) */
@@ -235,8 +235,7 @@ function slideshow(ctx) {
   ctx.every(30000, () => { if (ctx.data.generation !== gen) { gen = ctx.data.generation; relist().then(() => { if (front < 0) next(); }).catch(() => {}); } });
 }
 
-// An icon from the bundled library (icons.js). With no `icon` option it shows the bound entity's own icon. A style rule may swap the icon
-// (and the size) while its condition holds.
+// An icon from icons.js; no `icon` option = the entity's own. A style rule may swap it.
 function iconWidget(ctx) {
   const o = ctx.opts, entity = ctx.slots.entity;
   let ruleIcon = '', key = '';
@@ -256,8 +255,8 @@ function iconWidget(ctx) {
   ctx.refresh(render, [entity], 0);
 }
 
-// A table: each bound entity is a row; each column shows its name, its state, one attribute, or fixed text, formatted as you choose.
-// A column's style rules (colour, weight, size, opacity, icon) look at the cell's own value, so one column can turn red when it is late.
+// A table: one row per bound entity; columns show name, state, an attribute or text.
+// A column's style rules look at the cell's own value.
 function table(ctx) {
   const o = ctx.opts, ids = asList(ctx.slots.rows), cols = o.columns || [], S = ctx.style.size || 28;
   const render = async () => {
@@ -309,7 +308,7 @@ function divider(ctx) {
   ctx.root.appendChild(line);
 }
 
-// Looping video: a <video>, or inside a kiosk that lists `video` the kiosk plays it natively on top (the mirror's Firefox cannot decode it).
+// Looping video: a <video>, or native video on top in a kiosk that lists `video`.
 function video(ctx) {
   const o = ctx.opts;
   kioskCan(ctx, 'video').then((native) => {
@@ -405,17 +404,25 @@ function message(ctx) {
 
 // ---------------------------------------------------------------- entity widgets
 
+// keep_line_breaks (#31): pre-line text, same as PaneFormat.preLineText
+function preLineText(text) {
+  const rows = String(text).replace(/\r\n?/g, '\n').split('\n').map((r) => r.replace(/[ \t\f]+/g, ' ').replace(/^ | $/g, ''));
+  while (rows.length && !rows[0]) rows.shift();
+  while (rows.length && !rows[rows.length - 1]) rows.pop();
+  return rows.join('\n');
+}
+
 function entityValue(ctx) {
   const o = ctx.opts, entity = ctx.slots.entity, S = ctx.style.size || 32;
   let ruleIcon = '', ruleColor = '';
   const look = o.look === 'tile' || o.look === 'chip' ? o.look : 'plain';
-  // a camera or image entity is a picture: its state ("idle", a timestamp) means nothing on a mirror, so show what it shows instead.
+  // a camera or image entity: show its picture, not its state
   // Panes made before the Image widget took entities used this widget for cameras; they now show the picture without any change.
   if (/^(camera|image)\./.test(String(entity || ''))) { entityPicture(ctx); return; }
   const render = async () => {
     if (!entity) { clear(ctx.root); return; }
     const s = await ctx.data.state(entity);
-    // an icon beside the value: a name, or "auto" for the entity's own. A tile or a chip shows the entity's own icon unless told not to.
+    // an icon beside the value; a tile or chip shows the entity's own unless told not to
     const wantIcon = look === 'plain' ? (o.icon || ruleIcon) : o.show_icon !== false;
     const iconD = wantIcon ? await loadIcon(chosenIcon(ruleIcon, o.icon || (look === 'plain' ? '' : 'auto'), s)) : null;
     clear(ctx.root);
@@ -456,8 +463,10 @@ function entityValue(ctx) {
       ctx.root.appendChild(card);
       return;
     }
-    const line = el('div', 'gp-ellip', v);
+    const lines = o.keep_line_breaks === true;
+    const line = el('div', 'gp-ellip', lines ? preLineText(v) : v);
     line.style.lineHeight = '1.05';
+    if (lines) line.style.whiteSpace = 'pre-line';
     if (iconD) { const ic = iconNode(iconD, Math.round(S * 0.8)); ic.style.marginRight = Math.round(S * 0.15) + 'px'; line.insertBefore(ic, line.firstChild); }
     if (unit) { const u = el('span', 'gp-unit', unit); u.style.fontSize = Math.round(S * 0.36) + 'px'; line.appendChild(u); }
     ctx.root.appendChild(line);
@@ -604,7 +613,7 @@ function calendarAgenda(ctx) {
   ctx.onDestroy(() => { gone = true; clearTimeout(retry); });
 }
 
-// An entity's picture, preferring `entity_picture_local` (served by Home Assistant, not the internet); "/" paths resolve against it.
+// An entity's picture, preferring `entity_picture_local`; "/" paths resolve against HA.
 function pictureOf(ctx, a) {
   const p = (a && (a.entity_picture_local || a.entity_picture)) || '';
   if (!p) return '';
@@ -631,8 +640,7 @@ function nowPlaying(ctx) {
   const fit = (wide) => Math.max(40, Math.round(Math.min((ctx.w || 1e4) / wide, ctx.h - S * 4.6))), gap = (stack ? 'margin-bottom:' : 'margin-right:') + Math.round(S * (stack ? .6 : 1.1)) + 'px';
   let view = null;          // vinyl / CD only: the drawn pieces, kept between updates so the tonearm can swing instead of being rebuilt
 
-  // The cover at the size it is drawn (a full 1400 px one decodes to ~8 MB on the mirror); `glow` is a tiny copy for the light behind the
-  // card. If Home Assistant can't shrink it, the full-size address is used. Blobs are let go when the cover changes.
+  // the cover at its drawn size (a 1400 px one is ~8 MB decoded); `glow` is a tiny copy for the light behind the card
   let covers = { src: '', big: '', glow: '', wantsGlow: false };
   const letGo = (u) => { if (u && u.startsWith('blob:')) URL.revokeObjectURL(u); };
   const dropCovers = () => { letGo(covers.big); letGo(covers.glow); covers = { src: '', big: '', glow: '', wantsGlow: false }; };
@@ -893,12 +901,20 @@ function progressRing(ctx) {
 
 // ---------------------------------------------------------------- sports (Team Tracker style sensors)
 
+// #30: a final stays until noon the next day, or 18 h after the start if later
+function finalKept(t, now, time) {
+  const h = 3600000, g = new Date(t), n = new Date(now);
+  if (now - t < 18 * h || time.sameDay(g, n)) return true;
+  const nextDay = new Date(time.midnight(g).getTime() + 30 * h);   // always the next day
+  return time.sameDay(nextDay, n) && time.parts(n).h < 12;
+}
+
 function parseGame(s, time, dayOnly) {
   if (!s || !s.attributes || isBad(s.state)) return null;
   const a = s.attributes, t = Date.parse(a.date), now = Date.now(), h = 3600000;
   let kind = null;
   if (s.state === 'IN') kind = 'live';
-  else if (s.state === 'POST' && now - t < 18 * h && (!dayOnly || time.sameDay(new Date(t), new Date()))) kind = 'final';   // dayOnly: a final only until midnight
+  else if (s.state === 'POST' && finalKept(t, now, time) && (!dayOnly || time.sameDay(new Date(t), new Date()))) kind = 'final';   // dayOnly: a final only until midnight
   else if (s.state === 'PRE' && t - now < 18 * h && t > now - 3 * h && time.sameDay(new Date(t), new Date())) kind = 'tonight';
   else if (!dayOnly && s.state === 'PRE' && t - now < 7 * 24 * h && t > now) kind = 'next';                                   // dayOnly: never announce a later game
   if (!kind) return null;
@@ -909,7 +925,7 @@ function parseGame(s, time, dayOnly) {
   };
 }
 
-export { parseGame, todayWord, periodText, liveText, quick, cleanTitle };   // exported so the game-picking rules can be tested on their own
+export { parseGame, finalKept, preLineText, todayWord, periodText, liveText, quick, cleanTitle };   // exported so the game-picking rules can be tested on their own
 
 // "3rd", "OT", "Halftime"... from the period number if the sensor gives one, else out of the clock text. Never the running clock.
 // A break comes first: Team Tracker keeps the period number through it ("End of 2nd", "Halftime"), public issue #26.
@@ -1009,7 +1025,7 @@ function sports(ctx) {
       const gi = el('div', 'gp-gi'), head = el('b');
       if (g.kind === 'live') head.appendChild(el('span', 'gp-live', '● '));
       if (o.head_top) head.className = 'gp-headtop';   // option head_top: the headline (Live, Final, Tonight ...) goes ABOVE the logos, for narrow columns
-      // short by default: the scores already say who won (the loser's is dimmed), so just "Final" or the time; verbose_text brings the old wording back
+      // short by default ("Final" or the time); verbose_text spells it out
       head.appendChild(document.createTextNode(o.verbose_text
         ? (g.kind === 'final' ? (g.win ? g.name + ' win' : g.name + ' lose') + ' · Final' : g.kind === 'live' ? liveText(g) : g.name + ' play at ' + T.shortTime(g.t))
         : (g.kind === 'final' ? 'Final' : g.kind === 'live' ? liveText(g) : todayWord(T, g.t) + ' · ' + T.ampm(g.t))));
@@ -1027,7 +1043,7 @@ function sports(ctx) {
       row.appendChild(gi);
       stack.appendChild(row);
     });
-    // only "vs" games (nothing scored yet): pull the two logos in close. With scores in the list the middle keeps its width so the columns line up.
+    // only "vs" games: pull the logos in close; with scores the columns line up
     const tight = now.slice(0, max).every((g) => g.kind === 'tonight');
     if (stack.children.length && tight) stack.classList.add('gp-tight');
     // head_top rows pack right: every middle as wide as the widest, so "vs" rows line up with scores (#19)
@@ -1057,8 +1073,7 @@ function storyFrom(s, srcName) {
   return { title: a.title.trim(), link: a.link, src: srcName || a.friendly_name || '', text: plain.slice(0, 320), t: Date.parse(s.state) || Date.now() };
 }
 const cleanTitle = (t) => String(t).replace(/^(WATCH LIVE|WATCH|LISTEN|LIVE UPDATES|LIVE|ANALYSIS|BREAKING)\s*:\s*/i, '').trim();
-// Headlines have to read in a glance AND say something. A headline that only invites you into the article ("...Here's why",
-// "The hidden cost of ...", "Why ...?") is dropped, and so are video, audio and photo items (the feed tags them WATCH:, LISTEN: ...).
+// Clickbait headlines ("...Here's why", "Why ...?") and video/audio/photo items (WATCH:, LISTEN: ...) are dropped.
 const MEDIA_TAG = /^\s*(watch live|watch|listen|video|photos?|podcast|livestream|live stream|gallery)\s*[:|\u2013\u2014-]/i;
 const MEDIA_WORD = /\b(full episode|podcast|livestream|live stream|watch live|in photos)\b/i;
 // Starts like an explainer, a question or a "come and see" piece.
