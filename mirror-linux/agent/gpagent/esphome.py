@@ -860,8 +860,12 @@ class Turn:
             self._streaming, self.thinking = False, True
         elif ev == P.EV_TTS_END:
             url = data.get("url", "")
-            if url and self.server.agent.audio.play(url, "Assist", "", None, None) is None:
+            playing = bool(url) and self.server.agent.audio.play(url, "Assist", "", None, None) is None
+            if playing:
                 self._tts_until = time.monotonic() + 60
+            # Issue #37: HA keeps the satellite at "responding" after a spoken answer until it hears VoiceAssistantAnnounceFinished
+            # (an ESPHome satellite sends it after a pipeline answer too). Say so once the answer has played, or at once if nothing played.
+            threading.Thread(target=self._answer_finished, args=(c, playing), name="esphome-answer-finished", daemon=True).start()
         elif ev == P.EV_INTENT_END:
             self._follow_up = follow_up(data)
         elif ev == P.EV_ERROR:
@@ -875,11 +879,7 @@ class Turn:
     def _follow_up_turn(self, c: Connection, conversation_id: str, phrase: str) -> None:
         """Continued conversation: once the answer has played, listen again with no wake word, in the same conversation, the way an
         ESPHome voice satellite does (the Android app's followUpTurn). The usual turn timer still ends it if nobody speaks."""
-        audio = self.server.agent.audio
-        t0 = time.monotonic()
-        time.sleep(0.5)                                               # the answer starts playing after TTS_END
-        while time.monotonic() - t0 < 60 and audio.json()["state"] in ("buffering", "playing"):
-            time.sleep(0.1)
+        self._await_playback()                                        # the answer starts playing after TTS_END
         time.sleep(0.3)                                               # let the speaker fall quiet before the mic listens
         if self.server.client is not c or self.active:
             return                                                    # reconnected, or a turn already started meanwhile
@@ -902,15 +902,27 @@ class Turn:
         self.server.agent.log("voice", f"turn ended: {why}")
         self.server.mic.update()
 
+    def _await_playback(self) -> bool:
+        """Wait (up to a minute) for what was just handed to the player to stop playing. True unless it ended in an error."""
+        audio = self.server.agent.audio
+        t0 = time.monotonic()
+        time.sleep(0.5)                                               # give the player a moment to start buffering
+        while time.monotonic() - t0 < 60 and audio.json()["state"] in ("buffering", "playing"):
+            time.sleep(0.1)
+        return audio.state != "error"
+
+    def _answer_finished(self, c: Connection, playing: bool) -> None:
+        ok = playing and self._await_playback()
+        try:
+            c.send(P.VOICE_ASSISTANT_ANNOUNCE_FINISHED, P.announce_finished(ok))
+        except OSError:
+            pass
+
     def announce(self, c: Connection, media: str, start_conversation: bool) -> None:
         audio, ok = self.server.agent.audio, False
         if self.server.switches().voice and audio.play(media, "Assist", "", None, None) is None:
             self._tts_until = time.monotonic() + 60
-            t0 = time.monotonic()
-            time.sleep(0.5)
-            while time.monotonic() - t0 < 60 and audio.json()["state"] in ("buffering", "playing"):
-                time.sleep(0.2)
-            ok = audio.state != "error"
+            ok = self._await_playback()
             self._tts_until = time.monotonic() + 1.5
         try:
             c.send(P.VOICE_ASSISTANT_ANNOUNCE_FINISHED, P.announce_finished(ok))

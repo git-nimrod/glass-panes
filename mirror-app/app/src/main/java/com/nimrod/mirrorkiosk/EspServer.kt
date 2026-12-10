@@ -624,9 +624,18 @@ object EspServer {
                 EspProto.EV_INTENT_END -> followUp = FollowUp.fromIntentEnd(data)
                 EspProto.EV_TTS_END -> {
                     val url = data["url"] ?: ""
-                    if (AudioLogic.checkUrl(url) == null) app?.let {
+                    val ctx = app
+                    val playing = AudioLogic.checkUrl(url) == null && ctx != null
+                    if (playing) {
                         ttsUntil = Kiosk.mono() + 60_000
-                        AudioPlayer.play(it, url, "Assist", "", null, 0)
+                        AudioPlayer.play(ctx!!, url, "Assist", "", null, 0)
+                    }
+                    // Issue #37: HA keeps the satellite at "responding" after a spoken answer until it hears VoiceAssistantAnnounceFinished
+                    // (an ESPHome satellite sends it after a pipeline answer too, not only after an announcement). Say so once the answer
+                    // has stopped playing, or straight away when there was nothing to play.
+                    thread(isDaemon = true, name = "esphome-answer-finished") {
+                        val ok = playing && awaitPlayback()
+                        try { c.send(EspProto.VOICE_ASSISTANT_ANNOUNCE_FINISHED, EspProto.announceFinished(ok)) } catch (e: Exception) { }
                     }
                 }
                 EspProto.EV_ERROR -> stop("Home Assistant: " + (data["code"] ?: "error"))
@@ -644,9 +653,7 @@ object EspServer {
          * way an ESPHome voice satellite does. The usual turn timer still ends it if nobody speaks.
          */
         private fun followUpTurn(c: EspConnection, conversationId: String, phrase: String) {
-            val t0 = Kiosk.mono()
-            Thread.sleep(500)                                                     // the answer starts playing after TTS_END
-            while (Kiosk.mono() - t0 < 60_000 && (AudioPlayer.state == AudioLogic.State.BUFFERING || AudioPlayer.state == AudioLogic.State.PLAYING)) Thread.sleep(100)
+            awaitPlayback()                                                       // the answer starts playing after TTS_END
             Thread.sleep(300)                                                     // let the speaker fall quiet before the mic listens
             if (client !== c || active.get()) return                             // reconnected, or a turn already started meanwhile
             ttsUntil = 0L
@@ -664,6 +671,14 @@ object EspServer {
             Mic.update()
         }
 
+        /** Wait (up to a minute) for what was just handed to AudioPlayer to stop playing. True unless it ended in an error. */
+        private fun awaitPlayback(): Boolean {
+            val t0 = Kiosk.mono()
+            Thread.sleep(500)                                                     // give the player a moment to start buffering
+            while (Kiosk.mono() - t0 < 60_000 && (AudioPlayer.state == AudioLogic.State.BUFFERING || AudioPlayer.state == AudioLogic.State.PLAYING)) Thread.sleep(100)
+            return AudioPlayer.state != AudioLogic.State.ERROR
+        }
+
         /** HA's announce / start_conversation: play the media, say it finished, then start a turn if asked. */
         fun announce(c: EspConnection, media: String, startConversation: Boolean) {
             val ctx = app
@@ -671,10 +686,7 @@ object EspServer {
             if (ctx != null && voiceOn && AudioLogic.checkUrl(media) == null) {
                 ttsUntil = Kiosk.mono() + 60_000
                 AudioPlayer.play(ctx, media, "Assist", "", null, 0)
-                val t0 = Kiosk.mono()
-                Thread.sleep(500)
-                while (Kiosk.mono() - t0 < 60_000 && (AudioPlayer.state == AudioLogic.State.BUFFERING || AudioPlayer.state == AudioLogic.State.PLAYING)) Thread.sleep(200)
-                ok = AudioPlayer.state != AudioLogic.State.ERROR
+                ok = awaitPlayback()
                 ttsUntil = Kiosk.mono() + 1500
             }
             try { c.send(EspProto.VOICE_ASSISTANT_ANNOUNCE_FINISHED, EspProto.announceFinished(ok)) } catch (e: Exception) { }
