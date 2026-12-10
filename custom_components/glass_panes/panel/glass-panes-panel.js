@@ -1976,7 +1976,7 @@ class GlassPanesPanel extends HTMLElement {
   }
 
   async _removeDisplay(d) {
-    if (!confirm('Remove the display "' + d.name + '" and its select entity?')) return;
+    if (!confirm('Remove the mirror "' + d.name + '"? Its device and entities in Home Assistant go too. Panes are kept.')) return;
     try { await this.ws({ type: 'glass_panes/displays/delete', display_id: d.id }); this.toast('Removed ' + d.name); } catch (e) { this.fail(e); }
     await this._reload();
   }

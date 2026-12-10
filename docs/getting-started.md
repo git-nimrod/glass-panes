@@ -362,4 +362,18 @@ Every builder action is also available as a service, with the same checks. An AI
   - Your **panes, display list, bindings and uploaded pictures and videos are kept** (in `config/.storage/` and Lemon Glass Panes' media storage). If you add the integration again, they come back; pair each display again, or press **Set up a sign-in link…** on it.
   - To delete everything, stop Home Assistant and delete the `glass_panes.*` files and the uploaded media.
 
+### Remove an old or doubled-up mirror
+
+This usually happens after a mirror gets flashed or set up again and paired with **Add mirror**. You end up with two mirrors (often both called "Mirror"), and the new one's entities get a `_2` on the end.
+
+1. Open **Lemon Glass Panes** in the sidebar.
+2. Click the gear on the old mirror's chip in the top bar. If both have the same name, the old one is the one you added first: its entities don't end in `_2`, and if the mirror came back on a new address, its **Status** says it isn't connected. Removing the one the mirror is actually using signs the mirror out, so check before you confirm.
+3. In the **Connection** card, open **Fine-tune** and press **Remove this mirror**, then confirm.
+
+That removes the mirror, its entities, its device in Home Assistant, its login and its screen schedule. Your panes stay. If your automations used the old mirror's entities, point them at the new one's (or rename the new mirror's entities in Home Assistant to drop the `_2`).
+
+From 1.2.2 you can also do it from Home Assistant: **Settings > Devices & services > Lemon Glass Panes**, open the old mirror's device, then **⋮ > Delete**. It does the same thing. Don't use **Disable** for this: it only hides the device in Home Assistant, and the mirror stays in the builder.
+
+To skip all this next time, use **Connection > Pair again…** on the existing mirror's page instead of **Add mirror** whenever you reflash or reset it.
+
 For problems, see [troubleshooting.md](troubleshooting.md).

@@ -136,6 +136,8 @@ To test the installer without changing the mirror, run it with `-NoFlash` first:
 
 In Home Assistant, open **Lemon Glass Panes** in the sidebar, then **Mirrors > Add mirror > Pair with a code**. Type the six-digit code from the mirror's screen and the address the installer printed. Home Assistant sets the mirror up, including its login.
 
+**Flashing a mirror you already had in Home Assistant?** Don't press **Add mirror**. Open that mirror's page instead (the gear on its chip in the top bar) and use **Connection > Pair again…**. It keeps the same mirror, so its entities, automations and settings carry on. **Add mirror** makes a second one (`select.glass_panes_mirror_2` and so on) and leaves the old one behind. If that already happened, see [Remove an old or doubled-up mirror](../getting-started.md#remove-an-old-or-doubled-up-mirror).
+
 App updates now come from Home Assistant: the mirror's **Mirror app** update entity installs them, with no cable.
 
 ## 6. Set up gestures (optional)

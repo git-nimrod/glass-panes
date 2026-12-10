@@ -16,6 +16,7 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import llm
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.loader import async_get_integration
@@ -125,6 +126,21 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             unregister()
         LOGGER.info("Lemon Glass Panes unloaded (entry %s)", entry.entry_id)
     return unloaded
+
+
+async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEntry, device: dr.DeviceEntry) -> bool:
+    """Having this makes Home Assistant offer Delete on a mirror's device page (without it there is only Disable, and a disabled
+    device stays in the builder). Deleting the device deletes the mirror, exactly like the builder's "Remove this mirror": its
+    entities, its login and its screen schedule go too. A device whose mirror is already gone (left behind by an older version or
+    a hand-edited store) may simply be deleted. Panes and bindings are not touched."""
+    manager = hass.data.get(DOMAIN, {}).get("manager")
+    display_ids = [ident for domain, ident in device.identifiers if domain == DOMAIN]
+    if manager is None:
+        return False            # not loaded (disabled, or failed to start): nothing is deleted, Home Assistant says it was refused
+    for display_id in display_ids:
+        if display_id in manager.display_store.displays:
+            await manager.delete_display(display_id)
+    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
