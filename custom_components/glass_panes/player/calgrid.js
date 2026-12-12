@@ -12,6 +12,7 @@ const CSS = `.gp-cal{display:flex;flex-direction:column;overflow:hidden;line-hei
 .gp-cal-wd{color:var(--gp-dim);font-size:.55em;line-height:1.3;height:1.3em;padding-bottom:.3em;letter-spacing:.1em;text-transform:uppercase;text-align:center;white-space:nowrap;overflow:hidden}
 .gp-cal-day{min-width:0;min-height:0;overflow:hidden;text-align:center;padding-top:.12em;box-sizing:border-box}
 .gp-cal-titles .gp-cal-day{text-align:left;border-top:1px solid var(--gp-line2)}
+.gp-cal-titles .gp-cal-num{display:table;margin-bottom:.14em}
 .gp-cal-num{font-size:.8em;line-height:1.5;height:1.5em;display:inline-block;min-width:1.5em;padding:0 .2em;box-sizing:border-box;text-align:center;border-radius:.75em;white-space:nowrap}
 .gp-cal-today .gp-cal-num{background:var(--gp-fg);font-weight:600}
 .gp-cal-past{opacity:.5}
