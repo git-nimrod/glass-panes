@@ -126,7 +126,7 @@ const CHOICES = {
   calendar_agenda: [['face', 'Style', [['plain', 'Plain'], ['poster', 'Poster (big bold numbers)']], 'plain', (o) => !!o.view && o.view !== 'list'],
     ['agenda_side', "Today's events beside the grid", [['none', 'Off'], ['left', 'On the left'], ['right', 'On the right']], 'none', (o) => !!o.view && o.view !== 'list'],
     ['cell', 'Each day shows', [['dots', 'Dots'], ['titles', 'Event names']], 'dots', (o) => !!o.view && o.view !== 'list'],
-    ['week_start', 'Week starts on', [['sun', 'Sunday'], ['mon', 'Monday']], 'sun', (o) => !!o.view && o.view !== 'list'],
+    ['week_start', 'Week starts on', [['sun', 'Sunday'], ['mon', 'Monday'], ['today', 'Today (rolls with the date)'], ['yesterday', 'Yesterday (rolls with the date)'], ['two_days_ago', '2 days ago (rolls with the date)']], 'sun', (o) => !!o.view && o.view !== 'list'],
     ['color_mode', 'Colors', [['single', 'One color'], ['per_calendar', 'A color per calendar']], 'single']],
   clock: [['style', 'Look', [['digital', 'Digital numbers'], ['analog', 'Traditional clock face'], ['alarm', 'Alarm clock'], ['bars', 'Bars (no numbers)'], ['flip', 'Flip cards'], ['words', 'In words']], 'digital'],
     ['face', 'Clock face', [['light', 'Light face'], ['dark', 'Dark face']], 'light', (o) => o.style === 'analog' || o.style === 'alarm'],
