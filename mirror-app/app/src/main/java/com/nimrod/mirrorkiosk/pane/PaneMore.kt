@@ -156,10 +156,12 @@ object PaneMore {
             box.removeAllViews()
             val pick = PaneNews.feedStories(items, o)
             pick.forEachIndexed { i, n ->
-                val lines = arrayListOf<View>(PaneWidgets.text(ctx, host, style, if (i > 0) Math.round(S * 0.85f).toFloat() else S, fg, headLh(style), align)
+                val hs = if (i > 0) S * 0.85f else S
+                val lines = arrayListOf<View>(PaneWidgets.text(ctx, host, style, if (i > 0) Math.round(hs).toFloat() else S, fg, headLh(style), align)
                     .apply { text = n.str("title") })
+                // rss.js: the summary a step under its own headline (78%), so after the first story it no longer outgrows the headline
                 if (o.bool("show_summary") && !n.str("summary").isNullOrEmpty())
-                    lines.add(PaneWidgets.text(ctx, host, style, S, color("dim"), lh, align).apply { text = PaneText.collapse(n.str("summary")!!) })
+                    lines.add(PaneWidgets.text(ctx, host, style, Math.round(hs * 0.78f).toFloat(), color("dim"), lh, align).apply { text = PaneText.collapse(n.str("summary")!!) })
                 val meta = listOf(if (o.bool("show_source")) r.str("title") ?: "" else "", if (o.bool("show_time")) PaneNews.storyAge(n.num("time"), now) else "")
                     .filter { it.isNotEmpty() }.joinToString(" · ")
                 if (meta.isNotEmpty()) lines.add(PaneWidgets.text(ctx, host, style, S, color("dim"), lh, align, spacingEm = 0.1f, upper = true).apply { text = meta })

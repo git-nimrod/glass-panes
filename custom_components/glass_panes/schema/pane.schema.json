@@ -736,7 +736,7 @@
         "skip_teasers": { "type": "boolean", "default": true, "description": "Leave out headlines that only tease the article (questions, \"here's why\", WATCH: videos), like the News headlines widget." },
         "max_headline_chars": { "type": "integer", "minimum": 40, "maximum": 300, "default": 140, "description": "Longer headlines are left out (or shortened when skip_teasers is off)." },
         "show_source": { "type": "boolean", "default": false, "description": "The feed's name under each headline." },
-        "show_summary": { "type": "boolean", "default": false, "description": "A line or two of the story under the headline." },
+        "show_summary": { "type": "boolean", "default": false, "description": "A line or two of the story under the headline, a little smaller than it." },
         "show_time": { "type": "boolean", "default": false, "description": "How long ago each story came out (3h, 2d)." }
       }
     }
