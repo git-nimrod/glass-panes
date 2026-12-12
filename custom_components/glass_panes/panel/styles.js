@@ -333,7 +333,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
 .drawer.open { transform: none; }
 .drawer header { padding: 16px 16px 10px; display: flex; flex-direction: column; gap: 10px; }
 .drawer h2 { margin: 0; font-size: 18px; letter-spacing: -.01em; display: flex; align-items: center; justify-content: space-between; }
-.drawer .list { flex: 1; overflow: auto; padding: 4px 12px 20px; }
+.drawer .list { flex: 1; overflow: auto; padding: 4px 12px 20px; padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
 .group { margin: 14px 4px 6px; font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--ui-muted); }
 .ent { padding: 9px 10px; border-radius: 12px; cursor: pointer; }
 .ent:hover { background: var(--ui-sunken); }
@@ -343,7 +343,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
 .tile:hover { border-color: var(--ui-accent); transform: translateY(-1px); }
 .tile b { display: block; margin-bottom: 3px; }
 
-#toast { position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 12px); max-width: 80%; padding: 10px 16px; border-radius: 12px; background: #1f2023; color: #fff; font-weight: 550; box-shadow: var(--ui-shadow); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 9; }
+#toast { position: fixed; left: 50%; bottom: 96px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); transform: translate(-50%, 12px); max-width: 80%; padding: 10px 16px; border-radius: 12px; background: #1f2023; color: #fff; font-weight: 550; box-shadow: var(--ui-shadow); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 9; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.error { background: var(--ui-danger); }
 
@@ -356,16 +356,16 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
   .layout.editing .rail { display: flex; }
   main { order: -1; }
   .rail { border-right: 0; border-top: 1px solid var(--ui-line); }
-  #wrap { flex: none; height: calc(100vh - 250px); min-height: 380px; padding: 8px 12px; }
+  #wrap { flex: none; height: calc(100vh - 250px); height: calc(100dvh - 250px); min-height: 380px; padding: 8px 12px; }
   .stagebar { padding: 12px 14px 4px; }
   .stagebar .actions { margin-left: 0; }
-  .inspector { position: fixed; left: 0; right: 0; bottom: 0; max-height: 42vh; border-left: 0; border-top: 1px solid var(--ui-line); border-radius: 18px 18px 0 0; box-shadow: var(--ui-shadow); z-index: 5; }
+  .inspector { position: fixed; left: 0; right: 0; bottom: 0; max-height: 42vh; max-height: 42dvh; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); border-left: 0; border-top: 1px solid var(--ui-line); border-radius: 18px 18px 0 0; box-shadow: var(--ui-shadow); z-index: 5; }
   .dock { margin: 0 auto 10px; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; max-width: calc(100% - 16px); }
   .dock::-webkit-scrollbar { display: none; }
   .dock .grp { flex: none; }
   .dock .grp.save { order: 1; }          /* narrow: Save and Discard come right after the tools; the view switches scroll after them */
   .dock .grp.view { order: 2; }
-  .has-inspector .dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(42vh + 10px); margin: 0; }
+  .has-inspector .dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(42vh + 10px); bottom: calc(42dvh + 10px); margin: 0; }
   .top { gap: 8px; padding: 0 10px; }
   .wactions { grid-template-columns: repeat(4, minmax(0, 1fr)); }      /* the panel is full width here: one row of four */
   .panebar .hint { display: none; }
@@ -383,7 +383,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
   .chip .cname { display: none; }
   .chip select { max-width: 120px; }
   .dock { width: calc(100% - 16px); }                                    /* a phone: the toolbar's rows use the whole width */
-  .layout:not(.editing) #wrap { height: 52vh; min-height: 300px; }      /* the pane list stays in reach below the preview */
+  .layout:not(.editing) #wrap { height: 52vh; height: 52dvh; min-height: 300px; }      /* the pane list stays in reach below the preview */
   .dock .grp.tools .menuwrap { display: none; }          /* Align needs several widgets picked with shift-click, which a touch screen cannot do */
   #toast { position: fixed; }
   .drawer { position: fixed; width: 100%; }
@@ -391,7 +391,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
 }
 
 /* the mirror page (the gear on a mirror's chip): its own page in place of the builder, one card per part of the mirror */
-.settingspage { display: none; overflow: auto; min-height: 0; padding: 22px 16px 64px; }
+.settingspage { display: none; overflow: auto; min-height: 0; padding: 22px 16px 64px; padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 :host(.insettings) .layout { display: none; }
 :host(.insettings) .settingspage { display: block; }
 .settingsinner { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
@@ -426,5 +426,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
   .handle::before, .box .x::before, .box .eye::before { content: ''; position: absolute; inset: calc(-14px * var(--inv, 3)); border-radius: 50%; }
   .mdel::before { content: ''; position: absolute; inset: -11px; border-radius: 50%; }
   .box .x, .box .eye { overflow: visible; }
+  /* iOS zooms the page in when a text box under 16 px gets focus, and the Home Assistant app does not zoom back out */
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select, textarea { font-size: 16px; }
 }
 `;
