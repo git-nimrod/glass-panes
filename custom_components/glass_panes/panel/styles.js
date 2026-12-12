@@ -34,7 +34,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
 /* ---------- frame */
-.app { display: grid; grid-template-rows: 56px 1fr; height: 100%; }
+.app { display: grid; grid-template-rows: 56px 1fr; grid-template-columns: minmax(0, 1fr); height: 100%; }      /* minmax: a crowded top bar scrolls its strip instead of widening the whole page past a phone's screen */
 .top { display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: 1px solid var(--ui-line); background: color-mix(in srgb, var(--ui-surface) 88%, transparent); backdrop-filter: blur(10px); z-index: 4; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 16px; letter-spacing: -.01em; }
 .logo-img { width: 30px; height: 30px; object-fit: contain; padding: 2px; border-radius: 9px; background: #f3f1e3; box-shadow: 0 0 0 1px rgba(20, 60, 35, .14); }
@@ -381,7 +381,8 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
 @media (max-width: 560px) {
   .brandname, #themebtn .btntext, #issuebtn .btntext { display: none; }      /* a phone: the logo and the moon icon are enough */
   .chip .cname { display: none; }
-  .chip select { max-width: 120px; }
+  .chip select { max-width: 120px; min-width: 0; text-overflow: ellipsis; }
+  .showing .chip { flex: 0 1 auto; min-width: 0; }      /* a phone: the display's chip shortens its name (…) instead of sliding out of sight */
   .dock { width: calc(100% - 16px); }                                    /* a phone: the toolbar's rows use the whole width */
   .layout:not(.editing) #wrap { height: 52vh; height: 52dvh; min-height: 300px; }      /* the pane list stays in reach below the preview */
   .dock .grp.tools .menuwrap { display: none; }          /* Align needs several widgets picked with shift-click, which a touch screen cannot do */
@@ -389,6 +390,8 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
   .drawer { position: fixed; width: 100%; }
   .scrim { position: fixed; }
 }
+
+@media (max-width: 380px) { .top .brand { display: none; } }      /* a small phone (or a zoomed one): the menu button and the display's chip need the room more than the logo */
 
 /* the mirror page (the gear on a mirror's chip): its own page in place of the builder, one card per part of the mirror */
 .settingspage { display: none; overflow: auto; min-height: 0; padding: 22px 16px 64px; padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
