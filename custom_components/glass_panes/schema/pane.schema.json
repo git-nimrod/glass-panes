@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Lemon Glass Panes pane",
-  "description": "One pane: a fixed 1080x1920 portrait canvas of positioned widgets. Layout only. No entity IDs here; those live in a bindings file.",
+  "description": "One pane: a 1080x1920 portrait (tall) or 1920x1080 landscape (wide) canvas of positioned widgets. Layout only. No entity IDs here; those live in a bindings file.",
   "type": "object",
   "required": ["schema_version", "id", "name", "canvas", "widgets"],
   "additionalProperties": false,
@@ -11,13 +11,18 @@
     "name": { "type": "string", "minLength": 1, "maxLength": 80 },
     "description": { "type": "string", "maxLength": 400 },
     "canvas": {
+      "description": "Tall (1080 x 1920, a mirror standing up) or wide (1920 x 1080, a mirror on its side). Widgets must stay inside it.",
       "type": "object",
       "required": ["width", "height"],
       "additionalProperties": false,
       "properties": {
-        "width": { "const": 1080 },
-        "height": { "const": 1920 }
-      }
+        "width": { "enum": [1080, 1920] },
+        "height": { "enum": [1080, 1920] }
+      },
+      "oneOf": [
+        { "properties": { "width": { "const": 1080 }, "height": { "const": 1920 } } },
+        { "properties": { "width": { "const": 1920 }, "height": { "const": 1080 } } }
+      ]
     },
     "background": {
       "description": "Pure black (#000000) is see-through on a two-way mirror.",
@@ -168,9 +173,9 @@
             "progress_ring", "sports", "news", "sparkles", "radar", "ascii_art", "petals", "art_pond", "weather_particles", "moon", "flights", "rss", "countdown", "ha_dashboard", "camera"
           ]
         },
-        "x": { "type": "integer", "minimum": 0, "maximum": 1080 },
+        "x": { "type": "integer", "minimum": 0, "maximum": 1920 },
         "y": { "type": "integer", "minimum": 0, "maximum": 1920 },
-        "w": { "type": "integer", "minimum": 1, "maximum": 1080 },
+        "w": { "type": "integer", "minimum": 1, "maximum": 1920 },
         "h": { "type": "integer", "minimum": 1, "maximum": 1920 },
         "z": { "type": "integer", "minimum": 0, "maximum": 99 },
         "auto_height": {

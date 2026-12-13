@@ -202,7 +202,7 @@ details.more .opt .hint { margin-top: 3px; }
 @media (prefers-reduced-motion: reduce) { .jiggle .box { animation: none !important; } }
 
 /* ---------- safe zone, notices, warnings */
-.safe { position: absolute; left: 40px; top: 40px; width: 1000px; height: 1840px; border: calc(2px * var(--inv, 3)) dashed rgba(255,255,255,.3); border-radius: calc(10px * var(--inv, 3)); pointer-events: none; }
+.safe { position: absolute; left: 40px; top: 40px; right: 40px; bottom: 40px;          /* 40 px in from every edge of the overlay, tall or wide */ border: calc(2px * var(--inv, 3)) dashed rgba(255,255,255,.3); border-radius: calc(10px * var(--inv, 3)); pointer-events: none; }
 .notice { position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%); width: min(440px, calc(100% - 24px)); padding: 14px 16px; border-radius: 16px; background: var(--ui-surface); border: 1px solid color-mix(in srgb, #f5a524 55%, var(--ui-line)); box-shadow: var(--ui-shadow); z-index: 5; }
 .notice b { display: block; margin-bottom: 4px; }
 .notice .row { margin-top: 12px; }
@@ -227,6 +227,7 @@ details.more .opt .hint { margin-top: 3px; }
 .stand { display: none; position: absolute; left: 0; right: 0; top: calc(100% - var(--join, 8px)); height: calc(var(--stand-h, 60px) + var(--join, 8px)); border: var(--stand-t, 14px) solid #2b2d27; border-top: 0; border-radius: 0 0 var(--stand-r, 22px) var(--stand-r, 22px); box-sizing: border-box; z-index: 1; }
 .stand::before { content: ''; position: absolute; left: calc(-1 * var(--stand-t, 14px)); right: calc(-1 * var(--stand-t, 14px)); top: 0; height: var(--join, 8px); background: #2b2d27; }
 .room .stand { display: block; }
+.room.wide-pane .stand { display: none; }          /* a wide pane: the mirror hangs on its side, on the wall */
 .room .caption { display: none; }
 .caption { display: none; position: absolute; left: 50%; top: 100%; transform: translate(-50%, 8px); white-space: nowrap; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; color: #58705e; }
 .why { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 92%; padding: calc(8px * var(--inv, 3)) calc(12px * var(--inv, 3)); border-radius: calc(8px * var(--inv, 3)); background: rgba(20,22,14,.86); color: #eef0dc; font: 500 calc(13px * var(--inv, 3))/1.4 system-ui, sans-serif; text-align: center; pointer-events: none; }

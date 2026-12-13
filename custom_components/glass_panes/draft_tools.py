@@ -53,9 +53,9 @@ class Tool:
 DRAFT = Field("draft", "text", "The draft's id, as start_draft or list_drafts gave it.", True, "d_1a2b3c4d")
 WIDGET = Field("widget", "text", "The id of a widget in the draft.", True, "clock")
 PLACE = (
-    Field("x", "number", "Distance from the left edge, in pixels (0 to 1080).", minimum=0, maximum=1080),
-    Field("y", "number", "Distance from the top edge, in pixels (0 to 1920).", minimum=0, maximum=1920),
-    Field("w", "number", "Width in pixels.", minimum=40, maximum=1080),
+    Field("x", "number", "Distance from the left edge, in pixels (0 to 1080, or to 1920 on a wide pane).", minimum=0, maximum=1920),
+    Field("y", "number", "Distance from the top edge, in pixels (0 to 1920, or to 1080 on a wide pane).", minimum=0, maximum=1920),
+    Field("w", "number", "Width in pixels.", minimum=40, maximum=1920),
     Field("h", "number", "Height in pixels. Setting it makes the height fixed.", minimum=40, maximum=1920),
     Field("below", "text", "Put the widget directly under this widget (its id) instead of giving y.", example="clock"),
     Field("gap", "number", "Space in pixels between the two when using below (default 20).", minimum=0, maximum=400),
@@ -119,7 +119,7 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         "place_widget", "Move or resize a widget",
-        "Move and/or resize a widget. Give x and y, or below to sit directly under another widget. Everything stays inside the 1080 x 1920 canvas. "
+        "Move and/or resize a widget. Give x and y, or below to sit directly under another widget. Everything stays inside the pane (1080 x 1920, or 1920 x 1080 when it is wide). "
         "The widget is pinned to these numbers (it stops flowing after another widget).",
         (DRAFT, WIDGET, *PLACE, Field("snap", "boolean", "Round x, y, w and h to the 40 px grid.")),
     ),

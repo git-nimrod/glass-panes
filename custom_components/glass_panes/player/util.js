@@ -1,5 +1,11 @@
 // Small helpers shared by the player and the widgets. No dependencies.
 
+/** A pane's canvas: { w, h, wide }. Tall 1080 x 1920 (a mirror standing up) unless the pane is wide 1920 x 1080 (hung on its side). */
+export function paneSize(pane) {
+  const c = pane && pane.canvas;
+  return c && c.width === 1920 && c.height === 1080 ? { w: 1920, h: 1080, wide: true } : { w: 1080, h: 1920, wide: false };
+}
+
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
   'October', 'November', 'December'];

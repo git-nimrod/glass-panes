@@ -1,7 +1,7 @@
 // The editing rules for the builder: moving, resizing, aligning, adding. Plain functions on plain data (no page needed), so they can
 // be tested on their own.
 //
-// A "rect" is where a widget really is on the 1080x1920 canvas: {x, y, w, h}. It can differ from the saved numbers because widgets that
+// A "rect" is where a widget really is on the canvas (1080x1920, or 1920x1080 for a wide pane): {x, y, w, h}. It can differ from the saved numbers because widgets that
 // flow or size themselves are placed by the engine. Whenever you move or resize a widget it is pinned to where it is shown plus your
 // change, and nothing else on the pane is touched. Its `flow` goes away, except for a widget placed below another one: that link stays
 // (see `placed`).
@@ -10,8 +10,19 @@ import { themeColors } from '../player/themes.js';
 import { foldShowIf, withoutReferences } from '../player/conditions.js';       // "show when" rules: pure helpers shared with the player
 
 export const GRID = 40;
-export const CANVAS_W = 1080;
-export const CANVAS_H = 1920;
+// The canvas of the pane being edited: 1080 x 1920 tall, or 1920 x 1080 wide (a mirror hung on its side). The builder calls setCanvas()
+// whenever it opens a pane, and every rule below keeps widgets inside whichever it is. Live bindings: ops.CANVAS_W always reads the current one.
+export let CANVAS_W = 1080;
+export let CANVAS_H = 1920;
+export const TALL = { width: 1080, height: 1920 };
+export const WIDE = { width: 1920, height: 1080 };
+/** Is this pane wide (1920 x 1080)? Anything else is the usual tall pane. */
+export const isWide = (pane) => !!(pane && pane.canvas && pane.canvas.width === WIDE.width && pane.canvas.height === WIDE.height);
+/** Edit `pane` from now on: the rules use its canvas. */
+export function setCanvas(pane) {
+  const c = isWide(pane) ? WIDE : TALL;
+  CANVAS_W = c.width; CANVAS_H = c.height;
+}
 const MIN_W = 40;
 const MIN_H = 40;
 
@@ -259,9 +270,12 @@ export function freeSpot(widgets, w, h, grid = GRID) {
  * Returns { widget, binding } without changing `widgets`.
  */
 export function newWidget(type, label, widgets, entityId = null, slotName = null, slotKind = null, grid = GRID) {
-  const d = DEFAULTS[type];
+  let d = DEFAULTS[type];
   if (!d) throw new Error('no such widget type ' + type);
-  const spot = freeSpot(widgets, d.w, d.h, grid);
+  if (d.w === TALL.width && d.h === TALL.height) d = { ...d, w: CANVAS_W, h: CANVAS_H };      // one that fills the pane fills a wide one too
+  else if (d.w > CANVAS_W || d.h > CANVAS_H) d = { ...d, w: Math.min(d.w, CANVAS_W), h: Math.min(d.h, CANVAS_H) };
+  // a widget filling the pane starts at the top left: no free spot fits it, and the fallback spot (40, 80) would push it off the edge
+  const spot = d.w >= CANVAS_W && d.h >= CANVAS_H ? { x: 0, y: 0 } : freeSpot(widgets, d.w, d.h, grid);
   const widget = { id: uniqueWidgetId(label || type, widgets), name: label || type, type, x: spot.x, y: spot.y, w: d.w, h: d.h };
   if (d.auto_height) widget.auto_height = true;
   if (d.style) widget.style = copy(d.style);
@@ -893,4 +907,27 @@ export function logView(events, kind = '', limit = 100, when = null) {
   const time = when || ((e) => (Number(e.ms) > 0 ? new Date(Number(e.ms)).toLocaleTimeString() : Number.isFinite(Number(e.t)) ? Number(e.t) + ' s after start' : ''));
   const rows = shown.map((e) => ({ when: time(e), kind: String(e.kind || ''), detail: String(e.detail || '') }));
   return { kinds, rows, total: list.length, text: rows.map((r) => [r.when, r.kind, r.detail].filter(Boolean).join('  ')).join('\n') };
+}
+
+
+/**
+ * The pane turned to the other shape (tall 1080 x 1920 <-> wide 1920 x 1080). Widgets keep their size, so text still fits its box, and
+ * their centre moves to the same share of the new canvas: one in the bottom right corner stays there. A widget that filled the width
+ * (or the height, or the whole pane: a background, a video, a dashboard) fills the new one; anything too big is cut to fit. Nothing
+ * else changes, and the original pane is not touched. Widgets can overlap afterwards: the person tidies the layout.
+ */
+export function reshapePane(pane, wide, grid = GRID) {
+  const out = copy(pane);
+  const from = isWide(pane) ? WIDE : TALL, to = wide ? WIDE : TALL;
+  out.canvas = { ...to };
+  if (from === to) return out;
+  const fits = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+  (out.widgets || []).forEach((w) => {
+    const cx = (w.x + w.w / 2) / from.width, cy = (w.y + w.h / 2) / from.height;
+    w.w = w.w >= from.width ? to.width : Math.min(w.w, to.width);
+    w.h = w.h >= from.height ? to.height : Math.min(w.h, to.height);
+    w.x = fits(snap(cx * to.width - w.w / 2, grid), 0, to.width - w.w);
+    w.y = fits(snap(cy * to.height - w.h / 2, grid), 0, to.height - w.h);
+  });
+  return out;
 }

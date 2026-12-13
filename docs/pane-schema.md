@@ -1,7 +1,7 @@
 # Lemon Glass Panes: pane schema (version 1)
 
 ## The idea in one paragraph
-A **pane** is a fixed **1080x1920 portrait canvas** holding positioned **widgets**.
+A **pane** is a **1080x1920 portrait canvas** (or a **1920x1080 wide** one, for a mirror hung on its side) holding positioned **widgets**.
 
 A pane file is *layout only*: widget types, pixel positions, styling and options. It names **no entities**. The link between a Home Assistant entity and a widget lives in a separate **bindings** file, keyed by pane id and widget id.
 
@@ -30,6 +30,8 @@ That has two benefits:
   "widgets": []
 }
 ```
+
+`canvas` is `{ "width": 1080, "height": 1920 }` (tall, the default) or `{ "width": 1920, "height": 1080 }` (wide). Nothing else is accepted, and every widget must stay inside it. A pane keeps the shape it was made with; the builder's **Shape** setting turns it, keeping each widget's size and moving it to the same part of the screen.
 - `id`: lowercase letters, digits, `_`. Must match the file name. It is what a display's `select` entity will list.
 - `background`: `#000000` is see-through on a two-way mirror, so only widgets "float".
 - `own_background`: only with a theme. `true` keeps the pane's own `background` (true black `#000000` when it has none) behind the theme's text colours instead of the theme's background. On a two-way mirror only pure black is see-through, so a theme's lit background, even a dark one, shows as a visible rectangle; this is how a themed pane stays black. In the builder it is the **Theme background** box beside Theme: a dark theme starts with it unticked (true black), and ticking it brings the theme's own background. A light theme (`cream`, `paper`) has dark text and needs its own light background, so it can't drop it. Absent or `false`: the theme's background, exactly as before. Agents set it with `save_pane`.

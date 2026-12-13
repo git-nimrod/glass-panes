@@ -27,7 +27,7 @@ PREFIX = "glass_panes_"
 
 API_PROMPT = (
     "Lemon Glass Panes designs the screens (\"panes\") a smart mirror shows (a Lululemon Studio mirror taken over with the Lemon Glass Panes app). A pane is a 1080 x 1920 portrait "
-    "canvas of positioned widgets. To build one: call glass_panes_get_schema for the widget list and layout rules (glass_panes_get_widget gives "
+    "canvas of positioned widgets (or 1920 x 1080 when the pane is wide, for a mirror hung on its side: keep the shape a pane already has). To build one: call glass_panes_get_schema for the widget list and layout rules (glass_panes_get_widget gives "
     "one widget's full options); glass_panes_start_draft; then add widgets one at a time (glass_panes_add_widget, glass_panes_place_widget, "
     "glass_panes_bind_widget, ...); then glass_panes_finish_draft. A draft is private until you finish it, and every step is checked, so a step "
     "that would make an invalid pane is refused with the reasons. Finishing saves a normal pane that the person can open in the Lemon Glass Panes "

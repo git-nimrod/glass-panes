@@ -88,6 +88,7 @@ const ELEMENT_INFO = {
 // four fifths of the glass height), and an open rounded loop stand under the glass about 17% as tall as the glass.
 // Shares are of the display's own width / height. One place to adjust (later this can be a per-display setting).
 const MIRROR_GLASS = { left: 0.03, right: 0.03, top: 0.03, bottom: 0.22 };
+const MIRROR_GLASS_WIDE = { left: 0.22, right: 0.03, top: 0.03, bottom: 0.03 };   // the same glass hung on its side: its deep edge is at one end
 const MIRROR_STAND = 0.17;                      // the loop's height as a share of the glass height
 const COLORS = ['fg', 'dim', 'faint', 'accent', 'good', 'warn', 'bad'];
 const HEX6 = /^#[0-9a-fA-F]{6}$/;                 // a colour the browser's picker can show
@@ -482,9 +483,12 @@ class GlassPanesPanel extends HTMLElement {
   _thumb(pane) {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 1080 1920'); svg.setAttribute('preserveAspectRatio', 'none');
+    // a wide pane shows as a band across the middle of the tall thumbnail, so the two shapes are told apart at a glance
+    const c = ops.isWide(pane) ? ops.WIDE : ops.TALL;
+    svg.setAttribute('viewBox', '0 0 ' + c.width + ' ' + c.height);
+    svg.setAttribute('preserveAspectRatio', ops.isWide(pane) ? 'xMidYMid meet' : 'none');
     const add = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); svg.append(e); };
-    add('rect', { width: 1080, height: 1920, fill: paneBackground(pane) });
+    add('rect', { width: c.width, height: c.height, fill: paneBackground(pane) });
     ((pane && pane.widgets) || []).forEach((w) => {
       if (w.type === 'video') add('rect', { x: w.x, y: w.y, width: w.w, height: w.h, fill: '#ffffff22' });
       else add('rect', { x: w.x, y: w.y, width: w.w, height: Math.max(w.h, 24), rx: 14, fill: w.type === 'divider' ? '#ffffff55' : '#ffffffaa', opacity: w.type === 'divider' ? 1 : 0.55 });
@@ -497,7 +501,7 @@ class GlassPanesPanel extends HTMLElement {
     this.state.panes.forEach((p) => {
       const text = h('div', { class: 'grow' }, h('div', { class: 'name', text: p.name }), h('div', { class: 'sub desc', text: p.description || p.widgets + (p.widgets === 1 ? ' widget' : ' widgets') }));
       const on = ops.showingOn(p.id, showing);
-      if (on.length) text.append(h('div', { class: 'showtags' }, on.map((s) => h('span', { class: 'showtag', text: 'On ' + s.name }))));
+      if (on.length || p.wide) text.append(h('div', { class: 'showtags' }, p.wide ? h('span', { class: 'showtag', text: 'Wide' }) : null, on.map((s) => h('span', { class: 'showtag', text: 'On ' + s.name }))));
       const row = h('div', { class: 'pane' + (this.state.pane && this.state.pane.id === p.id ? ' on' : ''), onClick: () => this._guardedSelect(p.id) },
         h('div', { class: 'thumb' }, this._thumb(this.state.full[p.id])),
         text,
@@ -518,6 +522,16 @@ class GlassPanesPanel extends HTMLElement {
     const ways = h('div', { class: 'seg newfrom' }, [['blank', 'Blank'], ['copy', 'A copy'], ['dash', 'A dashboard']].map(([k, t]) =>
       h('button', { type: 'button', class: k === mode ? 'on' : '', 'data-from': k, text: t, onClick: () => { this.state.newFrom = k; this._renderRail(true); } })));
     const form = h('form', { class: 'card newpane' }, h('label', { class: 'lbl', style: 'margin-top:0', text: 'Start from' }), ways);
+    // its shape: tall, or wide for a mirror hung on its side. It starts out matching your mirrors (a copy keeps the shape it copies)
+    const turned = this._mirrorShapes();
+    if (this.state.newShape == null) this.state.newShape = turned.wide.length && !turned.tall.length ? 'wide' : 'tall';
+    const shape = this.state.newShape;
+    const shapes = h('div', { class: 'seg newshape' }, [['tall', 'Tall'], ['wide', 'Wide']].map(([k, t]) =>
+      h('button', { type: 'button', class: k === shape ? 'on' : '', 'data-shape': k, text: t, onClick: () => { this.state.newShape = k; this._renderRail(true); } })));
+    const shapeHint = turned.wide.length
+      ? (shape === 'wide' ? 'Fits ' : 'Wide fits ') + turned.wide.join(', ') + ', turned on its side.'
+      : 'Wide is for a mirror hung on its side (set its Orientation to Landscape).';
+    const shapeFields = mode === 'copy' ? [] : [h('label', { class: 'lbl', text: 'Shape' }), shapes, h('div', { class: 'hint', text: shapeHint })];
     let submit;
     if (mode === 'dash') {
       const dark = h('input', { type: 'checkbox', 'data-field': 'dash-dark', checked: true });
@@ -528,12 +542,12 @@ class GlassPanesPanel extends HTMLElement {
         // the name follows the dashboard (and the view, when it has more than one) until you type your own
         if (!name.dataset.typed) name.value = p.dashTitle + (p.views > 1 ? ' · ' + p.viewTitle : '');
       });
-      form.append(picker, h('label', { class: 'lbl', text: 'Pane name' }), name,
+      form.append(picker, h('label', { class: 'lbl', text: 'Pane name' }), name, ...shapeFields,
         h('label', { class: 'check' }, dark, 'Dark cards'),
         h('label', { class: 'check' }, bare, 'Hide Home Assistant’s top bar'));
       submit = () => {
         if (!picked) { this.toast('Pick a dashboard first'); return; }
-        this._addPane(name.value, null, { dashboard: picked.path, dashboard_options: { dark: dark.checked, hide_header: bare.checked } });
+        this._addPane(name.value, null, { dashboard: picked.path, dashboard_options: { dark: dark.checked, hide_header: bare.checked }, orientation: shape });
       };
     } else {
       form.append(h('div', { style: 'height:8px' }), name);
@@ -542,12 +556,13 @@ class GlassPanesPanel extends HTMLElement {
         from = h('select', { class: 'field', 'data-field': 'newpane-copy' }, this.state.panes.map((p) => h('option', { value: p.id, text: 'Copy of ' + p.name })));
         form.append(h('div', { style: 'height:8px' }), from);
       }
-      submit = () => this._addPane(name.value, from ? from.value : '');
+      else form.append(...shapeFields);
+      submit = () => this._addPane(name.value, from ? from.value : '', from ? null : { orientation: shape });
     }
     form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
     form.append(h('div', { style: 'height:10px' }),
       h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit', text: 'Create' }),
-        h('button', { class: 'btn', type: 'button', text: 'Cancel', onClick: () => { this.state.newPane = false; this.state.newFrom = null; this._renderRail(true); } })));
+        h('button', { class: 'btn', type: 'button', text: 'Cancel', onClick: () => { this.state.newPane = false; this.state.newFrom = null; this.state.newShape = null; this._renderRail(true); } })));
     body.append(form);
     if (mode !== 'dash') setTimeout(() => name.focus(), 0);
   }
@@ -1275,7 +1290,7 @@ class GlassPanesPanel extends HTMLElement {
       opts.map((o) => h('option', { value: o, selected: o === now, text: words[o] || o })));
     const wide = now === 'landscape' || now === 'landscape_reverse';
     return this._row('Orientation', sel, !ok ? 'This mirror’s app can’t turn its picture.'
-      : wide ? 'Panes are laid out tall, so on a wide screen they show as a tall strip in the middle.'
+      : wide ? 'Wide panes fill it; a tall pane shows as a strip down the middle. New panes start wide, and a pane’s Shape turns it.'
         : 'For a mirror hung on its side or upside down. It turns at once and stays after a restart.');
   }
 
@@ -2013,7 +2028,7 @@ class GlassPanesPanel extends HTMLElement {
     if (copyFrom) msg.copy_from = copyFrom;
     try {
       const r = await this.ws(msg);
-      this.state.newPane = false; this.state.newFrom = null;
+      this.state.newPane = false; this.state.newFrom = null; this.state.newShape = null;
       this.toast('Added ' + r.pane.name);
       await this._reload();
       await this._select(r.pane.id);
@@ -2103,6 +2118,9 @@ class GlassPanesPanel extends HTMLElement {
   _draw() {
     const pane = this._shownPane();
     if (!pane || !this.renderer) return;
+    // the editing rules (ops) and the preview follow the pane's shape: tall 1080 x 1920 or wide 1920 x 1080
+    ops.setCanvas(pane);
+    if (this._shape !== ops.CANVAS_W) { this._shape = ops.CANVAS_W; this._scale = 0; }
     const bound = this._shownBindings();
     if (this.state.demo === null) this.state.demo = !Object.values(bound).some(hasEntityBinding);       // nothing bound yet: show made-up data so it is not blank
     const mock = mockBindings(this.state.registry, pane);
@@ -2212,6 +2230,24 @@ class GlassPanesPanel extends HTMLElement {
     this._commit(pane);
   }
 
+  /** Your mirrors by the way they hang, from their Screen orientation: { wide: [names], tall: [names] } (a mirror that does not say is left out). */
+  _mirrorShapes() {
+    const out = { wide: [], tall: [] };
+    (this.state.displays || []).forEach((d) => {
+      const e = this._ent(d, 'orientation'), now = e && e.st ? e.st.state : '';
+      if (now === 'landscape' || now === 'landscape_reverse') out.wide.push(d.name);
+      else if (now === 'portrait' || now === 'portrait_reverse' || now === 'auto') out.tall.push(d.name);
+    });
+    return out;
+  }
+
+  /** Turn the pane tall or wide. Widgets keep their size and move to the same share of the new canvas (ops.reshapePane). Undoable. */
+  _setShape(wide) {
+    if (!this.edit || ops.isWide(this.edit.pane) === !!wide) return;
+    this._commit(ops.reshapePane(this.edit.pane, !!wide, this._grid()));
+    this.toast((wide ? 'Now wide' : 'Now tall') + '. Widgets kept their size, so check the layout. Undo turns it back.');
+  }
+
   /** Set (or clear, with null) one pane-level field such as background or brightness. Undoable, like every edit. */
   _setPaneField(key, value) {
     if (!this.edit) return;
@@ -2290,20 +2326,24 @@ class GlassPanesPanel extends HTMLElement {
     if (!wrap || !preview) return;
     const cs = getComputedStyle(wrap);
     const availW = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 18;
-    const standShare = this.state.mirror && this.state.stand ? MIRROR_STAND : 0;       // the loop under the glass takes room too
+    const W = ops.CANVAS_W, H = ops.CANVAS_H, wide = W > H;
+    // the loop under the glass takes room too (a mirror hung on its side is on the wall, with no stand)
+    const standShare = this.state.mirror && this.state.stand && !wide ? MIRROR_STAND : 0;
     const availH = wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 18;
     // in mirror view the glass reaches past the display on every side
-    const g = this.state.mirror ? MIRROR_GLASS : { left: 0, right: 0, top: 0, bottom: 0 };       // glass around the display, as a share of the display's size
-    const gl = 1080 * g.left, gr = 1080 * g.right, gt = 1920 * g.top, gb = 1920 * g.bottom;
-    const s = Math.max(0.05, Math.min(availW / (1080 + gl + gr), availH / ((1920 + gt + gb) * (1 + standShare)))) * (this._zoom || 1);
+    const g = this.state.mirror ? (wide ? MIRROR_GLASS_WIDE : MIRROR_GLASS) : { left: 0, right: 0, top: 0, bottom: 0 };       // glass around the display, as a share of the display's size
+    const gl = W * g.left, gr = W * g.right, gt = H * g.top, gb = H * g.bottom;
+    const s = Math.max(0.05, Math.min(availW / (W + gl + gr), availH / ((H + gt + gb) * (1 + standShare)))) * (this._zoom || 1);
     if (Math.abs(s - this._scale) < 0.0005) return;
     this._scale = s;
-    preview.style.width = Math.floor(1080 * s) + 'px';
-    preview.style.height = Math.floor(1920 * s) + 'px';
+    preview.style.width = Math.floor(W * s) + 'px';
+    preview.style.height = Math.floor(H * s) + 'px';
+    overlay.style.width = W + 'px'; overlay.style.height = H + 'px';
+    this.$('layout').classList.toggle('wide-pane', wide);
     // the frame, the stand's metal and its corners are sized from the mirror's own width, so they scale with the view like the real thing
-    const dev = this.$('device'), mirrorW = (1080 + gl + gr) * s;
+    const dev = this.$('device'), mirrorW = Math.min(W + gl + gr, H + gt + gb) * s;
     const thick = Math.max(3, Math.min(16, Math.round(mirrorW * 0.028)));
-    dev.style.setProperty('--stand-h', Math.round((1920 + gt + gb) * standShare * s) + 'px');
+    dev.style.setProperty('--stand-h', Math.round((H + gt + gb) * standShare * s) + 'px');
     dev.style.setProperty('--stand-t', thick + 'px');
     dev.style.setProperty('--stand-r', Math.round(thick * 1.8) + 'px');
     dev.style.setProperty('--join', Math.max(3, Math.round(thick * 0.6)) + 'px');
@@ -3539,6 +3579,7 @@ class GlassPanesPanel extends HTMLElement {
     box.append(
       h('button', { class: 'btn primary addbig', onClick: () => this._openDrawer('add') }, icon('plus'), 'Add something'),
       h('h3', { text: 'This pane' }),
+      ...this._shapeFields(pane),
       h('label', { class: 'lbl', text: 'Theme' }),
       h('div', { class: 'themecards' }, themeCard('', { label: 'Original', bg: '#000000', fg: '#f2f2f2' }), Object.entries(THEMES).map(([id, t]) => themeCard(id, t))),
       ...(pane.theme ? [h('label', { class: 'check', title: lightTheme ? 'A light theme needs its own light background (its text is dark)' : 'Use the theme’s own lit background instead of black' },
@@ -3569,6 +3610,22 @@ class GlassPanesPanel extends HTMLElement {
           h('option', { value: s, text, selected: (pane.motion.fade_s || 0.6) === s })),
         pane.motion.fade_s && ![0.6, 1, 1.5, 2].includes(pane.motion.fade_s) ? h('option', { value: pane.motion.fade_s, selected: true, text: pane.motion.fade_s + ' s' }) : null)] : []),
       toggle('driftpick', 'Burn-in drift', 'The whole pane moves a few pixels over 40 minutes', pane.burn_in_saver === true, (on) => this._setPaneField('burn_in_saver', on ? true : null)));
+  }
+
+  /** "Shape" in This pane: tall 1080 x 1920, or wide 1920 x 1080 for a mirror hung on its side, with a word when it does not match where it shows. */
+  _shapeFields(pane) {
+    const wide = ops.isWide(pane);
+    const turned = this._mirrorShapes();
+    const on = new Set(this._displaysShowing().map((d) => d.name));
+    const odd = (wide ? turned.tall : turned.wide).filter((n) => on.has(n));
+    const hint = odd.length ? 'Shown on ' + odd.join(', ') + ', which is ' + (wide ? 'standing up' : 'on its side') + ', so it shows as a ' + (wide ? 'band across' : 'strip down') + ' the middle.'
+      : wide ? 'For a mirror hung on its side.' : 'For a mirror standing up.';
+    return [
+      h('label', { class: 'lbl', text: 'Shape' }),
+      h('select', { id: 'shapepick', class: 'field', title: 'Turning a pane keeps each widget’s size and moves it to the same part of the screen', onChange: (ev) => this._setShape(ev.target.value === 'wide') },
+        h('option', { value: 'tall', selected: !wide, text: 'Tall (1080 × 1920)' }), h('option', { value: 'wide', selected: wide, text: 'Wide (1920 × 1080)' })),
+      h('div', { class: 'hint', 'data-hint': 'shape', text: hint }),
+    ];
   }
 
   /** "Background photo" in This pane: none, one photo, or a slideshow of a media folder (pane.photo_background). The photos come from the

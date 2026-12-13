@@ -11,14 +11,15 @@
 }
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
 
-/* the 1080x1920 canvas: the player centres it in the window (#stage), the builder places it inside its preview */
+/* the canvas, 1080x1920 (or 1920x1080 for a wide pane: the engine sets the size): the player centres it in the window (#stage),
+   the builder places it inside its preview */
 .gp-stage {
   width: 1080px; height: 1920px; overflow: hidden; background: #000;
   transform-origin: center center; color: var(--gp-fg); font-variant-numeric: tabular-nums;
   font-family: system-ui, sans-serif; font-size: 32px;
 }
 #stage { position: absolute; left: 50%; top: 50%; }
-.gp-backdrop { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; pointer-events: none; z-index: 0; }   /* pane.photo_background */
+.gp-backdrop { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 0; }   /* pane.photo_background */
 .gp-backdrop-veil { position: absolute; inset: 0; z-index: 1; }
 .gp-widget { position: absolute; box-sizing: border-box; display: flow-root; overflow: visible; overflow-wrap: break-word; }
 .gp-widget.gp-hidden { visibility: hidden; pointer-events: none; }   /* switched off (by a rule, or a divider with nothing around it): keeps its box so it can still be measured */

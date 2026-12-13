@@ -10,6 +10,7 @@
 // Entity conditions name a slot (when_1, when_2 ...); the entity itself goes in the BINDINGS, never in the pane.
 
 import { iconField } from './icon-picker.js';
+import * as ops from './ops.js';                     // the canvas of the pane being edited (tall or wide)
 import { DAYS, MAX_CONDITIONS, MAX_STYLE_RULES, conditionsOf, newCondition, describeCondition, findRuleLoops } from '../player/conditions.js';
 
 export const RULES_CSS = `
@@ -217,7 +218,7 @@ function placeBelow(ctx, others, nameOf) {
   }
   const choices = others.filter((o) => !followers.has(o.id));
   // unlinking pins the widget where it is shown now
-  const unlink = (x) => { delete x.flow; x.y = Math.max(0, Math.min(Math.round(ctx.rect.y), 1920 - x.h)); };
+  const unlink = (x) => { delete x.flow; x.y = Math.max(0, Math.min(Math.round(ctx.rect.y), ops.CANVAS_H - x.h)); };
   const wrap = h('div', {}, h('label', { class: 'lbl', text: 'Place below' }),
     h('select', { class: 'field', 'data-field': 'flow-after', onChange: (ev) => {
       const id = ev.target.value;

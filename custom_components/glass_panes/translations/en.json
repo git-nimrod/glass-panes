@@ -146,6 +146,10 @@
         "dashboard_options": {
           "name": "Dashboard look",
           "description": "Optional: dark, hide_header, transparent (each true or false), zoom (0.5 to 2)."
+        },
+        "orientation": {
+          "name": "Shape",
+          "description": "tall (1080 x 1920, a mirror standing up; the default) or wide (1920 x 1080, a mirror hung on its side). A copy keeps the shape of what it copies."
         }
       }
     },
@@ -503,11 +507,11 @@
         },
         "x": {
           "name": "X",
-          "description": "Distance from the left edge, in pixels (0 to 1080)."
+          "description": "Distance from the left edge, in pixels (0 to 1080, or to 1920 on a wide pane)."
         },
         "y": {
           "name": "Y",
-          "description": "Distance from the top edge, in pixels (0 to 1920)."
+          "description": "Distance from the top edge, in pixels (0 to 1920, or to 1080 on a wide pane)."
         },
         "w": {
           "name": "W",
@@ -613,7 +617,7 @@
     },
     "place_widget": {
       "name": "Move or resize a widget",
-      "description": "Move and/or resize a widget. Give x and y, or below to sit directly under another widget. Everything stays inside the 1080 x 1920 canvas. The widget is pinned to these numbers (it stops flowing after another widget). Administrators only.",
+      "description": "Move and/or resize a widget. Give x and y, or below to sit directly under another widget. Everything stays inside the pane (1080 x 1920, or 1920 x 1080 when it is wide). The widget is pinned to these numbers (it stops flowing after another widget). Administrators only.",
       "fields": {
         "draft": {
           "name": "Draft",
@@ -625,11 +629,11 @@
         },
         "x": {
           "name": "X",
-          "description": "Distance from the left edge, in pixels (0 to 1080)."
+          "description": "Distance from the left edge, in pixels (0 to 1080, or to 1920 on a wide pane)."
         },
         "y": {
           "name": "Y",
-          "description": "Distance from the top edge, in pixels (0 to 1920)."
+          "description": "Distance from the top edge, in pixels (0 to 1920, or to 1080 on a wide pane)."
         },
         "w": {
           "name": "W",

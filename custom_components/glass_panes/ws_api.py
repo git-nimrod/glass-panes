@@ -71,13 +71,14 @@ async def ws_panes_save(hass: HomeAssistant, connection, msg: dict[str, Any]) ->
     Required("type"): f"{DOMAIN}/panes/create", Required("name"): str,
     schema_lib.Optional("description"): str, schema_lib.Optional("copy_from"): str,
     schema_lib.Optional("dashboard"): str, schema_lib.Optional("dashboard_options"): dict,
+    schema_lib.Optional("orientation"): str,                # tall or wide; the manager checks it
 })
 @websocket_api.async_response
 async def ws_panes_create(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """A new blank pane, a copy of one (`copy_from`), or one showing a Home Assistant dashboard view (`dashboard`, `dashboard_options`).
-    Its id is made from the name and is permanent."""
+    `orientation` is tall (1080 x 1920, the default) or wide (1920 x 1080). Its id is made from the name and is permanent."""
     problems, pane = await _manager(hass).create_pane(msg["name"], msg.get("description", ""), msg.get("copy_from"),
-                                                      msg.get("dashboard"), msg.get("dashboard_options"))
+                                                      msg.get("dashboard"), msg.get("dashboard_options"), msg.get("orientation"))
     if problems:
         _fail(connection, msg, websocket_api.ERR_INVALID_FORMAT, problems)
         return

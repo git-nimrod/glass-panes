@@ -41,8 +41,11 @@ def validate_request(name: Any, widgets: Any, bindings: Any) -> list[str]:
 
 
 def stand_in_pane(name: str, widgets: list[dict[str, Any]]) -> dict[str, Any]:
-    """A pane around the widgets, so the pane checker can validate them (including rules that point at each other)."""
-    return {"schema_version": 1, "id": PANE_ID, "name": name.strip() or "Group", "canvas": {"width": 1080, "height": 1920},
+    """A pane around the widgets, so the pane checker can validate them (including rules that point at each other). A group saved from
+    a wide pane can be wider than a tall one, so it is checked against a wide pane then."""
+    wide = any(isinstance(w, dict) and isinstance(w.get("x"), int) and isinstance(w.get("w"), int) and w["x"] + w["w"] > 1080 for w in widgets)
+    canvas = {"width": 1920, "height": 1080} if wide else {"width": 1080, "height": 1920}
+    return {"schema_version": 1, "id": PANE_ID, "name": name.strip() or "Group", "canvas": canvas,
             "background": "#000000", "widgets": widgets}
 
 

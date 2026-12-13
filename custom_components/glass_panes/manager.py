@@ -291,7 +291,7 @@ class Manager:
             return isinstance(group_id, str) and await self.group_store.async_remove(group_id)
 
     async def create_pane(self, name: Any, description: Any = "", copy_from: Any = None, dashboard: Any = None,
-                          dashboard_options: Any = None) -> tuple[list[str], dict[str, Any] | None]:
+                          dashboard_options: Any = None, orientation: Any = None) -> tuple[list[str], dict[str, Any] | None]:
         """Make a new pane, blank, a copy of an existing one, or showing a Home Assistant dashboard view (`dashboard`, like ang-day/today:
         one dashboard widget filling the pane, `dashboard_options` its look). Its id comes from the name and never changes after that."""
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
@@ -300,8 +300,12 @@ class Manager:
             return ["description must be text of at most 400 characters"], None
         if copy_from is not None and dashboard is not None:
             return ["use copy_from or dashboard, not both"], None
+        if orientation is not None and orientation not in panes_lib.ORIENTATIONS:
+            return ["orientation must be tall or wide"], None
+        if orientation is not None and copy_from is not None:
+            return ["a copy keeps the shape of the pane it copies: leave orientation out"], None
         if dashboard is not None:
-            problems, pane = panes_lib.dashboard_pane(dashboard, dashboard_options)
+            problems, pane = panes_lib.dashboard_pane(dashboard, dashboard_options, orientation or "tall")
             if problems:
                 return problems, None
         elif copy_from is not None:
@@ -310,7 +314,7 @@ class Manager:
                 return [f"there is no pane '{copy_from}' to copy"], None
             pane = json.loads(json.dumps(source[0]))      # a deep copy, so the original is never touched
         else:
-            pane = {"schema_version": 1, "id": "", "name": "", "canvas": {"width": panes_lib.CANVAS_WIDTH, "height": panes_lib.CANVAS_HEIGHT},
+            pane = {"schema_version": 1, "id": "", "name": "", "canvas": panes_lib.canvas_for(orientation or "tall"),
                     "background": "#000000", "motion": {"widgets": "fade"}, "widgets": []}
         async with self._lock:
             pane["id"] = displays_lib.unique_id(name, set(self.pane_ids()), "pane")

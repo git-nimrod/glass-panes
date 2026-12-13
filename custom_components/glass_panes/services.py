@@ -66,6 +66,7 @@ def schema_for_agents(manager: Manager) -> dict:
     """Everything an agent needs to write a valid pane: the schema, the widget catalogue and the layout rules."""
     return {
         "canvas": {"width": 1080, "height": 1920},
+        "canvas_wide": {"width": 1920, "height": 1080},    # a wide pane, for a mirror hung on its side; a pane keeps the shape it was made with
         "grid": 40,
         "safe_zone": 40,
         "pane_schema": manager.pane_schema,
@@ -196,7 +197,8 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
     async def create_pane(call: ServiceCall) -> dict:
         await _require_admin(hass, call)
         problems, pane = await manager.create_pane(call.data.get("name"), call.data.get("description", ""), call.data.get("copy_from"),
-                                                   call.data.get("dashboard"), call.data.get("dashboard_options"))
+                                                   call.data.get("dashboard"), call.data.get("dashboard_options"),
+                                                   call.data.get("orientation"))
         if problems:
             raise ServiceValidationError("The pane is not valid: " + "; ".join(problems[:10]))
         return {"pane": pane}

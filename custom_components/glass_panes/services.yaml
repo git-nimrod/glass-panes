@@ -47,6 +47,13 @@ create_pane:
       example: '{"dark": true, "hide_header": true}'
       selector:
         object:
+    orientation:
+      example: wide
+      selector:
+        select:
+          options:
+            - tall
+            - wide
 
 save_pane:
   fields:

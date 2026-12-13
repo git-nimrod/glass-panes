@@ -1,4 +1,4 @@
-// Glass Panes player: draws one pane (a 1080x1920 canvas of positioned widgets) in any browser.
+// Glass Panes player: draws one pane (a 1080x1920 canvas of positioned widgets, or 1920x1080 for a wide pane) in any browser.
 //
 // Address options (all optional):
 //   ?pane=house         which pane to show (default mirror)
@@ -79,11 +79,13 @@ function logError(where, err) {
 }
 
 // ---------------------------------------------------------------- scaling
-// The canvas is always 1080x1920; scale it to fit whatever window it is in (1:1 on the mirror itself, where the app sets the
-// engine to one CSS pixel per glass pixel; older apps gave a 720x1280 window and this scaled by 2/3).
+// The canvas is 1080x1920 (1920x1080 for a wide pane); scale it to fit whatever window it is in (1:1 on the mirror itself, where the app
+// sets the engine to one CSS pixel per glass pixel; older apps gave a 720x1280 window and this scaled by 2/3). A wide pane on a mirror
+// standing up shows as a band across the middle, and a tall one on a mirror on its side as a strip down the middle.
 function fit() {
   if (isl) return isl.islandFit(stage, islW);
-  const s = Math.min(window.innerWidth / 1080, window.innerHeight / 1920);
+  const size = (renderer && renderer.size) || { w: 1080, h: 1920 };
+  const s = Math.min(window.innerWidth / size.w, window.innerHeight / size.h);
   stage.style.transform = 'translate(-50%, -50%) scale(' + s + ')';
 }
 
@@ -129,6 +131,7 @@ async function showPane(id) {
     : ((bindingsFile && bindingsFile.bindings && bindingsFile.bindings[pane.id]) || {});
   renderer.time = time;
   renderer.show(pane, slotsFor);
+  fit();                           // the pane sets the stage's shape (tall or wide), so scale it again for this one
   updateNotice(pane);              // a pane with no widgets at all says so for a few minutes, instead of looking broken
   if (cfg.force) renderer.setForce(cfg.force);          // ?force=: look at both layouts of a pane with rules
   // a pane with no video should never sit under a video the app is still playing (an older page may have started one)

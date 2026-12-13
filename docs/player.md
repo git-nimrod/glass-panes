@@ -1,6 +1,6 @@
 # Lemon Glass Panes: player
 
-The player is a static web page that draws one pane on a 1080x1920 canvas. It scales the canvas to fit its window (1:1 on a 1080x1920 display). The code is in `custom_components/glass_panes/player/`: plain ES modules, with no build step and no dependencies.
+The player is a static web page that draws one pane on its canvas: 1080x1920, or 1920x1080 for a wide pane. It scales the canvas to fit its window (1:1 on a display of the same shape); a pane of the other shape shows as a strip down, or a band across, the middle. The code is in `custom_components/glass_panes/player/`: plain ES modules, with no build step and no dependencies.
 
 On an Android mirror with Mirror app 1.0.0, the app's native renderer draws most panes instead of this page; see [How Lemon Glass Panes works](how-it-works.md#the-mirror-app-and-the-linux-kiosk). The page still handles browsers, the Linux kiosk, the builder preview and widgets the native renderer cannot draw.
 

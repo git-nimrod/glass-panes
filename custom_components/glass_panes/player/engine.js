@@ -1,4 +1,5 @@
-// Glass Panes rendering engine: turns a pane (its layout) plus its bindings into widgets inside a 1080x1920 stage element.
+// Glass Panes rendering engine: turns a pane (its layout) plus its bindings into widgets inside a stage element the pane's size
+// (1080x1920 tall, or 1920x1080 for a wide pane).
 //
 // The player page and the sidebar builder both use this, so what you see in the builder is what the display shows.
 // It knows nothing about where data comes from (a `client` with state/calendar/service/track is passed in) and nothing about
@@ -7,7 +8,7 @@
 import { widgets } from './widgets.js';
 import { applyTheme, paneBackground } from './themes.js';
 import { widgetShouldShow, conditionsOf, entitySlots, usesClock, usesPresence, clockOf, evaluateCondition, nextMinuteDelay, styledFor, STYLE_SLOT } from './conditions.js';
-import { isSeparator } from './util.js';
+import { isSeparator, paneSize } from './util.js';
 
 export const COLORS = { fg: 'var(--gp-fg)', dim: 'var(--gp-dim)', faint: 'var(--gp-faint)', accent: 'var(--gp-accent)', warn: 'var(--gp-warn)', good: 'var(--gp-good)', bad: 'var(--gp-bad)' };
 export const FONTS = {
@@ -42,7 +43,7 @@ export function fadeSeconds(pane) {
 export class PaneRenderer {
   /**
    * @param {object} o
-   * @param {HTMLElement} o.stage      the 1080x1920 element widgets are placed in
+   * @param {HTMLElement} o.stage      the element widgets are placed in (show() sizes it to the pane: 1080x1920 or 1920x1080)
    * @param {object} o.client          data source: state(id), track(ids), calendar(id,start,end), service(domain,name,data)
    * @param {object} o.time            time helpers for the display's timezone (see util.makeTime)
    * @param {string} [o.assetBase]     where images and videos named in a pane live
@@ -93,6 +94,11 @@ export class PaneRenderer {
   /** Draw a pane. `slotsFor` maps widget id -> its entity bindings ({slot: entity | [entities] | [rules]}). */
   show(pane, slotsFor = {}) {
     this.clear();
+    // the stage takes the pane's shape: tall 1080 x 1920, or wide 1920 x 1080 for a mirror hung on its side
+    this.size = paneSize(pane);
+    this.stage.style.width = this.size.w + 'px';
+    this.stage.style.height = this.size.h + 'px';
+    this.stage.classList.toggle('gp-wide', this.size.wide);
     this.stage.classList.add('gp-settling');      // no fades until the first layout has hidden what rules hide (#15)
     // a theme (if the pane has one) supplies the colours, and its background unless the pane keeps its own (own_background: true, for true black on a mirror)
     applyTheme(this.stage, pane.theme);
@@ -212,12 +218,13 @@ export class PaneRenderer {
   }
 
   /** pane.photo_background: one photo or a slideshow behind every widget. It is the slideshow widget filling the stage (so the photos come
-   *  already shrunk to 1080x1920 and only two are ever held), drawn first so every widget sits on top, plus an optional dark veil. It is
+   *  already shrunk to the pane's size and only two are ever held), drawn first so every widget sits on top, plus an optional dark veil. It is
    *  not one of the pane's widgets: nothing lays it out, selects it or checks it for overflow. Nothing is loaded when the pane has none. */
   _mountBackdrop(pane) {
     const bg = pane.photo_background;
     if (!bg || typeof bg !== 'object' || !bg.folder) return null;
-    const spec = { id: '', type: 'slideshow', x: 0, y: 0, w: 1080, h: 1920,
+    const size = paneSize(pane);
+    const spec = { id: '', type: 'slideshow', x: 0, y: 0, w: size.w, h: size.h,
       options: { folder: bg.folder, photo: bg.photo || null, interval_s: bg.interval_s || 300, shuffle: bg.shuffle !== false, fade: bg.fade !== false, fit: 'cover' } };
     const inst = this._mount(pane, spec, {});
     inst.root.className = 'gp-backdrop';
@@ -407,7 +414,7 @@ export class PaneRenderer {
       const r = inst.root, slack = 1 + 0.2 * (parseFloat(getComputedStyle(r).fontSize) || 0), rec = inst.rec;
       const tooTall = !inst.spec.auto_height && r.scrollHeight > r.clientHeight + slack;
       const tooWide = r.scrollWidth > r.clientWidth + 1;
-      const offCanvas = rec && !rec.empty && rec.top + rec.h > 1920 + 1;
+      const offCanvas = rec && !rec.empty && rec.top + rec.h > ((this.size && this.size.h) || 1920) + 1;
       const over = tooTall || tooWide || offCanvas;
       r.classList.toggle('gp-overflow', over && this.debug);
       if (over) bad.push({ widget: r.dataset.widget, box: r.clientWidth + 'x' + r.clientHeight, content: r.scrollWidth + 'x' + r.scrollHeight, offCanvas: !!offCanvas });
