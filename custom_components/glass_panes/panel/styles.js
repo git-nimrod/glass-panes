@@ -129,11 +129,14 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; posit
 .stagebar .actions { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 .details { margin: 4px 20px 0; display: none; }
 .stagebar .actions.panebar { align-items: center; gap: 6px 18px; }
+.zoomctl { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }      /* − Fit + stay together on one line */
+.zoomctl .lbl { display: inline; margin: 0 6px 0 0; }
+.zoomctl .btn { padding-left: 10px; padding-right: 10px; }
 .panebar .ctl { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .panebar .lbl { margin: 0; }
 .panebar .check { margin: 0; }
 .panebar .hint { white-space: normal; max-width: 150px; line-height: 1.25; }
-#wrap { flex: 1; min-height: 0; display: flex; padding: 8px 20px 8px; overflow: auto;       /* #device centres itself with auto margins, so a zoomed-in view scrolls instead of clipping */
+#wrap { flex: 1; min-height: 0; display: flex; padding: 8px 20px 8px; overflow: auto; touch-action: pan-x pan-y;   /* one finger scrolls; two pinch the view (the panel zooms it, not the browser) */       /* #device centres itself with auto margins, so a zoomed-in view scrolls instead of clipping */
   background-color: #f3f1e3; background-image: radial-gradient(rgba(20, 60, 35, .22) 1px, transparent 1px); background-size: 22px 22px; }
 :host(.dark) #wrap { background-color: #0b1f17; background-image: radial-gradient(rgba(163, 223, 144, .16) 1px, transparent 1px); }   /* the dark look is dark all over (owner, Nov 29) */
 #device { position: relative; margin: auto; flex: none; padding: 9px; border-radius: 26px; background: #16171a; box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset, 0 24px 60px rgba(0,0,0,.35), 0 4px 12px rgba(0,0,0,.25); }
@@ -399,6 +402,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
 }
 
 @media (max-width: 380px) { .top .brand { display: none; } }
+@media (max-width: 560px) { .zoomctl .lbl { display: none; } }      /* a phone: the − Fit + buttons are enough, next to the other actions */
 @media (max-width: 560px) { .wactions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }      /* a phone: Bring forward, Send back, Duplicate and Remove in two rows, so each label fits inside its button */      /* a small phone (or a zoomed one): the menu button and the display's chip need the room more than the logo */
 
 /* the mirror page (the gear on a mirror's chip): its own page in place of the builder, one card per part of the mirror */

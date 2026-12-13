@@ -359,10 +359,39 @@ class GlassPanesPanel extends HTMLElement {
       const m = this._openMenu;
       if (m && !e.composedPath().includes(m.wrap)) this._closeMenus();
     }, true);
-    $('wrap').addEventListener('wheel', (e) => {            // Ctrl + wheel zooms the editor (only while editing)
-      if (!e.ctrlKey || !this.edit) return;
-      e.preventDefault(); this._setZoom((this._zoom || 1) * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+    $('wrap').addEventListener('wheel', (e) => {            // Ctrl + wheel zooms the view at the pointer; Chrome, Edge and Firefox send a trackpad pinch as this too
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);   // lines or pages, as pixels
+      // in step with the fingers: a trackpad sends many small steps, a mouse wheel a few big ones (at most about 27% a notch)
+      this._zoomAt((this._zoom || 1) * Math.exp(-Math.max(-30, Math.min(30, dy)) * 0.008), e.clientX, e.clientY);
     }, { passive: false });
+    // Safari (and the Home Assistant app on a Mac) sends a trackpad pinch as gesture events instead; on a phone or tablet the
+    // touch handlers below already follow the fingers, so then these only keep the browser from zooming the whole page
+    $('wrap').addEventListener('gesturestart', (e) => { e.preventDefault(); if (!this._pinch) this._gesture = { zoom: this._zoom || 1 }; });
+    $('wrap').addEventListener('gesturechange', (e) => {
+      e.preventDefault();
+      if (this._gesture && !this._pinch) this._zoomAt(this._gesture.zoom * e.scale, e.clientX, e.clientY);
+    });
+    $('wrap').addEventListener('gestureend', (e) => { e.preventDefault(); this._gesture = null; });
+    // two fingers pinch the view in and out, around the point between them (a phone's own zoom is off in the Home Assistant app)
+    const fingers = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2, d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) });
+    $('wrap').addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 2) return;
+      this._cancelDrag(); this._gesture = null;                                   // the first finger may have started moving a widget
+      this._pinch = { zoom: this._zoom || 1, ...fingers(e.touches) };
+    }, { passive: true });
+    $('wrap').addEventListener('touchmove', (e) => {
+      const p = this._pinch;
+      if (!p || e.touches.length !== 2) return;
+      e.preventDefault();
+      const f = fingers(e.touches);
+      this._zoomAt(p.zoom * f.d / Math.max(1, p.d), f.x, f.y, f.x - p.x, f.y - p.y);
+      p.x = f.x; p.y = f.y;
+    }, { passive: false });
+    const unpinch = (e) => { if (this._pinch && e.touches.length < 2) this._pinch = null; };
+    $('wrap').addEventListener('touchend', unpinch);
+    $('wrap').addEventListener('touchcancel', unpinch);
     this._ro = new ResizeObserver(() => this._fitPreview());
     this._ro.observe($('wrap'));
     // the sidebar button on narrow screens, if this version of the frontend provides the element
@@ -2123,15 +2152,12 @@ class GlassPanesPanel extends HTMLElement {
         h('button', { class: 'btn sm ghost', onClick: () => this._duplicatePane() }, icon('copy'), 'Duplicate'),
         h('button', { class: 'btn sm ghost', title: 'Save this pane as a file you can share', onClick: () => this._exportPane() }, 'Export'));
       if (cur && cur.source === 'user') actions.append(h('button', { class: 'btn sm ghost danger', onClick: () => this._deletePane() }, icon('trash'), cur.customized ? 'Reset to built-in' : 'Delete'));
+      actions.append(this._zoomControls());
     } else if (editing) {
       // the pane's own settings (theme, background, brightness, grid, fade, burn-in) live in the panel on the right when nothing is selected
       // (_renderPaneSettings); the bar keeps only the view controls
-      const ctl = (...kids) => h('span', { class: 'ctl' }, ...kids);         // a label and its control never wrap apart
       actions.classList.add('panebar');
-      actions.append(ctl(h('label', { class: 'lbl', text: 'Zoom' }),
-        h('button', { class: 'btn sm ghost', id: 'zoomout', title: 'Zoom out', onClick: () => this._setZoom((this._zoom || 1) / 1.25) }, '−'),
-        h('button', { class: 'btn sm ghost', id: 'zoomlbl', title: 'Fit to screen', onClick: () => this._setZoom(1) }, this._zoom > 1 ? Math.round(this._zoom * 100) + '%' : 'Fit'),
-        h('button', { class: 'btn sm ghost', id: 'zoomin', title: 'Zoom in (or Ctrl + mouse wheel)', onClick: () => this._setZoom((this._zoom || 1) * 1.25) }, '+')));
+      actions.append(this._zoomControls());
       actions.append(this._showOnMirrorButton());
     }
     this._renderDock();
@@ -2256,11 +2282,34 @@ class GlassPanesPanel extends HTMLElement {
     return ops.GRID;
   }
 
-  /** Zoom the editor: 1 is "fit to screen"; the view then scrolls. Handles keep their screen size through --inv. */
+  /** Zoom the view: 1 is "fit to screen"; the view then scrolls. Handles keep their screen size through --inv. */
   _setZoom(z) {
+    const wrap = this.$('wrap'), r = wrap && wrap.getBoundingClientRect();
+    if (r) this._zoomAt(z, r.left + r.width / 2, r.top + r.height / 2);        // the buttons zoom around the middle of the view
+    else this._zoomAt(z);
+  }
+
+  /** Zoom so the spot under (x, y) on the screen stays put; (panX, panY) then moves the view along with the fingers of a pinch. */
+  _zoomAt(z, x, y, panX = 0, panY = 0) {
+    const preview = this.$('preview'), wrap = this.$('wrap');
+    const before = preview && x != null ? preview.getBoundingClientRect() : null;
+    const old = this._scale || 1;
     this._zoom = z == null ? 1 : Math.min(ops.ZOOM_MAX, Math.max(1, Math.round(z * 100) / 100));
     this._scale = 0; this._fitPreview();
+    if (before && wrap) {
+      const after = preview.getBoundingClientRect(), k = this._scale / old;
+      wrap.scrollLeft += after.left - x + (x - before.left) * k - panX;
+      wrap.scrollTop += after.top - y + (y - before.top) * k - panY;
+    }
     const lbl = this.$('zoomlbl'); if (lbl) lbl.textContent = this._zoom === 1 ? 'Fit' : Math.round(this._zoom * 100) + '%';
+  }
+
+  /** − / Fit / + for the view, in the bar above it (while viewing and while editing). */
+  _zoomControls() {
+    return h('span', { class: 'ctl zoomctl' }, h('label', { class: 'lbl', text: 'Zoom' }),
+      h('button', { class: 'btn sm ghost', id: 'zoomout', title: 'Zoom out', 'aria-label': 'Zoom out', onClick: () => this._setZoom((this._zoom || 1) / 1.25) }, '−'),
+      h('button', { class: 'btn sm ghost', id: 'zoomlbl', title: 'Fit to screen', onClick: () => this._setZoom(1) }, this._zoom > 1 ? Math.round(this._zoom * 100) + '%' : 'Fit'),
+      h('button', { class: 'btn sm ghost', id: 'zoomin', title: 'Zoom in (or pinch: two fingers, a trackpad, or Ctrl + mouse wheel)', 'aria-label': 'Zoom in', onClick: () => this._setZoom((this._zoom || 1) * 1.25) }, '+'));
   }
 
   _fitPreview() {
@@ -2321,7 +2370,6 @@ class GlassPanesPanel extends HTMLElement {
   _stopEdit(quiet) {
     clearInterval(this._syncTimer);
     this.edit = null;
-    if (this._zoom > 1) this._setZoom(1);                  // the zoom controls live in the edit toolbar, so the viewer goes back to Fit
     this._closeDrawer();
     if (!quiet) this._draw();
   }
@@ -2554,7 +2602,8 @@ class GlassPanesPanel extends HTMLElement {
 
   // ---------------------------------------------------------------- dragging
   _pointerDown(e) {
-    if (!this.edit || e.button > 0) return;
+    if (!this.edit || e.button > 0 || this._pinch) return;
+    if (this._drag && this._drag.pointer !== e.pointerId) { this._cancelDrag(); return; }   // a second finger: a pinch, not another press
     // an inline text editor open elsewhere: this press commits it (and nothing else), so clicking away saves
     const openEdit = this.shadowRoot.querySelector('.inlineedit');
     if (openEdit && !openEdit.contains(e.target)) { e.preventDefault(); if (openEdit.__finish) openEdit.__finish(true); return; }
@@ -2594,7 +2643,7 @@ class GlassPanesPanel extends HTMLElement {
     const handle = e.target.closest('.handle');
     const rects = new Map();
     sel.forEach((sid) => { const w = this.edit.pane.widgets.find((x) => x.id === sid); if (w) rects.set(sid, this._rectOf(w)); });
-    this._drag = { mode: handle ? 'resize' : 'move', handle: handle && handle.dataset.h, id, x: e.clientX, y: e.clientY, rects, active: false, cycle };
+    this._drag = { mode: handle ? 'resize' : 'move', handle: handle && handle.dataset.h, id, x: e.clientX, y: e.clientY, rects, active: false, cycle, pointer: e.pointerId };
     try { this.$('overlay').setPointerCapture(e.pointerId); } catch (err) { /* the drag still works without capture */ }
     e.preventDefault();
   }
@@ -2627,7 +2676,7 @@ class GlassPanesPanel extends HTMLElement {
 
   _pointerMove(e) {
     const d = this._drag;
-    if (!d) return;
+    if (!d || d.pointer !== e.pointerId) return;
     const dx = (e.clientX - d.x) / this._scale, dy = (e.clientY - d.y) / this._scale;
     if (!d.active) {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
@@ -2659,10 +2708,13 @@ class GlassPanesPanel extends HTMLElement {
     });
   }
 
+  /** Drop a press or drag without changing anything: everything goes back to where it was. */
+  _cancelDrag() { if (this._drag) this._pointerUp({ pointerId: this._drag.pointer }, true); }
+
   _pointerUp(e, cancelled) {
     const d = this._drag;
+    if (!d || (e.pointerId != null && d.pointer != null && d.pointer !== e.pointerId)) return;
     this._drag = null;
-    if (!d) return;
     try { this.$('overlay').releasePointerCapture(e.pointerId); } catch (err) { /* already released */ }
     this._dragging = false;
     if (d.moved) d.moved.forEach((el) => { el.style.translate = ''; });
