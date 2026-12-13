@@ -391,7 +391,8 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
   .scrim { position: fixed; }
 }
 
-@media (max-width: 380px) { .top .brand { display: none; } }      /* a small phone (or a zoomed one): the menu button and the display's chip need the room more than the logo */
+@media (max-width: 380px) { .top .brand { display: none; } }
+@media (max-width: 560px) { .wactions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }      /* a phone: Bring forward, Send back, Duplicate and Remove in two rows, so each label fits inside its button */      /* a small phone (or a zoomed one): the menu button and the display's chip need the room more than the logo */
 
 /* the mirror page (the gear on a mirror's chip): its own page in place of the builder, one card per part of the mirror */
 .settingspage { display: none; overflow: auto; min-height: 0; padding: 22px 16px 64px; padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
@@ -425,6 +426,9 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
   .btn.icon, .chip button { min-width: 44px; }
   .swatch { width: 44px; height: 44px; }
   input[type=checkbox], input[type=radio] { width: 22px; height: 22px; }
+  .switch input { width: 34px; height: 20px; }      /* on/off switches are checkboxes too: keep their own track size, or the knob slides out of a 22 px square onto the label */
+  input.switch { width: 38px; height: 22px; }
+  label.switch { min-height: 44px; }
   label.check { min-height: 44px; display: flex; align-items: center; gap: 10px; }
   .handle::before, .box .x::before, .box .eye::before { content: ''; position: absolute; inset: calc(-14px * var(--inv, 3)); border-radius: 50%; }
   .mdel::before { content: ''; position: absolute; inset: -11px; border-radius: 50%; }
