@@ -745,6 +745,42 @@ class Mic:
                 "loaded": self._detector is not None, "wakes": self.wakes, "error": self.error}
 
 
+# A short two-tone chime, played on the mirror the moment the wake word is heard, so you know it is listening before Home Assistant has
+# even been told. It is made here (no sound file to ship), like the timer beeps, and goes straight to the speaker through aplay.
+CHIME_MS = 260
+_WAKE_CHIME: bytes | None = None
+
+
+def _chime_wav() -> bytes:
+    import io
+    import math
+    import struct
+    import wave
+    rate, frames = 16000, bytearray()
+    for freq, ms in ((660, 110), (990, 150)):
+        n = rate * ms // 1000
+        for i in range(n):
+            env = min(1.0, i / 160, (n - i) / 400)                      # short fade in and out, so no clicks
+            frames += struct.pack("<h", int(7000 * env * math.sin(2 * math.pi * freq * i / rate)))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+    return out.getvalue()
+
+
+def _wake_chime() -> None:
+    global _WAKE_CHIME
+    try:
+        if _WAKE_CHIME is None:
+            _WAKE_CHIME = _chime_wav()
+        subprocess.run(["aplay", "-q", "-"], input=_WAKE_CHIME, timeout=5, check=False)
+    except Exception:                                                   # noqa: BLE001  a missing chime must never break a turn
+        pass
+
+
 # ------------------------------------------------------------------ one voice turn
 class Turn:
     def __init__(self, server: EspServer):
@@ -759,6 +795,7 @@ class Turn:
         self._chunks = 0
         self._peak = -120.0
         self._tts_until = 0.0
+        self._mute_until = 0.0                                          # mic audio is dropped until then, so the chime is not heard
         self._lock = threading.Lock()
 
     def speaking(self) -> bool:
@@ -798,6 +835,10 @@ class Turn:
         srv.last_turn = f"started ({source})"
         srv.agent.log("voice", f"turn started ({source})")             # never what was said
         srv.mic.update()
+        if source == "wake word":                                      # not for a follow-up, which has no wake word to confirm
+            self._mute_until = time.monotonic() + CHIME_MS / 1000 + 0.25
+            srv.agent.log("voice", "wake chime")
+            threading.Thread(target=_wake_chime, name="esphome-chime", daemon=True).start()
         try:
             c.send(P.VOICE_ASSISTANT_REQUEST, P.voice_assistant_request(True, conversation_id=conversation_id, wake_word_phrase=wake_phrase))
         except OSError:
@@ -834,6 +875,8 @@ class Turn:
     def audio(self, pcm: bytes) -> None:
         c = self.owner
         if c is None or not self.active or self.thinking:
+            return
+        if time.monotonic() < self._mute_until:                         # the chime is playing: do not send it to speech-to-text
             return
         self._peak = max(self._peak, P.rms_db(pcm))
         if not self._streaming:

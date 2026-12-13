@@ -132,6 +132,8 @@ On the 2AO mirror, a full-screen video plays above everything else, so during a 
 
 The answer plays on the mirror's speaker at the volume Home Assistant set for it. While the answer plays, and for about 1.5 seconds after, the mirror does not listen for the wake word, so it doesn't wake itself.
 
+**Wake chime:** when the mirror hears the wake word it plays a short two-tone chime, so you know it is listening. The chime is made and played on the mirror itself, not through Home Assistant, and it does not play for follow-up questions. The microphone ignores the first half second, so speak after the chime.
+
 **Follow-up questions:** if the assistant asks you something back, the mirror listens again when the answer finishes, without the wake word.
 
 **Timers:** "Set a timer for 5 minutes" works. Home Assistant keeps the timer. When it finishes, the mirror beeps twice every 2 seconds until you say the wake word, start a conversation, or 2 minutes pass.
