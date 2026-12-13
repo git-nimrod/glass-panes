@@ -702,6 +702,7 @@ class Mic:
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             self.open = True
             self.server.agent.log("voice", "mic opened")
+            was_turn = True                        # a fresh mic session starts with a clean detector too
             while self.wanted():
                 pcm = proc.stdout.read(self.CHUNK) if proc.stdout else b""
                 if not pcm:
@@ -710,7 +711,16 @@ class Mic:
                     break
                 if self.server.turn.active:
                     self.server.turn.audio(pcm)
+                    was_turn = True
                     continue
+                if was_turn:
+                    # The detector is not fed while a turn runs, so it still remembers the wake word that started it. Without a
+                    # reset it fires again on the first chunk after the turn and the mirror loops: wake, turn, wake, turn...
+                    was_turn = False
+                    if self._detector is not None:
+                        model, features = self._detector
+                        model.reset()
+                        features.reset()
                 if not self.wants_wake() or self.server.turn.speaking():
                     continue
                 det = self._wake_detector()
