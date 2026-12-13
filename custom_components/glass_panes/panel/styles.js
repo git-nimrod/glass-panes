@@ -381,8 +381,15 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
 @media (max-width: 560px) {
   .brandname, #themebtn .btntext, #issuebtn .btntext { display: none; }      /* a phone: the logo and the moon icon are enough */
   .chip .cname { display: none; }
-  .chip select { max-width: 120px; min-width: 0; text-overflow: ellipsis; }
-  .showing .chip { flex: 0 1 auto; min-width: 0; }      /* a phone: the display's chip shortens its name (…) instead of sliding out of sight */
+  /* a phone: the display's chip gets a row of its own under the menu and buttons, the whole width, so the pane's name is readable.
+     Its name starts right after the gear (iOS centres a native select's text and draws its own arrows; one chevron reads like the desktop chip) */
+  .app { grid-template-rows: auto auto; }
+  .top { flex-wrap: wrap; row-gap: 6px; padding: 6px 10px 8px; }
+  .top .showing { order: 1; flex: 1 0 100%; padding: 0; }
+  .showing .chip { flex: 1 1 auto; min-width: 0; position: relative; }
+  .showing .chip:not(.addchip) { padding-right: 30px; }
+  .showing .chip:not(.addchip)::after { content: ''; position: absolute; right: 16px; top: 50%; width: 7px; height: 7px; border-right: 2px solid var(--ui-text); border-bottom: 2px solid var(--ui-text); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+  .chip select { flex: 1 1 auto; max-width: none; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; -webkit-appearance: none; appearance: none; text-align: left; text-align-last: left; padding: 4px 0; }
   .dock { width: calc(100% - 16px); }                                    /* a phone: the toolbar's rows use the whole width */
   .layout:not(.editing) #wrap { height: 52vh; height: 52dvh; min-height: 300px; }      /* the pane list stays in reach below the preview */
   .dock .grp.tools .menuwrap { display: none; }          /* Align needs several widgets picked with shift-click, which a touch screen cannot do */
