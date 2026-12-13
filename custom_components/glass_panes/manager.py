@@ -1406,6 +1406,48 @@ class Manager:
             return {"ok": True, "action": action, "setup": gesture.get("setup") if gesture else None}
         return await self._mirror_run(display_id, work)
 
+    async def mirror_custom_wake(self, display_id: Any, action: Any, values: dict[str, Any] | None = None) -> tuple[str | None, dict[str, Any] | None]:
+        """The mirror's custom wake word (kiosk capability custom_wake_word): "status" reads it, "forget" removes it, and "upload" sends
+        a microWakeWord model that was uploaded through Home Assistant's upload endpoint (values: file_id, phrase, cutoff, window, and
+        optionally language). The mirror checks the model runs, keeps it, and lists it to its wake word select; the ESPHome connection
+        then drops and comes back, so the select shows the new phrase. The uploaded file is never kept in Home Assistant."""
+        if action not in ("status", "forget", "upload"):
+            return "action must be status, forget or upload", None
+        if action != "upload":
+            path = "/wakeword" if action == "status" else "/wakeword/custom/forget"
+
+            async def read(endpoint, key):
+                return {"ok": True, **(mirror_lib.shape_custom_wake(await mirror.call(self.hass, endpoint, key, path)) or {"custom": None})}
+            return await self._mirror_run(display_id, read)
+        values = values or {}
+        query, problems = mirror_lib.validate_custom_wake(values.get("phrase"), values.get("cutoff"), values.get("window"), values.get("language"))
+        file_id = values.get("file_id")
+        if not isinstance(file_id, str) or not file_id:
+            problems.append("no model file was given")
+        if problems:
+            return "; ".join(problems), None
+
+        def take() -> bytes:
+            from homeassistant.components.file_upload import process_uploaded_file
+
+            with process_uploaded_file(self.hass, file_id) as path:        # removes the temporary upload afterwards
+                if path.stat().st_size > mirror_lib.CUSTOM_WAKE_MAX_BYTES:
+                    raise ValueError(f"the model is too big (at most {mirror_lib.CUSTOM_WAKE_MAX_BYTES // 1024} KB)")
+                return path.read_bytes()
+        try:
+            data = await self.hass.async_add_executor_job(take)
+        except ValueError as err:
+            return str(err), None
+        problem = mirror_lib.custom_wake_file_problem(data)
+        if problem:
+            return problem, None
+        query["sha256"] = hashlib.sha256(data).hexdigest()
+
+        async def send(endpoint, key):
+            answer = await mirror.upload(self.hass, endpoint, key, "/wakeword/custom", None, query, content=data, what="the wake word", verb="keep")
+            return {"ok": True, **(mirror_lib.shape_custom_wake(answer) or {"custom": None})}
+        return await self._mirror_run(display_id, send)
+
     async def mirror_engine_tune(self, display_id: Any, values: Any) -> tuple[str | None, dict[str, Any] | None]:
         """Change the mirror's browser-engine memory settings (they apply when the app starts again; restart=True does that now)."""
         clean, problems = mirror_lib.validate_engine_tune(values)

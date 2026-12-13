@@ -321,7 +321,7 @@ KIOSK_API = 1
 REQUIRED_CAPABILITIES = frozenset({"status", "reload", "log", "pair", "brightness"})
 KNOWN_CAPABILITIES = REQUIRED_CAPABILITIES | frozenset({
     "screen", "presence", "presence_screen", "presence_external", "presence_zone", "swipes", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test",
-    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone", "boot_screen"})
+    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "custom_wake_word", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone", "boot_screen"})
 PLATFORMS = ("android", "linux")
 _BOARD = re.compile(r"^[a-z0-9_.-]{1,40}\Z")
 
@@ -635,6 +635,62 @@ def shape_gesture_setup(raw: Any) -> dict[str, Any] | None:
     else:
         out["last"] = None
     return out
+
+
+# ------------------------------------------------------------------ a custom wake word (kiosk capability custom_wake_word)
+# One microWakeWord .tflite model next to the kiosk's bundled ones (such as one trained for "Hey Mirror"), with the values from its JSON.
+# The kiosk checks the same rules (WakeLogic.customProblem) and that the model runs; these give a plain reason before anything is sent.
+
+CUSTOM_WAKE_MAX_BYTES = 1024 * 1024
+_LANGUAGE = re.compile(r"^[a-z]{2,3}\Z")
+
+
+def validate_custom_wake(phrase: Any, cutoff: Any, window: Any, language: Any = None) -> tuple[dict[str, Any], list[str]]:
+    """A custom wake word's values as /wakeword/custom takes them: (query, problems). cutoff is the model's probability_cutoff and
+    window its sliding_window_size (both in the JSON a microWakeWord trainer writes next to the model)."""
+    problems = []
+    text = phrase.strip() if isinstance(phrase, str) else ""
+    if not text or len(text) > 40 or not all(c.isalnum() or c in " '-" for c in text):
+        problems.append("the phrase must be 1 to 40 letters, digits, spaces, ' or -")
+    if isinstance(cutoff, bool) or not isinstance(cutoff, (int, float)) or cutoff != cutoff or not 0.5 <= cutoff < 1:
+        problems.append("the cutoff must be from 0.5 to below 1 (the model's probability_cutoff)")
+    if isinstance(window, bool) or not isinstance(window, int) or not 1 <= window <= 20:
+        problems.append("the window must be a whole number from 1 to 20 (the model's sliding_window_size)")
+    lang = language if language not in (None, "") else "en"
+    if not isinstance(lang, str) or not _LANGUAGE.match(lang):
+        problems.append("the language must be a code like en")
+    if problems:
+        return {}, problems
+    return {"phrase": text, "cutoff": f"{float(cutoff):g}", "window": window, "language": lang}, []
+
+
+def custom_wake_file_problem(data: bytes) -> str | None:
+    """Why a file cannot be a microWakeWord model, or None. Only what can be told without running it: its size and that it is a
+    TensorFlow Lite file (the "TFL3" mark at byte 4). The kiosk runs it before it keeps it."""
+    if not data:
+        return "the model file is empty"
+    if len(data) > CUSTOM_WAKE_MAX_BYTES:
+        return f"the model is too big ({len(data) // 1024} KB; at most {CUSTOM_WAKE_MAX_BYTES // 1024} KB)"
+    if data[4:8] != b"TFL3":
+        return "that is not a TensorFlow Lite model; choose the .tflite file the trainer made"
+    return None
+
+
+def shape_custom_wake(raw: Any) -> dict[str, Any] | None:
+    """The kiosk's answer about its custom wake word (GET /wakeword): {"custom": None} or the phrase and values. None when it is not that."""
+    if not isinstance(raw, dict) or "custom" not in raw:
+        return None
+    c = raw.get("custom")
+    if not isinstance(c, dict):
+        return {"custom": None}
+    cutoff = c.get("cutoff")
+    return {"custom": {
+        "phrase": clean_text(c.get("phrase"), 40) or None,
+        "cutoff": float(cutoff) if isinstance(cutoff, (int, float)) and not isinstance(cutoff, bool) else None,
+        "window": _whole_number(c.get("window")),
+        "language": clean_text(c.get("language"), 3) or None,
+        "kb": _whole_number(c.get("kb")),
+    }}
 
 
 def validate_gesture_setup(action: Any) -> tuple[dict[str, Any], list[str]]:

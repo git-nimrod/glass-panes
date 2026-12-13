@@ -18,7 +18,7 @@ class KioskContractTest {
     @Test fun statusFieldsAreValidJsonPieces() {
         val json = "{" + KioskContract.statusFields("msm8916") + "}"
         assertTrue(json.startsWith("{\"platform\":\"android\",\"board\":\"msm8916\",\"kiosk_api\":1,\"capabilities\":[\"status\","))
-        assertTrue(json.endsWith("\"engine\",\"esphome\",\"bluetooth_proxy\",\"voice\",\"wake_word\",\"front\",\"screen_capture\",\"cast\",\"boot_screen\"]}"))
+        assertTrue(json.endsWith("\"engine\",\"esphome\",\"bluetooth_proxy\",\"voice\",\"wake_word\",\"custom_wake_word\",\"front\",\"screen_capture\",\"cast\",\"boot_screen\"]}"))
     }
 
     @Test fun appUpdateIsListedOnlyWhenTheMirrorCanInstall() {

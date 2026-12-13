@@ -1001,6 +1001,7 @@ class GlassPanesPanel extends HTMLElement {
     card.append(this._fold('speaker',
       this._toggle(this._ent(d, 'voice'), 'Voice assistant', 'Uses the mirror’s microphone. A sign shows on the mirror whenever it listens.'),
       this._toggle(this._ent(d, 'wake_word'), 'Wake word', 'Listens for the wake word on the mirror itself. Needs Voice assistant.'),
+      this._customWake(d),
       this._toggle(this._ent(d, 'bluetooth_proxy'), 'Bluetooth proxy', 'Lets Home Assistant reach Bluetooth devices near the mirror.')));
     return card;
   }
@@ -1056,6 +1057,66 @@ class GlassPanesPanel extends HTMLElement {
     const folds = this.state.folds || (this.state.folds = {});
     return h('details', { class: 'fold', 'data-fold': key, open: !!folds[key], onToggle: (ev) => { folds[key] = ev.target.open; } },
       h('summary', { text: 'Fine-tune', onClick: (ev) => { folds[key] = !ev.currentTarget.parentElement.open; } }), ...children.filter(Boolean));   // noted at the click: the toggle event comes a moment later, and a redraw in between closed it again
+  }
+
+  /**
+   * Your own wake word (the mirror's custom_wake_word capability): a microWakeWord model, such as one trained for "Mirror mirror",
+   * chosen here as its .tflite file and the .json the trainer writes next to it (phrase, cutoff, window). Home Assistant sends it to
+   * the mirror, which checks it runs and lists it in the mirror's Wake word select next to Okay Nabu and the others.
+   */
+  _customWake(d) {
+    const mst = this._mirrorSt(d.id);
+    const caps = mst.status && mst.status.kiosk && mst.status.kiosk.capabilities;
+    if (!Array.isArray(caps)) return null;                       // not read yet (or no mirror): the row comes with the status
+    if (!caps.includes('custom_wake_word')) return this._needApp('Your own wake word', '1.2.3');
+    if (mst.customWake === undefined && !mst.customWakeAsked) {
+      mst.customWakeAsked = true;
+      this._mirrorCall(d, { type: 'glass_panes/mirror/custom_wake_word', action: 'status' }, { quiet: true })
+        .then((r) => { mst.customWake = r && r.ok !== false ? r.custom : null; this._renderSettings(); });
+    }
+    const cur = mst.customWake;
+    const picker = h('input', { type: 'file', accept: '.tflite,.json', multiple: true, hidden: true, 'data-settings': 'custom-wake-file',
+      onChange: () => { const files = [...picker.files]; picker.value = ''; this._sendCustomWake(d, files); } });
+    const choose = h('button', { class: 'btn sm', 'data-settings': 'custom-wake-add', disabled: mst.busy, onClick: () => picker.click() }, cur ? 'Replace…' : 'Add…');
+    const remove = cur ? h('button', { class: 'btn sm ghost danger', 'data-settings': 'custom-wake-remove', disabled: mst.busy, onClick: async () => {
+      if (!confirm('Remove “' + cur.phrase + '”? A mirror listening for it goes back to Okay Nabu.')) return;
+      const r = await this._mirrorCall(d, { type: 'glass_panes/mirror/custom_wake_word', action: 'forget' });
+      if (r && r.ok !== false) { mst.customWake = null; this.toast('Removed'); this._renderSettings(); }
+    } }, 'Remove') : null;
+    return this._row('Your own wake word', h('span', { class: 'row', style: 'gap:6px' }, picker, choose, remove),
+      cur ? '“' + cur.phrase + '” is on the mirror. Choose it in the mirror’s Wake word select in Home Assistant.'
+        : 'A microWakeWord model you trained, such as “Mirror mirror”: choose its .tflite and .json files together.');
+  }
+
+  /** Read the trainer's .json (ESPHome's micro_wake_word format) and send the .tflite with its phrase, cutoff and window. */
+  async _sendCustomWake(d, files) {
+    const model = files.find((f) => /\.tflite$/i.test(f.name)), manifest = files.find((f) => /\.json$/i.test(f.name));
+    if (!model || !manifest) { this.toast('Choose both files: the model (.tflite) and its .json', true); return; }
+    let info;
+    try { info = JSON.parse(await manifest.text()); } catch (e) { this.toast(manifest.name + ' is not a JSON file', true); return; }
+    const micro = (info && info.micro) || {};
+    const phrase = typeof info.wake_word === 'string' ? info.wake_word.trim() : '';
+    const cutoff = micro.probability_cutoff, window = micro.sliding_window_size;
+    if (info.type && info.type !== 'micro') { this.toast('That .json is for a ' + info.type + ' model; the mirror runs microWakeWord models', true); return; }
+    if (!phrase || typeof cutoff !== 'number' || !Number.isInteger(window)) { this.toast(manifest.name + ' has no wake_word, probability_cutoff or sliding_window_size', true); return; }
+    if (info.model && info.model !== model.name && !confirm(manifest.name + ' is for ' + info.model + ', not ' + model.name + '. Send them anyway?')) return;
+    const language = Array.isArray(info.trained_languages) && typeof info.trained_languages[0] === 'string' ? info.trained_languages[0] : undefined;
+    const mst = this._mirrorSt(d.id);
+    try {
+      if (!this._hass.fetchWithAuth) throw new Error('This version of Home Assistant cannot upload from here');
+      this.toast('Sending “' + phrase + '” to the mirror…');
+      const form = new FormData();
+      form.append('file', model);
+      const response = await this._hass.fetchWithAuth('/api/file_upload', { method: 'POST', body: form });
+      if (!response.ok) throw new Error('The upload failed (' + response.status + ')');
+      const { file_id: fileId } = await response.json();
+      const r = await this._mirrorCall(d, { type: 'glass_panes/mirror/custom_wake_word', action: 'upload', file_id: fileId, phrase, cutoff, window, ...(language ? { language } : {}) });
+      if (r && r.ok !== false) {
+        mst.customWake = r.custom;
+        this.toast('“' + phrase + '” is on the mirror. Choose it in its Wake word select.');
+        this._renderSettings();
+      }
+    } catch (e) { this.fail(e); }
   }
 
   /** A row this mirror's app is too old for: a pill instead of the control, and the version goes into the banner. */

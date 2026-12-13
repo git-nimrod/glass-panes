@@ -95,6 +95,18 @@ Open the **Voice** switch (click it on the device page), then expand **Attribute
 
 Switching **Wake word** on makes Home Assistant reconnect to the mirror, so the **Wake word** choice can take a few seconds to appear.
 
+#### Your own wake word (Android app 1.2.3 and later)
+
+You can add one wake phrase of your own, such as "Mirror mirror", next to the three built-in ones.
+
+1. Train a [microWakeWord](https://github.com/OHF-Voice/micro-wake-word) model for your phrase. A trainer gives you two files: the model (`.tflite`) and its settings (`.json`, the format ESPHome's `micro_wake_word` uses).
+   - On an Apple Silicon Mac: [microWakeWord-Trainer-AppleSilicon](https://github.com/TaterTotterson/microWakeWord-Trainer-AppleSilicon).
+   - With an NVIDIA graphics card: [microWakeWord-Trainer-Nvidia-Docker](https://github.com/TaterTotterson/microWakeWord-Trainer-Nvidia-Docker).
+2. In the builder, open the mirror's settings. Under **Speaker and voice**, open **Fine-tune**, and next to **Your own wake word** choose **Add…**. Pick both files together.
+3. The mirror checks that the model runs and keeps it. Home Assistant reconnects to the mirror, and your phrase appears in the ESPHome device's **Wake word** choice. Choose it there.
+
+Keep the phrase to two to four syllables ("Hey Mirror", "Mirror mirror"). The models listen to about 1.5 seconds of sound at a time, so a long phrase such as "Mirror mirror on the wall" does not fit. Adding another wake word replaces the first. **Remove** takes it away, and a mirror listening for it goes back to Okay Nabu.
+
 ### 6. Start a conversation from Home Assistant (no wake word needed)
 
 Home Assistant can make the mirror speak first and then listen for the answer. This works with or without the wake word, for example from an automation that runs when someone walks up to the mirror.
@@ -224,7 +236,7 @@ The mirror listens for at most 15 seconds per conversation. Once Home Assistant 
 ### Both boards
 
 - **The Bluetooth proxy is passive.** It passes on what it hears but cannot connect to Bluetooth devices, so a device that has to be connected to before it can be read or controlled needs another proxy (for example an ESP32 running ESPHome).
-- **Three wake phrases only:** Okay Nabu, Hey Jarvis and Hey Mycroft. Custom wake words are not supported.
+- **Three wake phrases built in:** Okay Nabu, Hey Jarvis and Hey Mycroft. The Android app (1.2.3 and later) also takes one wake word of your own; see [Your own wake word](#your-own-wake-word-android-app-123-and-later).
 - **The wake word uses processor time all the time it is on.** The `cpu_ms_per_second` attribute shows how much.
 - **One Home Assistant per mirror.**
 

@@ -77,6 +77,7 @@ object EspServer {
     @Synchronized
     fun init(ctx: Context) {
         app = ctx.applicationContext
+        CustomWake.init(app!!)                    // a custom wake word Home Assistant sent earlier joins the list before the mic opens
         val p = prefs()
         key = EspProto.unbase64(p.getString("esp_psk", "") ?: "")?.takeIf { it.size == 32 }
         apply(p.getBoolean("esp_bt", false), p.getBoolean("esp_voice", false), p.getBoolean("esp_wake", false))
@@ -122,6 +123,16 @@ object EspServer {
         if (!voice) Turn.stop("voice switched off")
         if (EspLogic.serverRuns(switches())) startServer() else stopServer()
         Mic.update()
+    }
+
+    /**
+     * The wake word list changed (a custom model was sent, replaced or removed): load the model afresh, fall back to the default if
+     * the one in use is gone, and drop the connection so Home Assistant reconnects and re-reads the list for its wake word select.
+     */
+    @Synchronized
+    fun wakeWordsChanged() {
+        Mic.modelsChanged()
+        client?.close()
     }
 
     // ---------------- identity ----------------
@@ -419,6 +430,12 @@ object EspServer {
 
         @Synchronized private fun dropModel() { wake?.close(); wake = null }
 
+        /** See wakeWordsChanged: the custom model's file may be new, so the loaded one is dropped either way. */
+        fun modelsChanged() {
+            dropModel()
+            update()
+        }
+
         private fun permission(): Boolean = app?.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
         /** Should the wake word be listened for now? */
@@ -430,6 +447,7 @@ object EspServer {
         @Synchronized
         fun update() {
             app?.let { model = Kiosk.prefs(it).getString("esp_wake_model", model) ?: model }
+            if (WakeLogic.MODELS.none { it.id == model }) model = WakeLogic.DEFAULT_MODEL     // the custom wake word was removed
             if (!EspLogic.wakeAllowed(switches())) dropModel()          // switched off: the model's memory is freed at once
             if (wanted() && worker == null) worker = thread(isDaemon = true, name = "esphome-mic") { loop() }
             showSign()

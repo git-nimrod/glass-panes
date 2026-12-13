@@ -286,6 +286,20 @@ async def ws_mirror_gesture_setup(hass: HomeAssistant, connection, msg: dict[str
 
 
 @websocket_api.require_admin
+@websocket_api.websocket_command({
+    Required("type"): f"{DOMAIN}/mirror/custom_wake_word", Required("display_id"): str, Required("action"): str,
+    schema_lib.Optional("file_id"): str, schema_lib.Optional("phrase"): str, schema_lib.Optional("cutoff"): float,
+    schema_lib.Optional("window"): int, schema_lib.Optional("language"): str,
+})
+@websocket_api.async_response
+async def ws_mirror_custom_wake_word(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The mirror's custom wake word: read it (status), send one (upload: a .tflite uploaded through /api/file_upload, with the phrase,
+    cutoff and window from the model's JSON) or remove it (forget)."""
+    values = {k: msg[k] for k in ("file_id", "phrase", "cutoff", "window", "language") if k in msg}
+    _send_mirror(connection, msg, *await _manager(hass).mirror_custom_wake(msg["display_id"], msg["action"], values))
+
+
+@websocket_api.require_admin
 @websocket_api.websocket_command({Required("type"): f"{DOMAIN}/mirror/brightness", Required("display_id"): str, Required("level"): int})
 @websocket_api.async_response
 async def ws_mirror_brightness(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -464,7 +478,7 @@ COMMANDS = (
     ws_panes_list, ws_panes_get, ws_panes_save, ws_panes_create, ws_panes_update, ws_panes_delete, ws_preview_pane,
     ws_displays_list, ws_displays_save, ws_displays_delete, ws_login_create, ws_login_revoke,
     ws_bindings_get, ws_bindings_set, ws_widgets_list, ws_groups_list, ws_groups_save, ws_groups_delete,
-    ws_mirror_connect, ws_mirror_pair, ws_mirror_status, ws_mirror_presence, ws_mirror_tune, ws_mirror_swipe_panes, ws_mirror_gesture_tune, ws_mirror_gesture_setup, ws_mirror_brightness, ws_mirror_measure, ws_mirror_audio,
+    ws_mirror_connect, ws_mirror_pair, ws_mirror_status, ws_mirror_presence, ws_mirror_tune, ws_mirror_swipe_panes, ws_mirror_gesture_tune, ws_mirror_gesture_setup, ws_mirror_custom_wake_word, ws_mirror_brightness, ws_mirror_measure, ws_mirror_audio,
     ws_mirror_screen_capture, ws_mirror_log,
 )
 
