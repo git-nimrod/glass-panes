@@ -71,6 +71,17 @@ export class HAClient {
     return r;
   }
 
+  // GET an integration JSON answer: the body, or null when refused or unreachable (a refused login still throws '401')
+  async _json(path) {
+    try {
+      const r = await this._fetch(path);
+      return r.ok ? await r.json() : null;
+    } catch (e) {
+      if (e.message === '401') throw e;
+      return null;
+    }
+  }
+
   onChange(fn) { this.listeners.push(fn); }
 
   track(ids) {
@@ -102,7 +113,7 @@ export class HAClient {
       const lc = c.lc ? iso(c.lc) : new Date().toISOString(), old = this.cache.get(id);
       this.cache.set(id, { entity_id: id, state: c.s, attributes: c.a || {}, context: typeof c.c === 'string' ? { id: c.c, parent_id: null, user_id: null } : (c.c || null),
         last_changed: lc, last_updated: c.lu ? iso(c.lu) : lc });
-      if (!old || old.state !== c.s || old.last_changed !== lc || JSON.stringify(old.attributes) !== JSON.stringify(c.a || {})) changed.push(id);   // same again: no redraw
+      if (!old || old.state !== c.s || old.last_changed !== lc || JSON.stringify(old.attributes) !== JSON.stringify(c.a || {})) changed.push(id);   // same: no redraw
     }
     for (const [id, diff] of Object.entries(ev.c || {})) {
       const old = this.cache.get(id);
@@ -145,12 +156,8 @@ export class HAClient {
   // `fresh` skips the cache: a link stops working after a Home Assistant restart (its signing key changes) or after 7 days.
   async mediaUrl(id, fresh = false) {
     if (fresh || !(this._media && Date.now() - this._media.at < 1800000 && this._media.map.has(id))) {
-      try {
-        const r = await this._fetch('/api/glass_panes/media');
-        if (r.ok) this._media = { at: Date.now(), map: new Map(((await r.json()).media || []).map((m) => [m.id, m.url])) };
-      } catch (e) {
-        if (e.message === '401') throw e;
-      }
+      const j = await this._json('/api/glass_panes/media');
+      if (j) this._media = { at: Date.now(), map: new Map((j.media || []).map((m) => [m.id, m.url])) };
     }
     const url = this._media && this._media.map.get(id);
     return url ? this.base + url : null;
@@ -160,25 +167,14 @@ export class HAClient {
   // for a small mirror). `fresh` is accepted for symmetry with mediaUrl; the integration signs new addresses on every call.
   // `name` (optional) asks for one photo only (a pane's single background photo).
   async slideshowItems(folder, w, h, name) {
-    try {
-      const r = await this._fetch('/api/glass_panes/slideshow?folder=' + encodeURIComponent(folder) + '&w=' + w + '&h=' + h + (name ? '&name=' + encodeURIComponent(name) : ''));
-      if (r.ok) { const j = await r.json(); return { items: (j.items || []).map((u) => this.base + u), problem: j.problem || null }; }
-    } catch (e) {
-      if (e.message === '401') throw e;
-    }
-    return { items: [], problem: 'unavailable' };
+    const j = await this._json('/api/glass_panes/slideshow?folder=' + encodeURIComponent(folder) + '&w=' + w + '&h=' + h + (name ? '&name=' + encodeURIComponent(name) : ''));
+    return j ? { items: (j.items || []).map((u) => this.base + u), problem: j.problem || null } : { items: [], problem: 'unavailable' };
   }
 
   // A news feed widget's stories. Home Assistant fetches the feed (the display never reaches the internet for it) and reads the address
   // from the saved pane, so `url` is not sent. Returns {title, items, hash, problem} or null.
   async feed(pane, widget) {
-    try {
-      const r = await this._fetch('/api/glass_panes/feed?pane=' + encodeURIComponent(pane) + '&widget=' + encodeURIComponent(widget));
-      if (r.ok) return await r.json();
-    } catch (e) {
-      if (e.message === '401') throw e;
-    }
-    return null;
+    return this._json('/api/glass_panes/feed?pane=' + encodeURIComponent(pane) + '&widget=' + encodeURIComponent(widget));
   }
 
   // The current picture of an image or camera entity, shrunk by the integration. Returns something an <img> can show, or null.
@@ -197,36 +193,18 @@ export class HAClient {
   }
 
   async bindings() {
-    try {
-      const r = await this._fetch('/api/glass_panes/bindings');
-      return r.ok ? await r.json() : null;
-    } catch (e) {
-      if (e.message === '401') throw e;
-      return null;
-    }
+    return this._json('/api/glass_panes/bindings');
   }
 
   // A pane's layout from the integration: a pane saved from the builder wins over the shipped one of the same id.
   // Returns null if there is no such pane or the endpoint is missing, so the caller can fall back to the shipped files.
   async pane(id) {
-    try {
-      const r = await this._fetch('/api/glass_panes/panes/' + encodeURIComponent(id));
-      return r.ok ? await r.json() : null;
-    } catch (e) {
-      if (e.message === '401') throw e;
-      return null;
-    }
+    return this._json('/api/glass_panes/panes/' + encodeURIComponent(id));
   }
 
   // One display: its name, timezone, current pane and the select entity that switches it.
   async display(id) {
-    try {
-      const r = await this._fetch('/api/glass_panes/displays/' + encodeURIComponent(id));
-      return r.ok ? await r.json() : null;
-    } catch (e) {
-      if (e.message === '401') throw e;
-      return null;
-    }
+    return this._json('/api/glass_panes/displays/' + encodeURIComponent(id));
   }
 
   async calendar(id, start, end) {
@@ -238,7 +216,7 @@ export class HAClient {
   }
 
   // Forecasts and to-dos over the websocket, like HA's own cards (a read-only login can); before it connects, the integration's
-  // /forecast or /todo (a read-only login may not call a service: 401, a failed login to HA; issue #25)
+  // /forecast or /todo (a read-only login gets 401 from a service, logged as a failed login; #25)
   async service(domain, name, data) {
     const e = data.entity_id, w = (v) => v && { service_response: { [e]: v } };
     if (this.live && domain === 'weather') return w(await this._once({ type: 'weather/subscribe_forecast', entity_id: e, forecast_type: data.type }, (m) => m.event && { forecast: m.event.forecast || [] }));
@@ -291,7 +269,7 @@ export class HAClient {
       if (m.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: this.getToken() }));
       else if (m.type === 'auth_ok') {
         clearTimeout(authTimer);
-        this.generation = (this.generation || 0) + 1;      // counts connections: a new one after a drop may mean Home Assistant restarted
+        this.generation = (this.generation || 0) + 1;      // connections: a new one may mean HA restarted
         this.cache.clear();
         this.live = true;
         this.entSubs.clear(); this.subbed.clear();

@@ -34,6 +34,8 @@ object HaDisplay {
         val hidden: Boolean = false,
         /** `np`, HA's `next_name_part`: "device" when the device's name comes before the entity's own. */
         val nextNamePart: String? = null,
+        /** `ec` by name (`entity_categories[ec]`): "config" or "diagnostic", null for none. */
+        val category: String? = null,
     )
 
     /** One area of `config/area_registry/list`: what HA's area card draws. */
@@ -66,6 +68,13 @@ object HaDisplay {
     @Volatile var floors: Map<String, String> = emptyMap()
         private set
 
+    /** One floor of `config/floor_registry/list`: its name, and what `ha-floor-icon` draws (its icon, else its level's). */
+    data class Floor(val name: String, val icon: String?, val level: Int?)
+
+    /** Floor id to the floor, in the registry's order (`hass.floors`', which a vacuum's clean-areas view follows). */
+    @Volatile var floorEntries: Map<String, Floor> = emptyMap()
+        private set
+
     /** The registry in HA's order (an area card's sensors and camera follow it). */
     @Volatile var registry: Map<String, Entry> = emptyMap()
         private set
@@ -77,6 +86,11 @@ object HaDisplay {
     private val translatedPlatforms = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val iconDomains = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val iconPlatforms = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    /** Words (`t`) and icons (`i`) of domains (`d:`) and integrations (`p:`) HA refused this connection: not waited for. */
+    private val refused = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    /** Held by [connectionTo] and [reset] (which it calls): a leaf ([OrderedLock.LEAF]). */
+    private val connectionLock = OrderedLock(OrderedLock.LEAF, "HaDisplay", leaf = true)
 
     /** The Home Assistant (its origin) whose data this holds, set by [connectionTo]. */
     @Volatile private var origin: String? = null
@@ -87,19 +101,17 @@ object HaDisplay {
      * snapshot draws them, and the connection's answers replace it as they arrive: only what was loaded is forgotten,
      * so every domain's and integration's icons and words are asked for again.
      */
-    @Synchronized
-    fun connectionTo(origin: String?) {
+    fun connectionTo(origin: String?) = connectionLock.locked {
         if (origin == null || origin != this.origin) {
             reset()
             this.origin = origin
-            return
+            return@locked
         }
-        translatedDomains.clear(); translatedPlatforms.clear(); iconDomains.clear(); iconPlatforms.clear()
+        translatedDomains.clear(); translatedPlatforms.clear(); iconDomains.clear(); iconPlatforms.clear(); refused.clear()
     }
 
     /** Forgets everything (a new Home Assistant, or tests). */
-    @Synchronized
-    fun reset() {
+    fun reset() = connectionLock.locked {
         origin = null
         registry = emptyMap()
         devices = emptyMap()
@@ -107,9 +119,10 @@ object HaDisplay {
         deviceParents = emptyMap()
         areas = emptyMap()
         floors = emptyMap()
+        floorEntries = emptyMap()
         componentIcons.clear(); platformIcons.clear(); stateLabels.clear()
         labelRevision++
-        translatedDomains.clear(); translatedPlatforms.clear(); iconDomains.clear(); iconPlatforms.clear()
+        translatedDomains.clear(); translatedPlatforms.clear(); iconDomains.clear(); iconPlatforms.clear(); refused.clear()
     }
 
     /**
@@ -118,12 +131,23 @@ object HaDisplay {
      * so every label is replaced).
      */
     fun forgetTranslations() {
-        translatedDomains.clear(); translatedPlatforms.clear()
+        translatedDomains.clear(); translatedPlatforms.clear(); refused.removeAll { it.startsWith("t") }
+    }
+
+    /**
+     * HA refused [names]' [icons] (`frontend/get_icons`) or words (`get_translations`), for `entity_component`
+     * ([component]) or `entity`: nothing more of that kind comes for them on this connection, so [missingFor] no longer
+     * counts it (a More Info sheet waits for what's missing, MoreInfoWords); the other kind is still waited for. Their
+     * states keep Vitro's own words, as before HA's answer ([stateLabel]).
+     */
+    fun refused(component: Boolean, icons: Boolean, names: Collection<String>) {
+        names.forEach { refused += (if (icons) "i" else "t") + (if (component) "d:" else "p:") + it }
     }
 
     /** Reads `list_for_display`'s result (`entities: [{ei, pl, tk, dp, ic}, ...]`). */
     fun applyRegistry(result: JSONObject) {
         val arr = result.optJSONArray("entities") ?: return
+        val categories = result.optJSONObject("entity_categories")
         val out = LinkedHashMap<String, Entry>(arr.length() * 2)
         for (i in 0 until arr.length()) {
             val e = arr.optJSONObject(i) ?: continue
@@ -134,12 +158,13 @@ object HaDisplay {
                 translationKey = e.optString("tk").ifEmpty { null },
                 displayPrecision = if (e.has("dp") && !e.isNull("dp")) e.optInt("dp") else null,
                 icon = e.optString("ic").ifEmpty { null },
-                deviceId = e.optString("di").ifEmpty { null },
+                deviceId = if (e.isNull("di")) null else e.optString("di").ifEmpty { null },
                 name = if (e.has("en") && !e.isNull("en")) e.optString("en").ifEmpty { null } else null,
                 areaId = if (e.isNull("ai")) null else e.optString("ai").ifEmpty { null },
                 categorized = e.has("ec") && !e.isNull("ec"),
                 hidden = e.optBoolean("hb", false),
                 nextNamePart = if (e.isNull("np")) null else e.optString("np").ifEmpty { null },
+                category = if (e.has("ec") && !e.isNull("ec")) categories?.optString(e.optString("ec"))?.ifEmpty { null } else null,
             )
         }
         registry = out
@@ -165,9 +190,9 @@ object HaDisplay {
         deviceParents = parents
     }
 
-    /** Reads `config/area_registry/list`'s result. */
+    /** Reads `config/area_registry/list`'s result, in its order (`hass.areas`', which a vacuum's areas follow). */
     fun applyAreas(result: org.json.JSONArray) {
-        val out = HashMap<String, Area>(result.length() * 2)
+        val out = LinkedHashMap<String, Area>(result.length() * 2)
         fun JSONObject.str(key: String) = if (isNull(key)) null else optString(key).ifEmpty { null }
         for (i in 0 until result.length()) {
             val a = result.optJSONObject(i) ?: continue
@@ -180,16 +205,22 @@ object HaDisplay {
         areas = out
     }
 
-    /** Reads `config/floor_registry/list`'s result, keeping each floor's name. */
+    /** Reads `config/floor_registry/list`'s result, keeping each floor's name, icon and level, in its order. */
     fun applyFloors(result: org.json.JSONArray) {
         val out = HashMap<String, String>(result.length() * 2)
+        val entries = LinkedHashMap<String, Floor>(result.length() * 2)
         for (i in 0 until result.length()) {
             val f = result.optJSONObject(i) ?: continue
             val id = f.optString("floor_id").ifEmpty { continue }
             if (f.isNull("name")) continue
-            f.optString("name").takeIf { it.isNotEmpty() }?.let { out[id] = it }
+            val name = f.optString("name").takeIf { it.isNotEmpty() } ?: continue
+            out[id] = name
+            val icon = if (f.isNull("icon")) null else f.optString("icon").ifEmpty { null }
+            val level = if (!f.has("level") || f.isNull("level")) null else f.optInt("level")
+            entries[id] = Floor(name, icon, level)
         }
         floors = out
+        floorEntries = entries
     }
 
     /** [areaId]'s name, or null before the area registry is in (or for an unknown area). */
@@ -251,12 +282,34 @@ object HaDisplay {
         val platforms = HashSet<String>()
         for (id in entityIds) {
             val d = id.substringBefore('.', "")
-            if (d.isNotEmpty() && (d !in translatedDomains || d !in iconDomains)) domains += d
+            if (d.isNotEmpty() && ((d !in translatedDomains && "td:$d" !in refused) || (d !in iconDomains && "id:$d" !in refused))) domains += d
             registry[id]?.takeIf { it.translationKey != null }?.platform?.let { p ->
-                if (p !in translatedPlatforms || p !in iconPlatforms) platforms += p
+                if ((p !in translatedPlatforms && "tp:$p" !in refused) || (p !in iconPlatforms && "ip:$p" !in refused)) platforms += p
             }
         }
         return domains to platforms
+    }
+
+    /** Whether [domain]'s `entity_component` words are in, or HA refused them: nothing more of them to wait for. */
+    fun hasWords(domain: String): Boolean = domain in translatedDomains || "td:$domain" in refused
+
+    /** Whether [platform]'s `entity` words are in, or HA refused them: nothing more of them to wait for. */
+    fun hasPlatformWords(platform: String): Boolean = platform in translatedPlatforms || "tp:$platform" in refused
+
+    /**
+     * The integrations of the registry's entities that have a `translation_key` (#1793): their `entity` words name those
+     * entities' states, and the other integrations' words name nothing Vitro shows.
+     */
+    fun keyedPlatforms(): Set<String> = registry.values.mapNotNullTo(HashSet()) { e -> e.platform?.takeIf { e.translationKey != null } }
+
+    /**
+     * Whether some of [entityIds] still lack their state words: their domain's, or their integration's for one with a
+     * translation key. Words only, not icons: HA's dialog draws its text with them and doesn't wait for an icon.
+     */
+    fun wordsMissing(entityIds: Collection<String>): Boolean = entityIds.any { id ->
+        val d = id.substringBefore('.', "")
+        (d.isNotEmpty() && !hasWords(d)) ||
+            registry[id]?.takeIf { it.translationKey != null }?.platform?.let { p -> p !in translatedPlatforms && "tp:$p" !in refused } == true
     }
 
     /** `frontend/get_icons` for `entity_component` ([domains]) or `entity` ([platforms]). */
@@ -280,7 +333,7 @@ object HaDisplay {
         val keys = res.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            if (".state." in k || (".state_attributes." in k && k.endsWith(".name"))) {
+            if (".state." in k || ((".state_attributes." in k || ".entity_component." in k) && k.endsWith(".name"))) {
                 res.optString(k).takeIf { it.isNotEmpty() }?.let { if (stateLabels.put(k, it) != it) labelRevision++ }
             }
         }
@@ -477,6 +530,9 @@ object HaDisplay {
         private set
 
     fun domainStateLabel(domain: String, state: String): String? = stateLabels["component.$domain.entity_component._.state.$state"]
+
+    /** The localized name for [deviceClass] under [domain] (`component.<domain>.entity_component.<deviceClass>.name`), when loaded. */
+    fun deviceClassName(domain: String, deviceClass: String): String? = stateLabels["component.$domain.entity_component.$deviceClass.name"]
 
     fun displayPrecision(entityId: String): Int? = registry[entityId]?.displayPrecision
 

@@ -4,6 +4,7 @@
 
 package dev.glassworks.engine.vitro.compat
 
+import dev.glassworks.engine.vitro.cards.CardSpecs
 import dev.glassworks.engine.vitro.cards.CssSelector
 import dev.glassworks.engine.vitro.cards.MdNode
 import dev.glassworks.engine.vitro.model.CardConfig
@@ -174,6 +175,7 @@ object CardCompat {
      */
     private fun needsHaFrontend(card: CardConfig): Boolean =
         !card.type.startsWith("custom:") || card.type == "custom:stack-in-card" ||
+            (card.type !in VitroSupport.HACS_CARD_TYPES && WebFallback.wrappedBuiltIn(card.raw) != null) ||
             CardRouter.producedCards(card).any { needsHaFrontend(it.value) }
 
     /**
@@ -228,30 +230,13 @@ object CardCompat {
         // island can't draw (a built-in card, or a custom one holding built-in cards) goes to HA's frontend for it
         // instead ([WebFallback]), so its reasons aren't the island's.
         if (!card.nativeOnly) reasons += card.unsupportedOptions
-        when (card.type) {
-            // Native, but its page is a web page: it takes a browser session, as HA's iframe does.
-            "iframe" -> notes += CompatChecker.IFRAME_ISLAND
-            "custom:button-card" -> ButtonCardCompat.check(raw, reasons, notes)
-            "custom:swipe-card" -> {
-                val params = raw.optJSONObject("parameters") ?: JSONObject()
-                for (k in params.keys()) {
-                    if (k !in VitroSupport.SWIPE_CARD_PARAMETERS) reasons += "swipe-card has a Swiper parameter Vitro doesn't run natively" + (if (k in KNOWN_SWIPER_NAMES) " (`$k`)" else "")
-                }
-                params.opt("pagination")?.let { p ->
-                    val type = (p as? JSONObject)?.optString("type", "bullets")?.ifEmpty { "bullets" } ?: "bullets"
-                    if (type !in setOf("bullets", "fraction")) reasons += "swipe-card `pagination.type` isn't one Vitro draws natively"
-                    if ((p as? JSONObject)?.optBoolean("dynamicBullets") == true) reasons += "swipe-card `dynamicBullets` isn't drawn natively"
-                }
-                params.opt("slidesPerView")?.let { v ->
-                    if (v != "auto" && (v as? Number)?.toDouble()?.takeIf { it > 0 } == null) reasons += "swipe-card `slidesPerView` isn't a value Vitro draws natively"
-                }
-                if (raw.has("card_width")) reasons += "swipe-card `card_width` isn't drawn natively"
-            }
-            "custom:weather-card" -> {
-                // The forecast comes from the entity's `forecast` attribute, which HA no longer sets: Vitro draws what HA draws.
-                if (raw.optString("entity").isEmpty()) reasons += "weather-card needs an `entity` (HA shows an error)"
-            }
-        }
+        // The type's own checks (CardSpec.optionCheck): swipe-card's Swiper parameters, button-card's own checker.
+        CardSpecs[card.type]?.optionCheck?.invoke(OptionProbe(raw, reasons, notes))
+    }
+
+    /** What a card spec's `optionCheck` reads: [checkOptions]' locals, and the reasons and notes it adds to. */
+    internal class OptionProbe(val raw: JSONObject, val reasons: MutableSet<String>, val notes: MutableSet<String>) {
+        val KNOWN_SWIPER_NAMES: Set<String> get() = CardCompat.KNOWN_SWIPER_NAMES
     }
 
     /** Swiper's own parameter names, which a reason may name; any other key is the dashboard's text and isn't shown. */
@@ -265,7 +250,18 @@ object CardCompat {
     // -------------------------------------------------------------------------------------------------------------
 
     /** Which CSS a sheet holds, so selectors and properties are checked against what Vitro draws there. */
-    private enum class Sheet { CARD, STACK, MARKDOWN_CARD, MARKDOWN_CONTENT, CLOCK_CARD, CLOCK_DIGITAL }
+    private enum class Sheet {
+        CARD, STACK, MARKDOWN_CARD, MARKDOWN_CONTENT, CLOCK_CARD, CLOCK_DIGITAL;
+
+        val isClock: Boolean get() = this == CLOCK_CARD || this == CLOCK_DIGITAL
+    }
+
+    /** Why [card]'s own `card_mod` can't be drawn natively (empty when Vitro draws all of it). */
+    internal fun cardModReasons(card: CardConfig): List<String> {
+        val reasons = LinkedHashSet<String>()
+        checkCardMod(card, reasons, LinkedHashSet())
+        return reasons.toList()
+    }
 
     private fun checkCardMod(card: CardConfig, reasons: MutableSet<String>, notes: MutableSet<String>) {
         val cardMod = card.raw.optJSONObject("card_mod") ?: return
@@ -653,7 +649,8 @@ object CardCompat {
                 continue
             }
             val asCard = surface && (name in VitroSupport.CARD_PROPERTIES ||
-                (name in VitroSupport.CARD_FONT_PROPERTIES && type in VitroSupport.FONT_SIZE_TYPES))
+                (name in VitroSupport.CARD_FONT_PROPERTIES && type in VitroSupport.FONT_SIZE_TYPES) ||
+                (name in VitroSupport.CARD_SIDE_BORDER_PROPERTIES && VitroSupport.drawsSideBorders(type)))
             val asStack = sheet == Sheet.STACK && name in VitroSupport.STACK_PROPERTIES
             val asCascade = cascade && (name in VitroSupport.CASCADE_PROPERTIES || name == "position" || name in OFFSETS)
             if (!asCard && !asStack && !asCascade) {
@@ -686,7 +683,9 @@ object CardCompat {
         notes: MutableSet<String>,
     ): String? = when (name) {
         "background", "background-image" -> backgroundProblem(value, allowGradient = true)
-        "border" -> if (SPACE.split(value).any { it in BORDER_STYLE_WORDS }) "isn't drawn natively (only solid borders)" else null
+        "border", "border-top", "border-right", "border-bottom", "border-left",
+        "border-style", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style" ->
+            if (SPACE.split(value).any { it in BORDER_STYLE_WORDS }) "isn't drawn natively (only solid borders)" else null
         "position" -> if (value in setOf("fixed", "absolute", "static", "relative", "initial", "unset", "inherit")) null else "isn't drawn natively"
         "top", "right", "bottom", "left" -> when {
             // The overlay reads a pinned offset as px, dp, rem/em or %; `calc()` would put the card at the edge.
@@ -778,10 +777,16 @@ object CardCompat {
         "display" -> if (sheet == Sheet.CLOCK_CARD || sheet == Sheet.CLOCK_DIGITAL || value in VitroSupport.MARKDOWN_DISPLAY) null
         else "isn't laid out natively"
         "background", "background-color" -> backgroundProblem(value, allowGradient = false)
+        // Markdown draws these; the clock's lines don't, so there they are notes, and a clamp isn't drawn at all.
         "white-space" -> {
-            if (value == "nowrap") notes += gap("white-space: nowrap", shown())
+            if (value == "nowrap" && sheet.isClock) notes += gap("white-space: nowrap", shown())
             null
         }
+        "text-overflow" -> {
+            if (sheet.isClock) notes += gap("text-overflow", shown())
+            null
+        }
+        "-webkit-line-clamp", "-webkit-box-orient" -> if (sheet.isClock) "isn't drawn natively" else null
         "position" -> when (value) {
             "static", "initial", "unset" -> null
             "relative" -> {

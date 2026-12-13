@@ -9,6 +9,9 @@ import android.graphics.RectF
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.view.Gravity
+import android.util.TypedValue
+import android.widget.TextView
 import com.nimrod.mirrorkiosk.Kiosk
 import com.nimrod.mirrorkiosk.MainActivity
 import com.nimrod.mirrorkiosk.Origins
@@ -16,6 +19,8 @@ import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
+import dev.glassworks.engine.Page
+import dev.glassworks.engine.vitro.island.VitroIslandServer
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -43,7 +48,27 @@ object PaneIsland {
     } catch (e: Exception) { null }
 
     /** The browser box itself: its own session in the app's one browser engine, held to the Home Assistant address like the page. */
-    class Box(ctx: Context, private val url: String, private val label: String, private val background: Int) : FrameLayout(ctx) {
+    /** Something a browser engine draws on the pane, which a screen capture asks for its own picture (a software canvas draws it white). */
+    interface Shot {
+        val asView: View
+        /** [ok] gets the engine's picture, [fail] is called when there is none. Main thread. */
+        fun capture(ok: (Bitmap) -> Unit, fail: () -> Unit)
+        /** What a capture shows when the engine gave no picture: never white. */
+        fun drawPlaceholder(canvas: Canvas, at: RectF)
+    }
+
+    /** A labelled placeholder on [background] (shared by [Box] and Vitro's island pages). */
+    internal fun placeholder(canvas: Canvas, at: RectF, background: Int) {
+        canvas.drawRect(at, Paint().apply { color = background })
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (Color.red(background) + Color.green(background) + Color.blue(background) > 384) Color.DKGRAY else Color.LTGRAY   // Color.luminance needs Android 7
+            textSize = 22f; textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("browser box (not captured)", at.centerX(), at.centerY(), text)
+    }
+
+    class Box(ctx: Context, private val url: String, private val label: String, private val background: Int) : FrameLayout(ctx), Shot {
+        override val asView: View get() = this
         private val view = GeckoView(ctx)
         private var session: GeckoSession? = null
         private var crashes = 0
@@ -109,20 +134,13 @@ object PaneIsland {
          * This box's picture for a screen capture (issue #33): a software canvas can't draw a GeckoView, so it came out solid white.
          * [ok] gets the engine's own picture of the box, [fail] is called when there is none. Main thread.
          */
-        fun capture(ok: (Bitmap) -> Unit, fail: () -> Unit) {
+        override fun capture(ok: (Bitmap) -> Unit, fail: () -> Unit) {
             if (closed || session == null || width <= 0 || height <= 0) { fail(); return }
             try { view.capturePixels().accept({ b -> if (b != null) ok(b) else fail() }, { fail() }) } catch (e: Exception) { fail() }
         }
 
         /** What a capture shows when the engine gave no picture: the pane background and a plain label, never white. */
-        fun drawPlaceholder(canvas: Canvas, at: RectF) {
-            canvas.drawRect(at, Paint().apply { color = background })
-            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (Color.red(background) + Color.green(background) + Color.blue(background) > 384) Color.DKGRAY else Color.LTGRAY   // Color.luminance needs Android 7
-                textSize = 22f; textAlign = Paint.Align.CENTER
-            }
-            canvas.drawText("browser box (not captured)", at.centerX(), at.centerY(), text)
-        }
+        override fun drawPlaceholder(canvas: Canvas, at: RectF) = placeholder(canvas, at, background)
 
         fun close() {
             if (closed) return
@@ -133,24 +151,153 @@ object PaneIsland {
         }
     }
 
-    /** A widget drawn entirely in an island ([why] is the reason the native code gave, for the diary). */
-    class Island(spec: Map<String, Any?>, ctx: Context, host: PaneView, why: String) : PaneView.Native(spec, FrameLayout(ctx)) {
-        private val box: Box? = host.io.islandUrl(host.paneId, id)?.let { Box(ctx, it, "$id (${spec.str("type")}: $why)", host.paneBackground) }
+    /**
+     * Vitro's own islands (owner, Dec 11 2026: yes, behind the memory guard, at most [MAX] on the mirror): a dashboard card Vitro can't
+     * draw (a custom card's script) gets a small page of its own that runs only that card, served by Vitro's loopback island server,
+     * instead of Home Assistant's whole frontend drawing the dashboard in a [Box]. Such a page costs about 24 MB; HA's frontend costs
+     * several times that. A dashboard whose view needs more pages than are left ([budgetFor]), or any while memory has stayed
+     * critical, goes to the [Box] as before. Main thread, except the server's reads of [login] and the resources.
+     */
+    object VitroPages {
+        /** Island pages on the whole mirror, every dashboard and card widget together. */
+        const val MAX = 4
+
+        private val held = HashMap<Any, Int>()
+        private var open = 0
+
+        /** What every dashboard on the mirror shares: one Home Assistant, signed in with the display's login. */
+        @Volatile var login: Pair<String, String>? = null
+        private val resources = java.util.concurrent.ConcurrentHashMap<Any, List<String>>()
+        private var server: VitroIslandServer? = null
+
+        /** The pages [owner] (one dashboard widget) may open for the view it is opening: what the others don't hold, none while memory stays critical. */
+        fun budgetFor(owner: Any): Int = budget(held.entries.filter { it.key !== owner }.map { it.value }, Kiosk.skipBoxes)
+
+        /** The pages a dashboard may open when the others hold [others], none while memory stays [critical]. Pure (tested). */
+        fun budget(others: Collection<Int>, critical: Boolean): Int = if (critical) 0 else (MAX - others.sum()).coerceAtLeast(0)
+
+        /** [owner]'s view on screen opens [pages] island pages (0: none). */
+        fun hold(owner: Any, pages: Int) { if (pages > 0) held[owner] = pages else held.remove(owner) }
+
+        /** [owner] closed or went to a [Box]: its pages go back. */
+        fun release(owner: Any) { held.remove(owner); resources.remove(owner) }
+
+        /** The Lovelace resource addresses [owner]'s dashboard loads: the island server proxies only what is under them, /local/ and /hacsfiles/. */
+        fun setResources(owner: Any, urls: List<String>) { resources[owner] = urls }
+
+        /** The one loopback island server, started with the first island page. */
+        fun server(ctx: Context): VitroIslandServer = server ?: VitroIslandServer(
+            session = { login.let { (it?.first) to (it?.second) } },
+            log = { msg -> android.util.Log.d("MirrorKiosk", "island server: " + msg.take(160)) },     // logcat only: it can be chatty
+            resources = { resources.values.flatten().distinct() },
+            portMemory = object : VitroIslandServer.PortMemory {
+                override fun load(): Int = Kiosk.prefs(ctx).getInt("vitro_island_port", 0)
+                override fun save(port: Int) { Kiosk.prefs(ctx).edit().putInt("vitro_island_port", port).apply() }
+            },
+            fonts = { name -> if (name == "inter.ttf") dev.glassworks.ui.Inter.fileBytes(ctx.applicationContext) else null },
+        ).also { server = it }
+
+        /** A new island page, or null past [MAX] open (Vitro then shows the card's name in its spot). [gone]: its content process died. */
+        fun open(ctx: Context, server: VitroIslandServer, background: Int, gone: (Page) -> Unit): Page? {
+            if (open >= MAX) { Kiosk.log("native", "vitro island: $MAX pages already open on this mirror, none more"); return null }
+            open++
+            return GeckoPage(ctx, server, background, gone) { open-- }
+        }
+
+        /** The pages open now, for the status page and tests. */
+        val pagesOpen: Int get() = open
+    }
+
+    /** One island page in the app's browser engine, held to the island server's own island documents. */
+    private class GeckoPage(ctx: Context, private val server: VitroIslandServer, private val background: Int, private val gone: (Page) -> Unit,
+                            private val closed: () -> Unit) : Page {
+        private val session = GeckoSession()
+        private var ended = false
+        private val gv = object : GeckoView(ctx), Shot {
+            override val asView: View get() = this
+            override fun capture(ok: (Bitmap) -> Unit, fail: () -> Unit) {
+                if (ended || width <= 0 || height <= 0) { fail(); return }
+                try { capturePixels().accept({ b -> if (b != null) ok(b) else fail() }, { fail() }) } catch (e: Exception) { fail() }
+            }
+            override fun drawPlaceholder(canvas: Canvas, at: RectF) = placeholder(canvas, at, this@GeckoPage.background)   // not the view's own background (a Drawable)
+        }
+        override val view: View get() = gv
 
         init {
-            if (box != null) (view as FrameLayout).addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            else host.onUnsupported("${spec.str("type")}: $why")            // no browser box here (tests, no login): the whole pane goes to the web player
+            gv.coverUntilFirstPaint(background)
+            session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+                // only island documents of this app's island server: a card's link would load another site at card size, with no way back
+                override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny> {
+                    val ok = request.uri == "about:blank" || server.isIslandPage(request.uri)
+                    if (!ok) { Kiosk.blockedLoads++; Kiosk.log("blocked_load", "vitro island: " + (Origins.of(request.uri) ?: "not a web address")) }
+                    return GeckoResult.fromValue(if (ok) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
+                }
+            }
+            session.permissionDelegate = object : GeckoSession.PermissionDelegate {
+                override fun onContentPermissionRequest(session: GeckoSession, perm: GeckoSession.PermissionDelegate.ContentPermission): GeckoResult<Int> =
+                    GeckoResult.fromValue(if (perm.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE)
+                        GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW else GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+                override fun onMediaPermissionRequest(session: GeckoSession, uri: String, video: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                                                      audio: Array<out GeckoSession.PermissionDelegate.MediaSource>?, callback: GeckoSession.PermissionDelegate.MediaCallback) = callback.reject()
+            }
+            session.contentDelegate = object : GeckoSession.ContentDelegate {
+                // Vitro builds the card again with a new page, and gives the card up (HA's frontend draws the view) if it keeps dying
+                override fun onCrash(session: GeckoSession) { Kiosk.log("native", "vitro island: the browser engine crashed"); Kiosk.main.post { gone(this@GeckoPage) } }
+                override fun onKill(session: GeckoSession) { Kiosk.log("native", "vitro island: the browser engine was stopped"); Kiosk.main.post { gone(this@GeckoPage) } }
+            }
+            session.open(MainActivity.runtime(ctx))
+            session.setActive(false)                  // Vitro switches it on while its view is on screen (setActive)
+            gv.setSession(session)
+        }
+
+        override fun load(url: String) { if (!ended) session.loadUri(url) }
+        override fun setActive(active: Boolean) { if (!ended) try { session.setActive(active) } catch (e: Exception) { } }
+        override fun close() {
+            if (ended) return
+            ended = true
+            try { gv.releaseSession(); session.close() } catch (e: Exception) { }
+            closed()
+        }
+    }
+
+    /** A widget drawn entirely in an island ([why] is the reason the native code gave, for the diary). */
+    class Island(spec: Map<String, Any?>, ctx: Context, host: PaneView, why: String) : PaneView.Native(spec, FrameLayout(ctx)) {
+        /** Memory has stayed critical (MemoryWatch.skipBoxes, owner's call Dec 11, 2026): no browser for this widget on this pane. */
+        val paused = Kiosk.skipBoxes && host.io.islandUrl(host.paneId, id) != null
+        private val box: Box? = if (paused) null else host.io.islandUrl(host.paneId, id)?.let { Box(ctx, it, "$id (${spec.str("type")}: $why)", host.paneBackground) }
+
+        init {
+            val fill = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            when {
+                box != null -> (view as FrameLayout).addView(box, fill)
+                paused -> (view as FrameLayout).addView(pausedNote(ctx, "$id (${spec.str("type")}: $why)"), fill)
+                else -> host.onUnsupported("${spec.str("type")}: $why")      // no browser box here (tests, no login): the whole pane goes to the web player
+            }
         }
 
         override fun destroy() { box?.close() }
     }
 
-    /** The browser boxes shown under [root], for a screen capture. */
-    fun boxesIn(root: View): List<Box> {
-        val out = ArrayList<Box>()
+    /**
+     * What goes in a widget's spot instead of a browser box while memory stays critical (Kiosk.skipBoxes): a quiet note, said in the
+     * diary. The pane gets its box again the next time it is drawn after memory recovers.
+     */
+    fun pausedNote(ctx: Context, what: String): View {
+        Kiosk.log("memory", "paused $what: memory has stayed critical")
+        return TextView(ctx).apply {
+            text = "Paused to save memory"
+            setTextColor(Color.argb(90, 255, 255, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f)
+            gravity = Gravity.CENTER
+        }
+    }
+
+    /** The browser boxes and Vitro island pages shown under [root], for a screen capture. */
+    fun boxesIn(root: View): List<Shot> {
+        val out = ArrayList<Shot>()
         fun walk(v: View) {
             if (v.visibility != View.VISIBLE) return
-            if (v is Box) { out.add(v); return }
+            if (v is Shot) { out.add(v); return }
             if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
         }
         walk(root)

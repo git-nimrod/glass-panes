@@ -33,14 +33,26 @@ object PaneMedia {
 
     /** A picture from [url], decoded at most about [w] x [h] (never far bigger than shown), or null. Network: call off the main thread. */
     fun loadBitmap(url: String, w: Int, h: Int): Bitmap? = try {
-        val bytes = (URL(url).openConnection() as HttpURLConnection).run { connectTimeout = 10_000; readTimeout = 20_000; instanceFollowRedirects = true; inputStream.use { it.readBytes() } }
+        val bytes = fetch(url)
+        decode(bytes, w, h) ?: null.also { failed(url, "not a picture Android can read (" + bytes.size + " bytes)") }
+    } catch (e: Exception) { failed(url, e.javaClass.simpleName + ": " + (e.message ?: "")); null } catch (e: OutOfMemoryError) { failed(url, "not enough memory"); null }
+
+    /** The bytes at [url]. Network: call off the main thread; throws when it can't be read. */
+    fun fetch(url: String): ByteArray =
+        (URL(url).openConnection() as HttpURLConnection).run { connectTimeout = 10_000; readTimeout = 20_000; instanceFollowRedirects = true; inputStream.use { it.readBytes() } }
+
+    /** The picture's own width and height (nothing decoded), or null when Android can't read it. */
+    fun size(bytes: ByteArray): Pair<Int, Int>? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        var sample = 1
-        while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: null.also { failed(url, "not a picture Android can read (" + bytes.size + " bytes)") }
-    } catch (e: Exception) { failed(url, e.javaClass.simpleName + ": " + (e.message ?: "")); null } catch (e: OutOfMemoryError) { failed(url, "not enough memory"); null }
+        return if (o.outWidth > 0 && o.outHeight > 0) o.outWidth to o.outHeight else null
+    }
+
+    /** [bytes] decoded at most about [w] x [h] (Shrink.sample), or null when Android can't read them. May throw OutOfMemoryError. */
+    fun decode(bytes: ByteArray, w: Int, h: Int): Bitmap? {
+        val (sw, sh) = size(bytes) ?: return null
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = Shrink.sample(sw, sh, w, h) })
+    }
 
     private val failedHosts = java.util.Collections.synchronizedSet(HashSet<String>())
     /** Says once per site and run why a picture would not load (a picture that fails keeps failing quietly after that). */
@@ -393,6 +405,19 @@ object Shrink {
         while (cw / 2 >= tw && ch / 2 >= th) { cw /= 2; ch /= 2; out.add(cw to ch) }
         if (cw != tw || ch != th) out.add(tw to th)
         return out
+    }
+
+    /**
+     * The power-of-two step BitmapFactory decodes a [w] x [h] picture at so that it stays at least [tw] x [th]: a 4000 x 3000 photo
+     * shown 600 px wide is decoded at 1000 x 750 (3 MB) instead of in full (48 MB). A goal of 0 or less leaves that side free (only
+     * the other one limits); 1 when the picture is already small or neither side has a goal.
+     */
+    fun sample(w: Int, h: Int, tw: Int, th: Int): Int {
+        if (tw <= 0 && th <= 0) return 1
+        val gw = maxOf(1, tw); val gh = maxOf(1, th)
+        var s = 1
+        while (s < (1 shl 20) && w / (s * 2) >= gw && h / (s * 2) >= gh) s *= 2
+        return s
     }
 
     /** [w] x [h] fitted inside a [box] x [box] square, keeping its shape (object-fit: contain), at least 1 x 1. */

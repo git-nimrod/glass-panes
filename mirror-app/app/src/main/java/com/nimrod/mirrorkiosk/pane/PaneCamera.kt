@@ -32,12 +32,19 @@ object PaneCamera {
             if (st == "web") Kiosk.main.post { toIsland() }
         }
         private var island: PaneIsland.Box? = null
+        private var paused = false                          // memory stayed critical: a note instead of the box (PaneIsland.pausedNote)
 
         private fun toIsland() {
-            if (island != null) return
+            if (island != null || paused) return
             cam.stop()
             val url = host.io.islandUrl(host.paneId, id)
                 ?: return host.onUnsupported("the camera " + (entity ?: "?") + " offers only WebRTC, which the web player plays")
+            if (Kiosk.skipBoxes) {
+                paused = true
+                (view as FrameLayout).removeView(cam)
+                (view as FrameLayout).addView(PaneIsland.pausedNote(view.context, "$id (camera ${entity ?: "?"}: WebRTC only)"), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                return
+            }
             val box = PaneIsland.Box(view.context, url, "$id (camera ${entity ?: "?"}: WebRTC only)", host.paneBackground)
             island = box
             (view as FrameLayout).removeView(cam)
@@ -50,11 +57,12 @@ object PaneCamera {
         }
 
         override fun tick(now: Long, zone: String?) {
-            if (island != null) return                      // the page in the box plays it, live or not as the player decides
+            if (island != null || paused) return            // the page in the box plays it, live or not as the player decides
             val e = entity ?: return
             val st = host.io.state(e)
             if (opts.str("label").isNullOrBlank()) (st?.get("attributes").obj().str("friendly_name"))?.let { if (it != cam.cardTitle) cam.setName(it) }
-            val shown = view.isAttachedToWindow && view.visibility == View.VISIBLE && view.alpha > 0.05f
+            val shown = view.isAttachedToWindow && view.visibility == View.VISIBLE && view.alpha > 0.05f &&
+                (id == CornerCamera.ID || !host.io.cornerCamera)        // while a corner camera is up, the pane's own cameras wait
             if (st?.get("state") == "unavailable") { if (shown) { if (cam.state != "offline") cam.showProblem("offline") } else cam.stop(); return }
             val p = host.io.presenceEntity?.let { host.io.state(it)?.get("state") as? String }
             val presenceKnown = p != null && p != "unavailable" && p != "unknown"

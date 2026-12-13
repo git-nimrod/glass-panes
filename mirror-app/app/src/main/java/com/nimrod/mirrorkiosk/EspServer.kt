@@ -71,12 +71,13 @@ object EspServer {
 
     private fun prefs() = Kiosk.prefs(app!!)
 
-    fun switches() = EspLogic.Switches(btOn, voiceOn, wakeOn, key != null)
+    fun switches() = EspLogic.Switches(btOn, voiceOn, wakeOn, key != null, MusicPlayer.on)
 
     /** Read the switches at app start and start what is on. */
     @Synchronized
     fun init(ctx: Context) {
         app = ctx.applicationContext
+        CustomWake.init(app!!)                    // a custom wake word Home Assistant sent earlier joins the list before the mic opens
         val p = prefs()
         key = EspProto.unbase64(p.getString("esp_psk", "") ?: "")?.takeIf { it.size == 32 }
         apply(p.getBoolean("esp_bt", false), p.getBoolean("esp_voice", false), p.getBoolean("esp_wake", false))
@@ -110,6 +111,19 @@ object EspServer {
         Mic.update()
     }
 
+    /**
+     * The Music Assistant player was switched (MusicPlayer.set): run the server if it now needs to, and drop the connection so Home
+     * Assistant reconnects and reads the player's id from the new capabilities.
+     */
+    @Synchronized
+    fun musicChanged() {
+        client?.close()
+        if (EspLogic.serverRuns(switches())) startServer() else stopServer()
+    }
+
+    /** True while the voice assistant has the mic or its answer is playing (MusicPlayer goes quiet meanwhile). */
+    fun voiceBusy(): Boolean = Turn.wantsMic() || Turn.speaking()
+
     @Synchronized
     private fun apply(bt: Boolean, voice: Boolean, wake: Boolean) {
         val changed = bt != btOn || voice != voiceOn
@@ -124,9 +138,20 @@ object EspServer {
         Mic.update()
     }
 
+    /**
+     * The wake word list changed (a custom model was sent, replaced or removed): load the model afresh, fall back to the default if
+     * the one in use is gone, and drop the connection so Home Assistant reconnects and re-reads the list for its wake word select.
+     */
+    @Synchronized
+    fun wakeWordsChanged() {
+        Mic.modelsChanged()
+        client?.close()
+    }
+
     // ---------------- identity ----------------
 
-    private fun mac(): String {
+    /** The mirror's ESPHome MAC (random, locally administered, kept): its id in Home Assistant, and the music player's MAC. */
+    fun mac(): String {
         val p = prefs()
         var m = p.getString("esp_mac", "") ?: ""
         if (EspProto.macToLong(m) < 0) {
@@ -205,6 +230,10 @@ object EspServer {
         override fun deviceName() = EspServer.deviceName()
         override fun mac() = EspServer.mac()
         override fun deviceInfo(link: EspLogic.Link) = EspServer.deviceInfo(link)
+        override fun capabilities(link: EspLogic.Link): ByteArray {
+            val (flags, id) = MusicLogic.capabilities(MusicPlayer.on, link, MusicPlayer.clientId())
+            return EspProto.capabilitiesResponse(EspServer.deviceInfo(link), flags, id)
+        }
         override fun opened(c: EspConnection) {
             val old = client
             client = c                                     // ESPHome allows one client; a new HA connection replaces the old one
@@ -251,6 +280,11 @@ object EspServer {
                 thread(isDaemon = true) { Turn.announce(c, media, startConversation) }
             }
             EspProto.VOICE_ASSISTANT_TIMER_EVENT -> Timers.event(f.payload)
+            EspProto.SENDSPIN_PAIRING_TOKEN_REQUEST -> {
+                val (status, token) = MusicPlayer.pairingToken(c.kind)
+                Kiosk.log("music", "Home Assistant asked for the pairing token: status $status")     // never the token
+                c.send(EspProto.SENDSPIN_PAIRING_TOKEN_RESPONSE, EspProto.pairingTokenResponse(status, token))
+            }
             EspProto.VOICE_ASSISTANT_CONFIG_REQUEST -> {
                 val allowed = EspLogic.wakeAllowed(switches()) && EspLogic.voiceFlags(switches(), c.kind) != 0
                 val available = if (allowed) WakeLogic.MODELS.map { EspProto.WakeWordInfo(it.id, it.phrase, it.languages) } else emptyList()
@@ -419,6 +453,12 @@ object EspServer {
 
         @Synchronized private fun dropModel() { wake?.close(); wake = null }
 
+        /** See wakeWordsChanged: the custom model's file may be new, so the loaded one is dropped either way. */
+        fun modelsChanged() {
+            dropModel()
+            update()
+        }
+
         private fun permission(): Boolean = app?.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
         /** Should the wake word be listened for now? */
@@ -430,6 +470,7 @@ object EspServer {
         @Synchronized
         fun update() {
             app?.let { model = Kiosk.prefs(it).getString("esp_wake_model", model) ?: model }
+            if (WakeLogic.MODELS.none { it.id == model }) model = WakeLogic.DEFAULT_MODEL     // the custom wake word was removed
             if (!EspLogic.wakeAllowed(switches())) dropModel()          // switched off: the model's memory is freed at once
             if (wanted() && worker == null) worker = thread(isDaemon = true, name = "esphome-mic") { loop() }
             showSign()

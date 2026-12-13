@@ -15,6 +15,7 @@ This page says what the app was tested on and how to tell which board you have. 
 | Memory | about 950 MB of RAM |
 | Android | 6.0.1 (API 23), 64-bit ARM |
 | Screen | 1080 x 1920 portrait (the panel is landscape-native and rotated) |
+| LCD panel | A 40-inch 1920 x 1080 panel. Owners have reported more than one model: LM40SAMFHD700AG25WV, Samsung LTI400HN01 and BOE DV430FHM-NN5. It only matters if you replace the board. |
 | Connection | micro-USB for `adb`. `adb` over Wi-Fi was not usable on this unit |
 
 The project has not tested other boards or firmware versions. To report one, use the issue form ([Report your mirror](https://github.com/git-nimrod/glass-panes/issues/new/choose)).

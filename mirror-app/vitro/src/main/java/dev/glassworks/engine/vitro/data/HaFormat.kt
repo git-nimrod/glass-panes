@@ -4,6 +4,7 @@
 
 package dev.glassworks.engine.vitro.data
 
+import dev.glassworks.engine.vitro.VitroClock
 import java.math.BigDecimal
 import java.util.Calendar
 import java.util.TimeZone
@@ -83,25 +84,44 @@ object HaFormat {
     /** The decimal `Intl` formats for [value]: the string's own digits when it is a plain decimal, else the double's. */
     private fun decimalOf(num: Any?, value: Double): BigDecimal {
         if (num is String) {
-            val t = num.trim()
+            val t = jsTrim(num)
             if (PLAIN_DECIMAL.matches(t)) runCatching { return BigDecimal(t).abs() }
         }
         return BigDecimal(value.toString()).abs()
     }
 
-    private val PLAIN_DECIMAL = Regex("""[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?""")
+    private val PLAIN_DECIMAL = Regex("""[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?""")
+
+    /** ECMAScript `StrWhiteSpace`: WhiteSpace (including BOM, NBSP, Space_Separator) and LineTerminator, not ASCII controls. */
+    private fun isJsWhitespace(c: Char): Boolean = when (c) {
+        '\t', '\n', '\u000B', '\u000C', '\r', ' ', '\u00A0', '\u2028', '\u2029', '\uFEFF' -> true
+        else -> Character.getType(c) == Character.SPACE_SEPARATOR.toInt()
+    }
+
+    /** JavaScript's `String.prototype.trim()`: strips ECMAScript WhiteSpace and LineTerminator characters. */
+    fun jsTrim(s: String): String = s.trim(::isJsWhitespace)
 
     /** JavaScript's `Number(string)`: null for NaN. */
     fun jsNumber(s: String): Double? {
-        val t = s.trim()
+        val t = jsTrim(s)
         if (t.isEmpty()) return 0.0
         when (t) { "Infinity", "+Infinity" -> return Double.POSITIVE_INFINITY; "-Infinity" -> return Double.NEGATIVE_INFINITY }
         if (t.length > 2 && t[0] == '0') {
             val radix = when (t[1]) { 'x', 'X' -> 16; 'o', 'O' -> 8; 'b', 'B' -> 2; else -> 0 }
-            if (radix != 0) return t.substring(2).toBigIntegerOrNull(radix)?.toDouble()
+            // ASCII digits below the radix only: Number("0x-10") and Number("0x١") are NaN, where toBigIntegerOrNull
+            // would read the sign and Character.digit any Unicode digit.
+            if (radix != 0) return t.substring(2).takeIf { d -> d.all { asciiDigit(it) in 0 until radix } }?.toBigIntegerOrNull(radix)?.toDouble()
         }
         if (!PLAIN_DECIMAL.matches(t)) return null
         return t.toDoubleOrNull()
+    }
+
+    /** An ASCII digit or letter's value as a digit (`a`/`A` is 10), else -1. */
+    private fun asciiDigit(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'z' -> c - 'a' + 10
+        in 'A'..'Z' -> c - 'A' + 10
+        else -> -1
     }
 
     /**
@@ -118,17 +138,17 @@ object HaFormat {
 
     private fun isInteger(d: Double) = d.isFinite() && d == Math.floor(d)
 
-    /** HA's `blankBeforePercent`. */
+    /** HA's `blankBeforePercent`: a no-break space (U+00A0) for cs, de, fi, fr, sk and sv, none elsewhere. */
     fun blankBeforePercent(locale: FrontendLocale): String = when (locale.language) {
-        "cs", "de", "fi", "fr", "sk", "sv" -> " "
+        "cs", "de", "fi", "fr", "sk", "sv" -> "\u00A0"
         else -> ""
     }
 
-    /** HA's `blankBeforeUnit`: none before "°", the language's before "%", a space before anything else. */
+    /** HA's `blankBeforeUnit`: none before "°", the language's before "%", a no-break space (U+00A0) before anything else. */
     fun blankBeforeUnit(unit: String, locale: FrontendLocale? = HaLocale.current): String = when {
         unit == "°" -> ""
         locale != null && unit == "%" -> blankBeforePercent(locale)
-        else -> " "
+        else -> "\u00A0"
     }
 
     /** HA's `useAmPm`: the language's (or the browser's, for `system`) 12-hour test, or the user's choice. */
@@ -226,7 +246,7 @@ object HaFormat {
     fun formatDateTimeNumeric(ms: Long, locale: FrontendLocale = HaLocale.current) = "${formatDateNumeric(ms, locale)}, ${formatTime(ms, locale)}"
 
     /** `formatShortDateTimeWithConditionalYear`: no year within this year (the browser's clock and zone). */
-    fun formatShortDateTimeWithConditionalYear(ms: Long, nowMs: Long = System.currentTimeMillis(), locale: FrontendLocale = HaLocale.current): String {
+    fun formatShortDateTimeWithConditionalYear(ms: Long, nowMs: Long = VitroClock.now(), locale: FrontendLocale = HaLocale.current): String {
         val zone = HaLocale.deviceTimeZone()
         val y = Calendar.getInstance(zone).apply { timeInMillis = ms }.get(Calendar.YEAR)
         val now = Calendar.getInstance(zone).apply { timeInMillis = nowMs }.get(Calendar.YEAR)

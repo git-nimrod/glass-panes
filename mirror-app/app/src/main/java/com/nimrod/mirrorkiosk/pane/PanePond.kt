@@ -2,7 +2,6 @@ package com.nimrod.mirrorkiosk.pane
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -10,8 +9,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlin.concurrent.thread
 
 /**
@@ -22,6 +19,9 @@ import kotlin.concurrent.thread
 object PanePond {
     data class Piece(val id: String, val role: String, val w: Double, val h: Double, val url: String? = null)
     data class Placed(val id: String, val x: Int, val bottom: Int, val w: Int, val h: Int, val z: Int, val opacity: Double)
+
+    /** The widest the pond draws a piece: a base is at most 0.48 of a group (groups are at most ~1236 px at size 600), an edge ~325. */
+    const val PIECE_PX = 640
 
     private fun round(v: Double) = Math.floor(v + 0.5).toInt()
     private fun fixed2(v: Double) = Math.round(v * 100) / 100.0
@@ -170,11 +170,20 @@ object PanePond {
             box.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
 
-        private fun bytes(url: String): ByteArray? = try {
-            (URL(url).openConnection() as HttpURLConnection).run { connectTimeout = 10_000; readTimeout = 20_000; inputStream.use { it.readBytes() } }
-        } catch (e: Exception) { null }
+        private fun bytes(url: String): ByteArray? = try { PaneMedia.fetch(url) } catch (e: Exception) { null }
 
-        /** The pieces and their pictures, fetched once (the cut-outs are small; each is decoded once and drawn at every size it is used). */
+        /**
+         * A piece's picture, decoded no wider than the pond ever draws it ([PIECE_PX]), with its own size for the layout (the player
+         * arranges by the file's natural size). Your own uploads are often full camera photos: 40 of those decoded in full would not
+         * fit in the mirror's memory at all.
+         */
+        private fun picture(bytes: ByteArray): Pair<Bitmap, Pair<Int, Int>>? {
+            val size = PaneMedia.size(bytes) ?: return null
+            val b = PaneMedia.decode(bytes, PIECE_PX, 0) ?: return null
+            return b to size
+        }
+
+        /** The pieces and their pictures, fetched once (each is decoded once, at most [PIECE_PX] wide, and drawn at every size it is used). */
         private fun load(now: Long) {
             if (loading) return
             loading = true
@@ -187,14 +196,14 @@ object PanePond {
                         for (m in wanted) {
                             val id = m.str("media")!!
                             val url = host.io.mediaUrl(id) ?: continue
-                            val b = bytes(url)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: continue
-                            pics[id] = b; got.add(Piece(id, m.str("role") ?: "base", b.width.toDouble(), b.height.toDouble(), url))
+                            val (b, size) = bytes(url)?.let { picture(it) } ?: continue
+                            pics[id] = b; got.add(Piece(id, m.str("role") ?: "base", size.first.toDouble(), size.second.toDouble(), url))
                         }
                     } else {
                         val base = host.io.absolute("/glass_panes/player/art/monet-lilies/")
                         val sizes = bytes(base + "sizes.json")?.let { Json.parse(it.toString(Charsets.UTF_8)).obj() } ?: emptyMap()
                         // the arrangement uses every piece the set lists, like the player; a picture that fails to load just isn't drawn
-                        for (p in setPieces(sizes, base)) { got.add(p); bytes(p.url!!)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.let { pics[p.id] = it } }
+                        for (p in setPieces(sizes, base)) { got.add(p); bytes(p.url!!)?.let { picture(it) }?.let { pics[p.id] = it.first } }
                     }
                 } catch (e: OutOfMemoryError) { pics.clear(); got.clear() }
                 view.post {

@@ -4,6 +4,7 @@
 
 package dev.glassworks.engine.vitro.data
 
+import dev.glassworks.engine.vitro.VitroClock
 import dev.glassworks.engine.vitro.VitroFailures
 import org.json.JSONArray
 import org.json.JSONObject
@@ -79,16 +80,35 @@ data class EntityState(
         return kelvin?.let { LightColor.kelvinToArgb(it.toInt()) }
     }
 
+    /**
+     * HA's numeric display path (compute_state_display.ts): `isNumericFromAttributes` (a unit or a truthy state class),
+     * a number domain, or a sensor of a numeric device class. A number state on it is number-formatted.
+     */
+    val numericDisplay: Boolean get() = unit != null || stateClassSet || domain in NUMBER_DOMAINS ||
+        (domain == "sensor" && deviceClass in SENSOR_NUMERIC_DEVICE_CLASSES)
+
+    /** `Boolean(attributes.state_class)`: an empty one is unset. */
+    private val stateClassSet: Boolean get() = when (val c = attributes["state_class"]) {
+        null, "", false -> false
+        is Number -> c.toDouble() != 0.0 && !c.toDouble().isNaN()
+        else -> true
+    }
+
     fun formattedState(): String {
         // HA's computeStateDisplay: "Unavailable" and "Unknown" are the frontend's own words.
         if (isUnavailable) return HaText.ui(if (state == "unknown") "state.default.unknown" else "state.default.unavailable")
         val u = unit
         // Numeric states (a unit, a state class, or a number domain) go through formatNumber with the registry's
         // display precision, in the user's number format; the unit follows with HA's blankBeforeUnit.
-        val numeric = u != null || attributes["state_class"] != null || domain in NUMBER_DOMAINS
-        if (numeric && state.isNotBlank() && HaFormat.jsNumber(state)?.isNaN() == false) {
-            val n = HaDisplay.formatState(state, HaDisplay.displayPrecision(entityId), (attributes["step"] as? Number)?.toDouble())
-            return if (u == null) n else "$n${HaFormat.blankBeforeUnit(u)}$u"
+        // A blank state too: `Number("")` is 0, so a sensor with state "" and display_precision: 1 shows "0.0 W".
+        if (numericDisplay) {
+            // A duration in minutes, hours or days as HA's formatDuration writes it ("2h 30m"), as one value, no unit.
+            // Checked before jsNumber: HA's computeStateToParts calls formatDuration (which uses parseFloat) directly (#1761).
+            if (deviceClass == "duration" && u != null) HaDuration.format(state, u, HaDisplay.displayPrecision(entityId))?.let { return it }
+            if (HaFormat.jsNumber(state)?.isNaN() == false) {
+                val n = HaDisplay.formatState(state, HaDisplay.displayPrecision(entityId), (attributes["step"] as? Number)?.toDouble())
+                return if (u == null) n else "$n${HaFormat.blankBeforeUnit(u)}$u"
+            }
         }
         if (u != null) return "$state${HaFormat.blankBeforeUnit(u)}$u"
         dateTimeState()?.let { return it }
@@ -147,7 +167,7 @@ data class EntityState(
                 parts.size == 1 && ':' in state -> {
                     // `new Date(<today in UTC>T<time>)`: the time on today's date, read in the panel's zone.
                     val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
-                        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
+                        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(VitroClock.now()))
                     jsDateMs("${today}T$state")?.let { HaFormat.formatTime(it, local) }
                 }
                 else -> null
@@ -203,7 +223,7 @@ data class EntityState(
      * minutes ago", "Yesterday"), or null when it is unknown (<= 0). [nowEpochSec] is a parameter so tests (and a
      * ticking card) control the clock.
      */
-    fun relativeLastChanged(nowEpochSec: Double = System.currentTimeMillis() / 1000.0): String? {
+    fun relativeLastChanged(nowEpochSec: Double = VitroClock.now() / 1000.0): String? {
         if (lastChanged <= 0.0) return null
         return HaFormat.capitalize(HaFormat.relativeTime((lastChanged * 1000).toLong(), (nowEpochSec * 1000).toLong()))
     }
@@ -287,8 +307,25 @@ private val VERBATIM_DOMAINS = setOf("select", "input_select", "text", "input_te
 
 class EntityStore {
     private val states = ConcurrentHashMap<String, EntityState>()
+
+    /**
+     * When each entity arrived, for [ordered]: HA's frontend keeps `hass.states` in the order its subscription added
+     * them (an entity removed and added again goes last), and auto-entities lists its matches in that order. Written
+     * with [states] under [orderLock], so [ordered] never reads one without the other.
+     */
+    private val arrival = HashMap<String, Long>()
+    private var arrivals = 0L
+    private val orderLock = OrderedLock(OrderedLock.LEAF, "EntityStore.orderLock", leaf = true)
     private val listeners = ConcurrentHashMap<String, CopyOnWriteArrayList<(EntityState?) -> Unit>>()
     private val anyListeners = CopyOnWriteArrayList<(Set<String>) -> Unit>()
+
+    /**
+     * What HA last delivered for each entity, next to what is shown ([states]): the same object, except while a local
+     * proposal ([putLocal]) is shown. A `subscribe_entities` diff applies to this one, as HA computes it from the state
+     * it sent, never from ours. Written by every server mutator together with [states], under [orderLock]; [putLocal]
+     * never touches it. References only: no entity is copied.
+     */
+    private val delivered = ConcurrentHashMap<String, EntityState>()
 
     /** Told after every [markSnapshot] that lands: HA has answered for more entities ([isAnswered]). */
     private val snapshotListeners = CopyOnWriteArrayList<() -> Unit>()
@@ -311,11 +348,82 @@ class EntityStore {
     val notificationsDispatched = AtomicLong(0)
 
     operator fun get(entityId: String): EntityState? = states[entityId]
+
+    /** The state HA last delivered for [entityId], whatever is shown in front of it ([putLocal]); null if none. */
+    internal fun delivered(entityId: String): EntityState? = delivered[entityId]
+
+    /** Stores HA's [entity] as [id]'s state, shown and delivered (the same reference). Returns the shown one before. */
+    private fun putDelivered(id: String, entity: EntityState): EntityState? = orderLock.locked {
+        val prev = states.put(id, entity)
+        if (prev == null) arrival[id] = ++arrivals
+        delivered[id] = entity
+        prev
+    }
+
+    /** Forgets [id], shown and delivered, as HA removed it. Returns the shown state it had. */
+    private fun removeDelivered(id: String): EntityState? = orderLock.locked {
+        delivered.remove(id)
+        states.remove(id)?.also { arrival.remove(id) }
+    }
+
+    /**
+     * Takes back the local proposal [expected] ([putLocal]) if it is still what [id] shows: HA's delivered state shows
+     * again, or [fallback] for an entity HA never delivered (one only ever put locally), or nothing. Atomic with the
+     * socket thread's writes, so a state HA delivered meanwhile is never replaced by an older one, and an entity HA
+     * removed (or a store cleared for another server) never comes back. Returns whether it took it back.
+     */
+    internal fun revertLocal(id: String, expected: EntityState, fallback: EntityState? = null): Boolean {
+        val reverted = orderLock.locked {
+            if (states[id] !== expected) return@locked false
+            val back = delivered[id] ?: fallback
+            if (back != null) {
+                states[id] = back
+            } else {
+                states.remove(id)
+                arrival.remove(id)
+            }
+            true
+        }
+        if (reverted) dispatch(setOf(id))
+        return reverted
+    }
     fun size(): Int = states.size
     fun all(): Map<String, EntityState> = states
 
+    /**
+     * Every entity in the order HA's frontend holds them in `hass.states`: the order they arrived in, renumbered by
+     * each every-entity snapshot ([applyCompressedEvent]). Any thread: each entity's number is copied under
+     * [orderLock] and the copy sorted, so the socket thread writing meanwhile can't change a key under the sort.
+     */
+    fun ordered(): List<EntityState> {
+        val keyed = orderLock.locked { states.values.map { it to (arrival[it.entityId] ?: Long.MAX_VALUE) } }
+        return keyed.sortedWith(compareBy({ it.second }, { it.first.entityId })).map { it.first }
+    }
+
+    /** Stores [entity] as [id]'s state, noting when an entity new to the store arrived ([ordered]). */
+    private fun put(id: String, entity: EntityState): EntityState? = orderLock.locked {
+        val prev = states.put(id, entity)
+        if (prev == null) arrival[id] = ++arrivals
+        prev
+    }
+
+    /** Forgets [id]'s state, and when it arrived: back again, it goes last. */
+    private fun remove(id: String): EntityState? = orderLock.locked { states.remove(id)?.also { arrival.remove(id) } }
+
+    /**
+     * Numbers [ids] afresh, in their order, after every entity numbered before ([ordered]). HA's frontend takes its
+     * whole `hass.states` from a new every-entity subscription's first snapshot, so its order is that snapshot's,
+     * whatever order narrower subscriptions brought the entities in before.
+     */
+    private fun renumber(ids: Iterator<String>) = orderLock.locked {
+        for (id in ids) if (states.containsKey(id)) arrival[id] = ++arrivals
+    }
+
     /** How many listeners follow [entityId] now ([subscribe]). Tests. */
     internal fun listenerCount(entityId: String): Int = listeners[entityId]?.size ?: 0
+
+    /** How many store-wide listeners follow every change now ([subscribeAny]). Tests. */
+    internal fun anyListenerCount(): Int = anyListeners.size
 
     /** Subscribes to changes for one [entityId]. Returns an unsubscribe handle. */
     fun subscribe(entityId: String, listener: (EntityState?) -> Unit): () -> Unit {
@@ -393,12 +501,37 @@ class EntityStore {
         return true
     }
 
+    /**
+     * Bumped by each [renotifyAll]: HA's names, icons and translations changed without a new state object, so a view
+     * that wasn't listening then (detached) tells it from the state alone by this ([buildBadge]).
+     */
+    @Volatile var displayGeneration = 0
+        private set
+
     /** Calls every listener again with its entity's current state (HA's display data arrived: re-render). */
     fun renotifyAll() {
-        // Listeners of [DISPLAY_KEY] (no entity has that id) hear only this: a card that reads HA's registries alone.
+        displayGeneration++
+        // Listeners of [DISPLAY_KEY] (no entity has that id) hear only this: cards that read HA's registries alone
+        // and islands that diff their icons ([IslandIconTracker.onDisplay], #1719). Store-wide state listeners
+        // ([subscribeAny]) are not called here: display-only updates change no entity state and cards listening on
+        // both [DISPLAY_KEY] and [subscribeAny] (AreaCard, ShoppingListCard) would otherwise post twice.
         for ((id, list) in listeners) {
             val st = states[id]
             list.forEach { notify(it, st) }
+        }
+    }
+
+    /** The entities a More Info sheet waits for the state words of, told as they land ([WordsWaiters], #1793). */
+    val wordsWaiters = WordsWaiters()
+
+    /** Some state words landed: the entities a sheet waits for ([wordsWaiters]) that have theirs now are told. */
+    fun renotifyWordsIn() = renotify(wordsWaiters.entities().filter { !HaDisplay.wordsMissing(listOf(it)) })
+
+    /** Calls [entityIds]' listeners again with their current state (their words arrived: [wordsWaiters]). */
+    fun renotify(entityIds: Collection<String>) {
+        for (id in entityIds) {
+            val st = states[id]
+            listeners[id]?.forEach { notify(it, st) }
         }
     }
 
@@ -433,7 +566,8 @@ class EntityStore {
                 // A snapshot (every resubscribe starts with one) repeats entities that haven't changed: only a
                 // different one counts, so the cards already showing it don't render again. The new instance is kept
                 // either way: it is what HA reported, so an optimistic write it matches is confirmed, not rolled back.
-                val prev = states.put(id, entity)
+                // Both references, even when it equals what is shown: the fresh one confirms a matching proposal.
+                val prev = putDelivered(id, entity)
                 if (prev != entity) changed += id
             }
             if (snapshotScope != null) {
@@ -441,8 +575,12 @@ class EntityStore {
                 // and next() (#1132).
                 val scope = if (snapshotScope.isEmpty()) ArrayList(states.keys) else snapshotScope
                 for (id in scope) {
-                    if (!added.has(id) && states.remove(id) != null) changed += id
+                    if (!added.has(id) && removeDelivered(id) != null) changed += id
                 }
+                // Every entity: the store holds this snapshot alone now, and in its order, as HA's frontend does after
+                // it (the first subscription, a view that follows every entity after one that followed a few, a
+                // reconnect). A place an entity took through a narrower subscription isn't kept.
+                if (snapshotScope.isEmpty()) renumber(added.keys())
             }
         }
 
@@ -453,7 +591,10 @@ class EntityStore {
             while (keys.hasNext()) {
                 val id = keys.next()
                 val diff = diffs.optJSONObject(id) ?: continue
-                val prev = states[id]
+                // HA's diff applies to the state HA sent last, not to a local proposal shown in front of it. Only this
+                // thread writes [delivered], so it can't change under the merge. It replaces whatever is shown, a
+                // newer proposal too: a diff names no request, and holding it back could lose a real state.
+                val prev = delivered[id] ?: states[id]
                 val attrs = HashMap<String, Any?>(prev?.attributes.orEmpty())
                 var state = prev?.state.orEmpty()
                 var lc = prev?.lastChanged ?: 0.0
@@ -478,7 +619,7 @@ class EntityStore {
                     }
                 }
 
-                states[id] = EntityState(id, state, attrs, lc, lu)
+                putDelivered(id, EntityState(id, state, attrs, lc, lu))
                 changed += id
                 if (tap != null && tapped != null) {
                     val ctx = diff.optJSONObject("+")?.opt("c") as? String
@@ -491,7 +632,7 @@ class EntityStore {
         ev.optJSONArray("r")?.let { removed ->
             for (i in 0 until removed.length()) {
                 val id = removed.optString(i)
-                if (states.remove(id) != null) changed += id
+                if (removeDelivered(id) != null) changed += id
             }
         }
 
@@ -506,12 +647,15 @@ class EntityStore {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("entity_id", "").ifEmpty { continue }
-            states[id] = EntityState(
-                entityId = id,
-                state = o.optString("state", ""),
-                attributes = toMap(o.optJSONObject("attributes")),
-                lastChanged = parseTimestamp(o.opt("last_changed")),
-                lastUpdated = parseTimestamp(o.opt("last_updated")),
+            putDelivered(
+                id,
+                EntityState(
+                    entityId = id,
+                    state = o.optString("state", ""),
+                    attributes = toMap(o.optJSONObject("attributes")),
+                    lastChanged = parseTimestamp(o.opt("last_changed")),
+                    lastUpdated = parseTimestamp(o.opt("last_updated")),
+                ),
             )
             changed += id
         }
@@ -527,14 +671,22 @@ class EntityStore {
             val current = snapshot.get()
             if (snapshot.compareAndSet(current, Snapshot(current.owner, null))) break
         }
+        // Delivered first: a revertLocal in between finds nothing to go back to, so nothing comes back.
+        orderLock.locked { delivered.clear() }
         val gone = LinkedHashSet(states.keys)
-        states.clear()
+        orderLock.locked {
+            states.clear()
+            arrival.clear()
+        }
         if (gone.isNotEmpty()) dispatch(gone)
     }
 
-    /** Local optimistic update (e.g. instant toggle visual feedback before HA replies). */
+    /**
+     * Local optimistic update (e.g. instant toggle visual feedback before HA replies): shown only. What HA delivered
+     * stays behind it ([delivered]) for HA's next diff and for [revertLocal].
+     */
     fun putLocal(entity: EntityState) {
-        states[entity.entityId] = entity
+        put(entity.entityId, entity)
         dispatch(setOf(entity.entityId))
     }
 

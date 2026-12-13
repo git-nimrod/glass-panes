@@ -153,10 +153,28 @@ object VitroFonts {
     }
 
     private const val MAX_LISTS = 256
+    private const val MAX_BUILT_IN = 128
 
-    private val builtInCache = HashMap<String, Typeface>()
+    private val builtInCache = android.util.LruCache<String, Typeface>(MAX_BUILT_IN)
 
-    private fun builtIn(context: Context, face: Face, weight: Int, sizeSp: Float, italic: Boolean): Typeface {
+    private inline fun cachedBuiltIn(key: String, create: () -> Typeface): Typeface = synchronized(builtInCache) {
+        builtInCache.get(key) ?: create().also { builtInCache.put(key, it) }
+    }
+
+    /**
+     * The faces whose only optional ligatures are "fi" and "fl" (OptionalLigaturesTest scans them): Roboto at every
+     * weight, serif, monospace (none at all) and Inter. Cursive and web fonts have others ("th", "ll", …), and keep
+     * the CSS rule on every text ([optionalLigaturesMatter]).
+     */
+    private val fiFlFaces: MutableSet<Typeface> = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap()))
+
+    /** [face] joins no pair but "fi" and "fl" through `liga` or `clig` (the default face is Roboto). */
+    fun fiFlOnly(face: Typeface?): Boolean = face == null || face === Typeface.DEFAULT || face === Typeface.DEFAULT_BOLD || face in fiFlFaces
+
+    private fun builtIn(context: Context, face: Face, weight: Int, sizeSp: Float, italic: Boolean): Typeface =
+        builtInFace(context, face, weight, sizeSp, italic).also { if (face != Face.CURSIVE) fiFlFaces += it }
+
+    private fun builtInFace(context: Context, face: Face, weight: Int, sizeSp: Float, italic: Boolean): Typeface {
         val w = weight.coerceIn(100, 900)
         val inter = face == Face.INTER && Platform.hasFontBuilder
         if (!italic) {
@@ -169,7 +187,7 @@ object VitroFonts {
         return when (face) {
             // Inter has no italic: slanted, at the weight it's drawn at.
             Face.INTER -> if (inter) {
-                builtInCache.getOrPut("inter-i|$w|${Inter.opticalSize(sizeSp)}") { Typeface.create(Inter.typeface(context, w, sizeSp), Typeface.ITALIC) }
+                cachedBuiltIn("inter-i|$w|${Inter.opticalSize(sizeSp)}") { Typeface.create(Inter.typeface(context, w, sizeSp), Typeface.ITALIC) }
             } else {
                 systemItalic(w)
             }
@@ -178,12 +196,15 @@ object VitroFonts {
         }
     }
 
-    private fun systemItalic(w: Int): Typeface =
-        builtInCache.getOrPut("sys-i|$w") { Typeface.create(system(w), if (w >= 600) Typeface.BOLD_ITALIC else Typeface.ITALIC) }
+    private fun systemItalic(w: Int): Typeface {
+        val bucket = systemFaceWeight(w)
+        val bold = w >= 600
+        return cachedBuiltIn("sys-i|$bucket|$bold") { Typeface.create(system(bucket), if (bold) Typeface.BOLD_ITALIC else Typeface.ITALIC) }
+    }
 
     private fun generic(face: Face, w: Int, italic: Boolean): Typeface {
         val bold = w >= 600
-        return builtInCache.getOrPut("$face|$bold|$italic") {
+        return cachedBuiltIn("$face|$bold|$italic") {
             val style = when {
                 bold && italic -> Typeface.BOLD_ITALIC
                 bold -> Typeface.BOLD
@@ -199,24 +220,42 @@ object VitroFonts {
         }
     }
 
-    private val systemCache = HashMap<Int, Typeface>()
+    private val systemCache = java.util.concurrent.ConcurrentHashMap<Int, Typeface>()
 
-    /** Roboto's light / regular / medium / bold for a CSS weight (family names every API level has). */
+    /**
+     * The Roboto face HA's page draws a CSS [weight] in ([systemFaceWeight]): thin, light, regular, medium, bold or
+     * black (family names every API level has: Android's fonts.xml aliases `sans-serif-thin` and `sans-serif-black`
+     * to Roboto at 100 and 900 since Lollipop).
+     */
     fun system(weight: Int): Typeface {
-        val bucket = when {
-            weight <= 350 -> 300
-            weight < 450 -> 400
-            weight < 550 -> 500
-            else -> 700
-        }
+        val bucket = systemFaceWeight(weight)
         return systemCache.getOrPut(bucket) {
             when (bucket) {
+                100 -> Typeface.create("sans-serif-thin", Typeface.NORMAL)
                 300 -> Typeface.create("sans-serif-light", Typeface.NORMAL)
                 400 -> Typeface.create("sans-serif", Typeface.NORMAL)
                 500 -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                900 -> Typeface.create("sans-serif-black", Typeface.NORMAL)
                 else -> Typeface.create("sans-serif", Typeface.BOLD)
-            }
+            }.also { fiFlFaces += it }
         }
+    }
+
+    /**
+     * Which of Roboto's faces a CSS [weight] draws in on HA's page. HA's frontend declares Roboto at 100, 300, 400,
+     * 500, 700 and 900, each `local("Roboto <Face>")` before its own woff2 (frontend 20261125.1, the `@font-face` rules
+     * in its app bundle), so a weight past bold isn't bold: CSS takes the nearest face above it (Fonts 4, §5.2), Roboto
+     * Black, which a panel has as `/system/fonts/Roboto-Black.ttf`. A card_mod `font-weight: bold` around Markdown's
+     * `**…**` (`bolder`: 900) drew 10.3% lighter in Vitro's bold than in HA's black (census device run). Below 300 it's
+     * Roboto Thin the same way. Between them the buckets are Vitro's as before (whole hundreds are CSS's exactly).
+     */
+    fun systemFaceWeight(weight: Int): Int = when {
+        weight < 300 -> 100
+        weight <= 350 -> 300
+        weight < 450 -> 400
+        weight < 550 -> 500
+        weight <= 700 -> 700
+        else -> 900
     }
 }
 
@@ -261,6 +300,8 @@ var TextView.cssTypeface: Typeface?
     set(value) {
         setCssText()
         typeface = value
+        // Whether the text's ligatures matter depends on the face ([optionalLigaturesMatter]).
+        (this as? PicksLigatures)?.ligatureRule?.pick()
     }
 
 /** [TextView.cssTypeface] for a paint that draws or measures text on a canvas. */
@@ -279,14 +320,120 @@ var Paint.cssTypeface: Typeface?
  * `0.4px` on a 12 px state line (0.6 px) becomes 1. The name then measures narrower than HA's and its ellipsis falls a
  * character later, while the state line measures wider and cuts a character earlier. Vitro's text is linear whatever
  * its spacing ([CSS_TEXT_FLAGS]), which keeps the spacing as given.
+ *
+ * Any spacing but zero also turns the font's optional ligatures off ([cssFontFeatures]), as Gecko does. Set a text's
+ * own `fontFeatureSettings` (a `tnum`) before its spacing: assigning them after drops what the spacing turned off.
  */
 fun TextView.setCssLetterSpacing(em: Float) {
     setCssText()
     letterSpacing = em
+    val own = cssOwnFeatures(fontFeatureSettings)
+    cssLigatures(own, cssFontFeatures(own, em))
 }
+
+/**
+ * Optional ligatures off ([NO_OPTIONAL_LIGATURES]) where they could join a pair in this text, as a text that isn't
+ * spaced but is set like one that is (a glance card's lines): [cssFontFeatures] with no spacing to go by.
+ */
+fun TextView.cssNoOptionalLigatures() {
+    val own = cssOwnFeatures(fontFeatureSettings)
+    cssLigatures(own, if (own == null) NO_OPTIONAL_LIGATURES else "$NO_OPTIONAL_LIGATURES, $own")
+}
+
+/**
+ * The text's [own] font features, or [off] (its optional ligatures off too). A text view that [PicksLigatures] (every
+ * [GeckoCutText]: a cut label, a tile's, a glance line; a CSS block of text) takes [off] only while turning them off can
+ * change how its text looks
+ * ([optionalLigaturesMatter]), and picks again on every new text: Android 10's minikin keeps no shaped text in its cache
+ * for a paint with any feature settings, so a text measured and drawn under them is shaped again every time (S1 heavy,
+ * 2026-12-03: about 190 ms of the view's open, on HA's `letter-spacing: 0.1px` names). Any other text view takes [off]
+ * as it is. A TextWatcher can't do it for them: a text view with one keeps its text editable and lays it out
+ * dynamically, which doesn't ellipsize.
+ */
+private fun TextView.cssLigatures(own: String?, off: String?) {
+    if (this is PicksLigatures) {
+        (ligatureRule ?: CssLigatureRule(this).also { ligatureRule = it }).set(own, off)
+        return
+    }
+    // TextView compares the settings by reference, and lays the text out again on any new string.
+    if (off != fontFeatureSettings) fontFeatureSettings = off
+}
+
+/**
+ * A text view that picks its optional ligatures by its text ([cssLigatures]): it holds a [CssLigatureRule] once one is
+ * set, and calls [CssLigatureRule.pick] from its `onTextChanged` (null while TextView's constructor sets its text).
+ */
+interface PicksLigatures {
+    var ligatureRule: CssLigatureRule?
+}
+
+/** A text's [own] font features and the ones with its optional ligatures off, for [PicksLigatures]. */
+class CssLigatureRule(private val view: TextView) {
+    private var own: String? = null
+    private var off: String? = null
+
+    fun set(own: String?, off: String?) {
+        this.own = own
+        this.off = off
+        pick()
+    }
+
+    /** The features for [text] ([optionalLigaturesMatter]); a change lays the text out again, as TextView does. */
+    fun pick(text: CharSequence? = view.text) {
+        val want = if (off != own && optionalLigaturesMatter(text, view.typeface)) off else own
+        // TextView compares the settings by reference, and lays the text out again on any new string.
+        if (want != view.fontFeatureSettings) view.fontFeatureSettings = want
+    }
+}
+
+/**
+ * Whether turning optional ligatures off can change how [text] looks in [face]: in a face whose only ones are "fi" and
+ * "fl" ([VitroFonts.fiFlOnly]), only a text that has one; in any other face (cursive, a web font), any text.
+ */
+fun optionalLigaturesMatter(text: CharSequence?, face: Typeface?): Boolean {
+    if (text.isNullOrEmpty()) return false
+    if (!VitroFonts.fiFlOnly(face)) return true
+    for (i in 0 until text.length - 1) {
+        if (text[i] == 'f') {
+            val next = text[i + 1]
+            if (next == 'i' || next == 'l') return true
+        }
+    }
+    return false
+}
+
+/** A text's own font features, without the optional ligatures [cssFontFeatures] or [cssNoOptionalLigatures] put ahead of them. */
+private fun cssOwnFeatures(settings: String?): String? =
+    settings?.removePrefix(NO_OPTIONAL_LIGATURES)?.removePrefix(",")?.trim()?.takeIf { it.isNotEmpty() }
 
 /** [TextView.setCssLetterSpacing] for text drawn straight on a canvas. */
 fun Paint.setCssLetterSpacing(em: Float) {
     setCssText()
     letterSpacing = em
+    val features = cssFontFeatures(fontFeatureSettings, em)
+    if (features != fontFeatureSettings) fontFeatureSettings = features
+}
+
+/** The font features [cssFontFeatures] puts ahead of a text's own while its letter spacing isn't zero. */
+const val NO_OPTIONAL_LIGATURES = "'liga' 0, 'clig' 0"
+
+/**
+ * A text's font feature [settings] for a CSS letter spacing of [em]: with any spacing but zero, its optional
+ * ligatures off ([NO_OPTIONAL_LIGATURES]) ahead of the text's own settings, which still win where they name the same
+ * feature; with none, the text's own settings alone.
+ *
+ * Gecko turns `liga` and `clig` off whenever `letter-spacing` isn't zero, however small (gfxFont.cpp,
+ * `disableOptionalLigatures`), as CSS Text asks. Minikin turns them off only past 0.03 em (Android 10's
+ * LayoutCore.cpp), so HA's `letter-spacing: 0.1px` on a 16 px heading title (0.006 em), on a tile's or Mushroom's
+ * 14 px name and the card header's -0.012em all kept Roboto's "ffi": "Office" drew 1.3 CSS px narrower in Vitro than
+ * HA's 43.5 px, its "fi" 0.6 px narrower. Roboto's ligatures are `liga` only, so HA's text without spacing ligates on
+ * both engines alike.
+ */
+fun cssFontFeatures(settings: String?, em: Float): String? {
+    val own = cssOwnFeatures(settings)
+    return when {
+        em == 0f -> own
+        own == null -> NO_OPTIONAL_LIGATURES
+        else -> "$NO_OPTIONAL_LIGATURES, $own"
+    }
 }

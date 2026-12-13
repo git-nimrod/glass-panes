@@ -16,7 +16,7 @@ The flashing commands are the same as on Windows. Only the setup around them dif
 | Ubuntu | The **Ubuntu Desktop** download from [ubuntu.com/download/desktop](https://ubuntu.com/download/desktop) (an `.iso` file) |
 | A way to write it | Ubuntu's own guide: [Create a bootable USB stick on Windows](https://ubuntu.com/tutorials/create-a-usb-stick-on-windows) (it uses Rufus) |
 | A data micro-USB cable | Many cables only charge. This is the most common reason nothing shows up |
-| The images | `system.img`, `userdata.sparse` and `SHA256SUMS` from the [lemon glass panes 2AO release](https://github.com/git-nimrod/glass-panes/releases/tag/lemonglass-panes-2ao-v1.0.1226) |
+| The images | `system.img`, `userdata.sparse` and `SHA256SUMS` from the [lemon glass panes 2AO release](https://github.com/git-nimrod/glass-panes/releases/tag/lemonglass-panes-2ao-v1.2.1209) |
 | The project ADB key | `adbkey` and `adbkey.pub` from [`mirror-app/android/project-key/`](../../mirror-app/android/project-key/) |
 
 ## 1. Start Ubuntu from the USB stick
@@ -42,7 +42,7 @@ sudo apt install -y adb fastboot scrcpy
 
 ## 3. Download and check the images
 
-Download the three files from the [lemon glass panes 2AO release](https://github.com/git-nimrod/glass-panes/releases/tag/lemonglass-panes-2ao-v1.0.1226) with the web browser (they land in `Downloads`). Then:
+Download the three files from the [lemon glass panes 2AO release](https://github.com/git-nimrod/glass-panes/releases/tag/lemonglass-panes-2ao-v1.2.1209) with the web browser (they land in `Downloads`). Then:
 
 ```bash
 cd ~/Downloads

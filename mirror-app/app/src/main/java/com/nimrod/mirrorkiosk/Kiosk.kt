@@ -27,6 +27,9 @@ object Kiosk {
     @Volatile var lastFinishedMs = 0L      // when a page load last finished, well or badly. A load started after this has not ended yet
     @Volatile var shownPane = ""           // the pane the player last said it is showing
     @Volatile var browserBoxes = 0         // browser boxes on the native pane now showing (0 on the web engine or with none)
+    @Volatile var boxesPaused = 0          // widgets on the native pane now showing that would need a browser box, skipped for memory
+    @Volatile var criticalRounds = 0       // MemoryWatch rounds in a row at critical memory
+    @Volatile var skipBoxes = false        // memory has stayed critical: the next pane skips its browser boxes (MemoryWatch.skipBoxes)
     @Volatile var bootId = 0               // counts every start of the app, kept across restarts and power cycles
     val pair = PairLogic()                 // the code shown while the mirror is not set up (see PairLogic)
     val boot = BootTimeline { mono() }     // the steps of this start, for the loading bar and /status
@@ -196,6 +199,7 @@ object Kiosk {
      *   presence_enabled    whether camera presence is switched on, so readings can be compared with and without
      *   trim_level          Android's last "free memory" level for this app (getMyMemoryState; 15 = RUNNING_CRITICAL), app 1.2.1+
      *   browser_boxes       browser boxes on the pane now showing, so a blank dashboard card can be tied to memory (issue #32)
+     *   boxes_paused        widgets on that pane shown as paused instead of in a browser box, because memory stayed critical
      * "pss" is the memory a process really holds, with shared pages divided between the processes using them.
      */
     fun memoryJson(ctx: Context): String {
@@ -236,6 +240,7 @@ object Kiosk {
             "\"processes\":[$list]," +
             "\"trim_level\":$trim," +
             "\"browser_boxes\":$browserBoxes," +
+            "\"boxes_paused\":$boxesPaused," +
             "\"presence_enabled\":$presenceOn}"
     }
 }

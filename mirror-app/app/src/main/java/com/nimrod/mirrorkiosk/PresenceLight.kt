@@ -29,12 +29,18 @@ object PresenceLight {
     /** How far apart the steps of a walk-up rise are (about 30 a second). */
     const val RISE_STEP_MS = 33L
 
-    /** The light part-way through a rise from start to end over ms, when someone walks up and Home Assistant's Fade in is set
-     *  (ease-out: quick at first, gentle at the end). Same curve as the Linux kiosk (agent.py ramp_level). */
+    /** The light part-way through a rise from start to end over ms, when someone walks up and Home Assistant's Fade in is set.
+     *  Even to the eye (Dec 11, 2026): eased in and out along perceived lightness (about the cube root of the light), then turned
+     *  back into light, so half time is an eighth of the light. The old ease-out reached half the light in a fifth of the time and
+     *  looked like the screen snapping on. Same curve as the Linux kiosk (agent.py ramp_level). */
     fun rise(start: Float, end: Float, elapsedMs: Long, ms: Int): Float {
         if (ms <= 0 || elapsedMs >= ms) return end
-        val t = (elapsedMs.toFloat() / ms).coerceAtLeast(0f)
-        val left = 1f - t
-        return start + (end - start) * (1f - left * left * left)
+        if (elapsedMs <= 0) return start
+        val t = elapsedMs.toFloat() / ms
+        val e = t * t * (3f - 2f * t)
+        val a = Math.cbrt((start.coerceAtLeast(0f) / 100f).toDouble()).toFloat()
+        val b = Math.cbrt((end.coerceAtLeast(0f) / 100f).toDouble()).toFloat()
+        val l = a + (b - a) * e
+        return 100f * l * l * l
     }
 }

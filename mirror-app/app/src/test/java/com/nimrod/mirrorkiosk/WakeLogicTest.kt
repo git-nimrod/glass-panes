@@ -2,6 +2,8 @@ package com.nimrod.mirrorkiosk
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -10,7 +12,7 @@ class WakeLogicTest {
     private val assets = listOf(File("src/main/assets/wakeword"), File("app/src/main/assets/wakeword")).first { it.isDirectory }
 
     @Test fun theTableMatchesTheBundledModelFiles() {
-        for (m in WakeLogic.MODELS) {
+        for (m in WakeLogic.BUNDLED) {
             val json = File(assets, m.id + ".json").readText()
             assertTrue(json.contains("\"wake_word\": \"" + m.phrase + "\""))
             assertTrue(json.contains("\"probability_cutoff\": " + m.cutoff.toString()))
@@ -46,5 +48,45 @@ class WakeLogicTest {
         val e = WakeLogic.Detector(0.85f, 5)
         for (p in listOf(0.9f, 0.9f, 0.9f, 0.9f, 0.5f)) assertFalse(e.add(p, 0))   // average 0.82: not enough
         assertTrue(e.peak > 0.8f)
+    }
+
+    @Test fun aCustomModelJoinsTheListAndLeavesIt() {
+        try {
+            assertEquals(WakeLogic.BUNDLED.map { it.id }, WakeLogic.MODELS.map { it.id })
+            val m = WakeLogic.customModel(" Hey Mirror ", 0.97f, 5, null)
+            assertNotNull(m)
+            WakeLogic.custom = m
+            assertEquals(listOf("okay_nabu", "hey_jarvis", "hey_mycroft", "custom"), WakeLogic.MODELS.map { it.id })
+            val c = WakeLogic.model("custom")
+            assertTrue(c.custom)
+            assertEquals("Hey Mirror", c.phrase)
+            assertEquals(listOf("en"), c.languages)
+            WakeLogic.custom = null
+            assertEquals("okay_nabu", WakeLogic.model("custom").id)         // removed: back to the default
+        } finally {
+            WakeLogic.custom = null
+        }
+    }
+
+    @Test fun customRequestsAreChecked() {
+        assertNull(WakeLogic.customProblem("Hey Mirror", 0.97f, 5, null, 60_000))
+        assertNull(WakeLogic.customProblem("Okay mirror-mirror", 0.5f, 1, "en", WakeLogic.CUSTOM_MAX_BYTES.toLong()))
+        assertNotNull(WakeLogic.customProblem("", 0.97f, 5, null, 60_000))
+        assertNotNull(WakeLogic.customProblem("   ", 0.97f, 5, null, 60_000))
+        assertNotNull(WakeLogic.customProblem("Hey \"Mirror\"", 0.97f, 5, null, 60_000))         // goes into JSON and the select
+        assertNotNull(WakeLogic.customProblem("x".repeat(41), 0.97f, 5, null, 60_000))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", null, 5, null, 60_000))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", 1f, 5, null, 60_000))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", 0.2f, 5, null, 60_000))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", Float.NaN, 5, null, 60_000))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", 0.97f, 0, null, 60_000))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", 0.97f, 21, null, 60_000))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", 0.97f, null, null, 60_000))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", 0.97f, 5, "EN-us", 60_000))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", 0.97f, 5, null, 0))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", 0.97f, 5, null, -1))
+        assertNotNull(WakeLogic.customProblem("Hey Mirror", 0.97f, 5, null, WakeLogic.CUSTOM_MAX_BYTES + 1L))
+        assertNull(WakeLogic.customModel(null, 0.97f, 5, null))
+        assertNull(WakeLogic.customModel("Hey Mirror", 0f, 5, null))                   // nothing saved: no custom model
     }
 }

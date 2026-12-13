@@ -4,6 +4,7 @@
 
 package dev.glassworks.engine.vitro.cards
 
+import dev.glassworks.engine.vitro.data.HaChange
 import dev.glassworks.engine.vitro.data.HaRelease
 import android.graphics.Paint
 import android.view.Gravity
@@ -13,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import dev.glassworks.engine.vitro.data.HaText
 import dev.glassworks.engine.vitro.ui.VitroCardContext
+import dev.glassworks.engine.vitro.ui.PausableTimer
 import dev.glassworks.engine.vitro.ui.VitroFonts
 import dev.glassworks.ui.Inter
 import org.json.JSONArray
@@ -20,6 +22,7 @@ import org.json.JSONObject
 import java.util.Calendar
 import kotlin.math.ceil
 import kotlin.math.max
+import dev.glassworks.engine.vitro.ui.guardedRunnable
 
 /**
  * HA's `ha-more-info-history` (frontend 20261125.1), the history section of a More Info dialog (#885):
@@ -84,12 +87,22 @@ internal class MoreInfoHistoryView(
         subscribeHistory(generation)
     }
 
-    /** `_setUpdateTimer`: statistics are fetched again, a state history's window follows the clock. */
-    private val tick: Runnable = object : Runnable {
-        override fun run() {
-            if (statistics != null) fetchStatistics(generation) else if (stateHistory != null) render()
-            ctx.main.postDelayed(this, MINUTE_MS)
-        }
+    /**
+     * `_setUpdateTimer`: statistics are fetched again, a state history's window follows the clock. It waits while the
+     * dialog isn't shown (the screen off, HA's frontend in front: [onVisibilityChanged]), and runs at once as it shows
+     * if a minute went by meanwhile.
+     */
+    private val tick: PausableTimer = PausableTimer(ctx.main) {
+        if (statistics != null) fetchStatistics(generation) else if (stateHistory != null) render()
+        tick.schedule(MINUTE_MS)
+    }
+
+    /** Whether the minute's update is posted (tests: nothing is while the dialog isn't shown). */
+    internal val tickPosted: Boolean get() = tick.isPosted
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        tick.setPaused(!isShown)
     }
 
     init {
@@ -114,7 +127,7 @@ internal class MoreInfoHistoryView(
             paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
             isClickable = true
             isFocusable = true
-            setOnClickListener { onShowMore(showMoreHref(ctx.now())) }
+            setOnGuardedClick { onShowMore(showMoreHref(ctx.now())) }
         }
         line(showMore, HaText.ui("ui.dialogs.more_info_control.show_more"), 14f, 1.6f)
         header.addView(showMore, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -147,7 +160,7 @@ internal class MoreInfoHistoryView(
         historyMode = false
         generation++
         prepareGeneration++
-        ctx.main.removeCallbacks(tick)
+        tick.cancel()
         pendingDeadline?.let(ctx.main::removeCallbacks)
         pendingDeadline = null
         unsubscribe?.invoke()
@@ -170,8 +183,7 @@ internal class MoreInfoHistoryView(
         } else {
             subscribeHistory(gen)
         }
-        ctx.main.removeCallbacks(tick)
-        ctx.main.postDelayed(tick, MINUTE_MS)
+        tick.schedule(MINUTE_MS)
     }
 
     /**
@@ -278,7 +290,8 @@ internal class MoreInfoHistoryView(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w == oldw) return
-        if (statistics != null) post { renderStatistics() } else if (stateHistory != null) post { render() }
+        if (statistics != null) post(guardedRunnable("update") { renderStatistics() })
+        else if (stateHistory != null) post(guardedRunnable("update") { render() })
     }
 
     /** `statistics-chart` with `hide-legend` and the statistic's own unit, sampled for the chart's width off the main thread. */
@@ -303,7 +316,7 @@ internal class MoreInfoHistoryView(
             minYAxis = null,
             maxYAxis = null,
             fitYData = false,
-            since202612 = HaRelease.is202612(ctx.haConfig()),
+            since202612 = HaRelease.has(HaChange.GRAPH_DOWN_SAMPLING, ctx.haConfig()),
         )
         val w = chartWidthCss().toFloat()
         val gen = ++prepareGeneration
@@ -364,7 +377,7 @@ internal class MoreInfoHistoryView(
             drawn = chart
         }
         for (spec in specs) {
-            val padded = LineChartSpec(spec.lines, spec.xMin, spec.xMax, spec.unit, spec.heightCss, false, null, null, padding)
+            val padded = LineChartSpec(spec.lines, spec.xMin, spec.xMax, spec.unit, spec.heightCss, false, null, null, padding, windowStart = spec.windowStart)
             val host = LineChartHost(ctx, padded)
             charts.addView(historyEntry(ctx, host, timeline = false, first = index++ == 0))
             drawn = drawn ?: host.chart

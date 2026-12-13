@@ -27,14 +27,14 @@ class PresenceLightTest {
         assertEquals(100, PresenceLight.shown(100, 250, true))           // a bad away level is held to 0-100
     }
 
-    @Test fun theWalkUpRiseEasesOutAndEndsAtTheTarget() {
+    @Test fun theWalkUpRiseLooksEvenAndEndsAtTheTarget() {
         assertEquals(5f, PresenceLight.rise(5f, 70f, 0, 1000), 0.001f)
         assertEquals(70f, PresenceLight.rise(5f, 70f, 1000, 1000), 0.001f)
         assertEquals(70f, PresenceLight.rise(5f, 70f, 5000, 1000), 0.001f)
         assertEquals("no fade = at once", 70f, PresenceLight.rise(5f, 70f, 10, 0), 0.001f)
         val half = PresenceLight.rise(0f, 100f, 500, 1000)
-        assertTrue("ease-out: more than half way at half time", half > 50f && half < 100f)
-        assertEquals("the same curve as the Linux kiosk", 87.5f, half, 0.001f)
+        assertEquals("half way to the eye is an eighth of the light, the same curve as the Linux kiosk", 12.5f, half, 0.01f)
+        assertTrue("no snap on: a fifth of the way in it is still dim", PresenceLight.rise(0f, 100f, 200, 1000) < 3f)
     }
 
     @Test fun brightnessNowIsZeroWhileTheScreenIsOff() {

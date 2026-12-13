@@ -4,6 +4,7 @@
 // one the widget has always read, converted by checkTest() / withTest() in conditions.js.
 
 import { checkTest, checkWindow, withTest, describeCheck } from '../player/conditions.js';
+import { h, icon } from './dom.js';
 
 const TESTS = [['is', 'is'], ['is_not', 'is not'], ['above', 'is above'], ['below', 'is below'], ['unavailable', 'is unavailable or unknown']];
 
@@ -18,11 +19,10 @@ export function tidyCheck(k) {
 }
 
 /**
- * ctx = { h, icon, checks (the slot's list), friendly(id), edit(fn: (list) => void), add() }
+ * ctx = { checks (the slot's list), friendly(id), edit(fn: (list) => void), add() }
  * `edit` hands over a copy of the list of check objects; whatever the function leaves in it is saved.
  */
 export function warningsEditor(ctx) {
-  const { h, icon } = ctx;
   const list = (ctx.checks || []).map(asCheck);
   const root = h('div', { class: 'warnings' });
   list.forEach((k, i) => {

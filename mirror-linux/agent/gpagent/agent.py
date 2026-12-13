@@ -14,26 +14,25 @@ import subprocess
 import threading
 import time
 from typing import Any, Callable
-from urllib.parse import urlsplit
 
-from . import APP, VERSION, recovery, system
+from . import APP, VERSION, ha, recovery, system
 from .alive import AliveReport
 from .audio import AudioPlayer
 from .button import Button
 from .cast import CastPlayer, CastServer
 from .esphome import EspServer
 from .gestures import Gestures
+from .music import MusicPlayer
 from .boot import BootTimeline, mono_ms
 from .eventlog import EventLog
 from .pairing import Pairing
 from .paths import Paths
-from .presence import Presence, http_post
+from .presence import Presence
 from .settings import Settings
 from .update import Updater
 from .video import VideoPlayer, wayland_socket
 
-HEARTBEAT_EVERY_S = 30          # the player's beat (player.js)
-QUIET_AFTER_S = 95              # three missed beats = the page is not working
+QUIET_AFTER_S = 95              # three missed beats (the player beats every 30 s, player.js) = the page is not working
 
 KIOSK_API = 1
 # The kiosk API's required calls (custom_components/glass_panes/schema/kiosk_api.json). Optional ones are added in capabilities()
@@ -44,12 +43,20 @@ RAMP_STEP_MS = 33               # the light rises in steps this far apart (about
 
 
 def ramp_level(start: float, end: float, elapsed_ms: float, ms: float) -> float:
-    """The light level part-way through a rise from start to end over ms (ease-out: quick at first, gentle at the end). Same curve
-    as the Android app (PresenceLight.ramp)."""
+    """The light level part-way through a rise from start to end over ms. Same curve as the Android app (PresenceLight.rise).
+
+    Even to the eye, not to the meter (Dec 11, 2026: "screen fade-in doesn't work" on a Mirror 1.1). The old ease-out reached half the
+    light in a fifth of the time, and the eye sees half the light as most of the way there, so a 1 s fade looked like the screen
+    snapping on. Now the rise is eased in and out along perceived lightness (about the cube root of the light), then turned back
+    into light: half time is an eighth of the light, which looks half way."""
     if ms <= 0 or elapsed_ms >= ms:
         return end
-    t = max(0.0, elapsed_ms / ms)
-    return start + (end - start) * (1 - (1 - t) ** 3)
+    if elapsed_ms <= 0:
+        return start
+    t = elapsed_ms / ms
+    e = t * t * (3 - 2 * t)                                        # smoothstep: gentle start and end
+    a, b = (max(0.0, start) / 100) ** (1 / 3), (max(0.0, end) / 100) ** (1 / 3)
+    return 100 * (a + (b - a) * e) ** 3
 
 
 def has_tool(name: str) -> bool:
@@ -104,18 +111,20 @@ class Agent:
         self.presence.on_change = self._someone_there
         self.gestures = Gestures(self.settings, now, log=self.log)
         self.presence.gestures = self.gestures
+        self.gestures.setup.on_running = self.camera_rate_changed     # a setup wants every frame while it runs
         self.audio = AudioPlayer(self.settings, self.log)
         self.video = VideoPlayer(self.settings, self.log, on_playing=self._video_playing)
         self.cast = CastPlayer(self.log, before_play=self._before_cast)
         self.cast_server = CastServer(self.settings, self.cast, self.log, self.display_name, VERSION)
-        self.alive_report = AliveReport(self, http_post)
-        self.button = Button(self, http_post)
+        self.alive_report = AliveReport(self, ha.post_webhook)
+        self.button = Button(self, paths.button_socket)
         self.updater = Updater(paths.app_dir, paths.release_key, VERSION, self.log, self.restart_everything)
         self.esp = EspServer(self)
+        self.music = MusicPlayer(self.settings, paths.state_dir, paths.sendspin, self.log, now)
         self.log("started", f"{APP} {VERSION}")
 
     def capabilities(self) -> list[str]:
-        caps = list(REQUIRED) + ["recovery"]
+        caps = list(REQUIRED) + ["recovery", "boot_screen"]
         if self.backlight.available():
             caps.append("screen")
         if self._camera() and (self._tool("ffmpeg") or _has_opencv()):
@@ -125,6 +134,9 @@ class Agent:
             caps.append("presence_external")        # Home Assistant's own presence sensor counts too (a room too dark for the camera)
             caps.append("swipes")                   # swipe between panes, from the same camera numbers (gestures.py)
             caps.append("gesture_tuning")           # arm/hand swipes on or off, sensitivity, how the camera is turned (/gesture/tune)
+            caps.append("gesture_setup")            # one sweep at a time, led by Home Assistant's setup screen (gesture_setup.py)
+        if self.button.available():
+            caps.append("button")                   # the bottom button's actions (/button) and its Gesture events
         if self._tool("mpv"):
             caps.append("audio")
             caps.append("cast")                     # a video, song or picture full screen (/cast/play), and FCast from phones
@@ -140,6 +152,8 @@ class Agent:
             caps.append("screen_capture")           # a picture of the screen (grim on the kiosk's Wayland screen), never the camera
         if self.updater.can_install():
             caps.append("app_update")
+        if self.music.available():
+            caps.append("music_player")             # Music Assistant's own speaker protocol, Sendspin (music.py)
         caps += self.esp.capabilities()
         return caps
 
@@ -151,17 +165,48 @@ class Agent:
         transform = self.ROTATIONS.get(value)
         if transform is None:
             return False, "use auto, portrait, portrait_reverse, landscape or landscape_reverse"
+        was_wide = self.orientation().startswith("landscape")
         try:
             (self.paths.state_dir / "transform").write_text(transform + "\n", encoding="utf-8")
         except OSError as e:
             return False, "could not save it (" + type(e).__name__ + ")"
         screen = wayland_socket()
         output = os.environ.get("GP_OUTPUT", "LVDS-1")
+        turned = False
         if screen is not None and self._tool("wlr-randr"):
             env = dict(os.environ, XDG_RUNTIME_DIR=screen[0], WAYLAND_DISPLAY=screen[1])
-            subprocess.run(["wlr-randr", "--output", output, "--transform", transform], env=env, capture_output=True, timeout=10, check=False)
+            done = subprocess.run(["wlr-randr", "--output", output, "--transform", transform], env=env, capture_output=True, timeout=10, check=False)
+            turned = done.returncode == 0
         self.log("settings", "rotation " + value)
+        if not turned:
+            # No way onto cage's screen from here: gp-agent.service before ProtectHome=read-only hides /run/user, where its socket
+            # is. Start the kiosk again instead, so kiosk-session.sh turns it from the file saved above (a few seconds of black).
+            self.restart_browser("rotation " + value + " applied by starting the kiosk again")
+        elif was_wide != value.startswith("landscape"):
+            # Turned between tall and wide: cage turns the screen, but Chromium keeps the window size it started with, so the page
+            # would stay cropped to the middle. Starting the kiosk again gives it a window the new shape (a few seconds of black).
+            # Flipping upside down keeps the shape and needs none of this.
+            self.restart_browser("rotation " + value + ": the kiosk starts again for the new screen shape")
         return True, ""
+
+    def orientation(self) -> str:
+        """Which way up the picture is, worked out as kiosk-session.sh does it: the transform Home Assistant chose wins, then
+        GP_TRANSFORM in /etc/default/glass-panes-kiosk, then the kiosk's own 90 (portrait). For /status."""
+        transform = ""
+        try:
+            transform = (self.paths.state_dir / "transform").read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
+        if not transform:
+            try:
+                for line in self.paths.kiosk_defaults.read_text(encoding="utf-8").splitlines():
+                    name, _, value = line.strip().partition("=")
+                    if name == "GP_TRANSFORM":
+                        transform = value.strip().strip("\"'")
+            except OSError:
+                pass
+        names = {"90": "portrait", "270": "portrait_reverse", "normal": "landscape", "0": "landscape", "180": "landscape_reverse"}
+        return names.get(transform, "portrait")
 
     def camera_rate_changed(self) -> None:
         """Swipes went on or off: the ffmpeg camera reader picks its frame rate when it starts, so it starts again (OpenCV needs nothing)."""
@@ -186,11 +231,7 @@ class Agent:
 
     def display_name(self) -> str:
         """"Lemon Glass Panes <display>" from the page address (?display=), else "Lemon Glass Panes mirror": what phones list when casting."""
-        try:
-            from urllib.parse import parse_qs
-            d = (parse_qs(urlsplit(self.settings.get("url") or "").query).get("display") or [""])[0]
-        except ValueError:
-            d = ""
+        d = ha.display_of(self.settings.get("url") or "") or ""
         d = "".join(c for c in d.replace("_", " ") if c.isalnum() or c in " -").strip()
         return ("Lemon Glass Panes " + (d or "mirror"))[:60]
 
@@ -236,14 +277,15 @@ class Agent:
     def paired(self) -> bool:
         return bool(self.settings.get("url"))
 
+    def pairing_open(self) -> bool:
+        """The pairing screen is up: nothing paired yet, or `pairing` set on the mirror to pair it again (the Android app's rule,
+        MainActivity: url empty or pairing). Without the second half, `glass-panes set pairing on` let /pair in but kept showing the
+        old Home Assistant's page, so a mirror whose Home Assistant was lost could never show a code again (Discord, Dec 13)."""
+        return not self.paired() or bool(self.settings.get("pairing"))
+
     def page_origin(self) -> str:
         """scheme://host:port of the saved page address ('' when none). Only this origin may call us from a browser."""
-        url = self.settings.get("url") or ""
-        try:
-            u = urlsplit(url)
-        except ValueError:
-            return ""
-        return f"{u.scheme}://{u.netloc}" if u.scheme and u.netloc else ""
+        return ha.origin_of(self.settings.get("url") or "")
 
     def start_url(self) -> str | None:
         """Where Chromium should go: the player with the login after '#t=' (the page reads it once and strips it). None = not paired."""
@@ -254,16 +296,31 @@ class Agent:
             self.page_started_ms = self.now()
         return f"{url}#t={token}" if token else url
 
+    def boot_screen_json(self) -> dict[str, Any]:
+        return {"logo": bool(self.settings.get("boot_logo"))}
+
+    def boot_state(self) -> dict[str, Any]:
+        """What the start-up screen (bootpage.py) shows now, and `go`: the player's address once the network is up (the page then
+        moves on). Only for the page on the mirror itself: `go` carries the display's login."""
+        b = self.boot
+        go = self.start_url() if not self.pairing_open() and b.seconds_to("network") >= 0 else None
+        slow = b.stuck()
+        return {"ok": True, "logo": bool(self.settings.get("boot_logo")), "percent": b.percent(), "slow": slow,
+                "line": b.problem_line() if slow else "", "go": go}
+
     def write_browser_policy(self) -> None:
         """Chromium may open only the agent's own pages and the paired Home Assistant (the Android app's Origins.kt rule: the browser
         engine gets no more security fixes there; here it does, but a kiosk still has no business anywhere else). Autoplay is allowed
         for the same two. Chromium reads this when it starts, and pairing restarts it."""
         allowed = ["http://127.0.0.1:8099"] + ([self.page_origin()] if self.page_origin() else [])
-        # The player (on Home Assistant's address) calls this agent on 127.0.0.1. Chromium's "Private Network Access" rules can block
-        # a page from a home-network address calling the device itself; allow it for the paired Home Assistant only. The agent also
-        # answers the matching preflight (server.py do_OPTIONS).
+        # The player (on Home Assistant's address) calls this agent on 127.0.0.1, and Home Assistant itself is on the home network.
+        # Chromium's Local Network Access rules block that unless allowed: allow it for these two only. The rules were renamed over
+        # time, so every name is written (Chromium ignores names it doesn't know): the old Private Network Access one, the first Local
+        # Network Access one, and the current split into local network and loopback (public issue #51: an HTTPS Home Assistant was
+        # blocked until the last two were set). The agent also answers the matching preflight (server.py do_OPTIONS).
         policy = {"URLBlocklist": ["*"], "URLAllowlist": allowed, "AutoplayAllowlist": allowed,
-                  "InsecurePrivateNetworkRequestsAllowedForUrls": allowed,
+                  "InsecurePrivateNetworkRequestsAllowedForUrls": allowed, "LocalNetworkAccessAllowedForUrls": allowed,
+                  "LocalNetworkAllowedForUrls": allowed, "LoopbackNetworkAllowedForUrls": allowed,
                   "DefaultNotificationsSetting": 2, "PasswordManagerEnabled": False, "TranslateEnabled": False}
         try:
             self.paths.browser_policy.parent.mkdir(parents=True, exist_ok=True)
@@ -391,15 +448,17 @@ class Agent:
             "blocked_loads": 0,
             "brightness": int(self.settings.get("brightness")),        # the level asked for (-1 = default)
             "brightness_now": self.light_now() if self.backlight.available() else -1,   # what the screen shows right now
-            "orientation": "portrait",
+            "orientation": self.orientation(),
             "video": self.video.refresh() if self.video.available() else "unsupported",
             "update": self.updater.json(),
             "button": self.button.json(),
             "esphome": self.esp.json(),
+            "music": self.music.json() if self.music.available() else None,
             "screen": {"on": self.screen_on(), "off_ready": self.backlight.available(),
                        "follows_presence": bool(self.settings.get("presence_screen")), "dimmed": self.dimmed_for_nobody()},
             "pane": self.shown_pane,
             "boot": self.boot.json(self.boot_id),
+            "boot_screen": self.boot_screen_json(),
             "recovery": self.recovery_json(),
             "alive_report": self.alive_report.last,
             "presence": self.presence.json(),
@@ -417,13 +476,14 @@ class Agent:
             self.alive_report.maybe_send()
         except Exception as e:                # noqa: BLE001
             self.log("alive_error", type(e).__name__)
+        self.music.tick()                     # the Music Assistant player runs whether or not a page is paired
         if (now - self.boot.started_ms) > 120_000:
             self.updater.mark_good()          # this version has run for two minutes: it is no longer on trial
         if self.boot.seconds_to("network") < 0 and self._address():
             self.boot.reach("network")
             self.log("network_up")
-        if not self.paired() or now < self.next_try_ms:
-            return
+        if self.pairing_open() or now < self.next_try_ms:
+            return                            # the pairing screen sends no heartbeat: nothing to watch
         timeout = int(self.settings.get("load_timeout_s"))
         with self.lock:
             started, alive = self.page_started_ms, self.last_alive_ms

@@ -26,7 +26,33 @@ The mirror's page (open **Lemon Glass Panes** in the sidebar, then the gear on t
 
 ## Music Assistant
 
-Music Assistant can play to Home Assistant media players. In Music Assistant, enable the **Home Assistant players** provider and pick the mirror's **Speaker**. Spotify, Plex and the other services you added to Music Assistant then play on the mirror through it.
+There are two ways. The **Music Assistant player** is the better one when your mirror has it: Music Assistant plays to the mirror as one of its own speakers, in step with your other Music Assistant speakers, so you can group the mirror with the kitchen and hear the same song at the same moment. The Speaker route works with every mirror app, but plays on its own, out of step with any group.
+
+### The Music Assistant player
+
+Needs the Mirror app 1.3.0 (2AO) or the Linux kiosk 0.1.4 (VPY), and Music Assistant 2.10.7 or newer on the same network. The 2AO mirror also needs Home Assistant 2026.11 or newer to pair by itself.
+
+On the VPY mirror, add the player once over SSH, from the kiosk's folder (it needs the internet and about 150 MB): `sudo sh install.sh --music`. Mirror images made after this feature already have it.
+
+1. Turn on **Music Assistant player** on the mirror's device (**Settings > Devices & services > Lemon Glass Panes**, then the mirror's device), or on the mirror's page in the builder under **Speaker and voice**. It is off until you do.
+2. **2AO mirror:** add the mirror to Home Assistant's **ESPHome** integration if it isn't there yet: a **Discovered** card shows up under **Settings > Devices & services**; click **Add**. This is how Home Assistant hands Music Assistant the mirror's pairing key, so Music Assistant pairs with it by itself. If you already use the mirror's voice assistant or Bluetooth proxy, it is there already.
+   **VPY mirror:** the first time Music Assistant connects, it asks for a pairing code. The code shows on the mirror's page under the switch (and in the switch's `pairing_code` attribute); type it into Music Assistant.
+3. In Music Assistant, the mirror shows up as a player named after your mirror. Play to it, or add it to a group.
+
+The switch's **state** attribute, and the line under it on the mirror's page, say where it stands: looking for Music Assistant, waiting to be paired, ready, or playing.
+
+Good to know:
+
+- The 2AO mirror finds Music Assistant on the network by itself, or tries port 8927 on your Home Assistant host. Music Assistant needs to run on the same network, with that port reachable.
+- The mirror finds Music Assistant, or Music Assistant finds the mirror, on the network by itself. On the VPY mirror, Music Assistant connects to the mirror's port 8928.
+- On the 2AO mirror, while the voice assistant listens or answers, or the Speaker plays an announcement, the music goes quiet and comes back in step with its group. The VPY mirror doesn't do this yet.
+- Music Assistant sets this player's volume itself. The Speaker's volume slider doesn't change it.
+- On the 2AO mirror the music arrives as plain PCM, about 1.5 Mbit/s on Wi-Fi while it plays.
+- If you reset or reflash the mirror, Music Assistant sees a new player. Delete the old one in Music Assistant (**Settings > Players**).
+
+### Through the Speaker
+
+Music Assistant can also play to Home Assistant media players. In Music Assistant, enable the **Home Assistant players** provider and pick the mirror's **Speaker**. Spotify, Plex and the other services you added to Music Assistant then play on the mirror through it.
 
 Lemon Glass Panes does not sign in to any music service, and Plexamp and Spotify Connect are not built into the mirror.
 

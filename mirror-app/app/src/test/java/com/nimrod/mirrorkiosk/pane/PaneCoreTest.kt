@@ -199,6 +199,62 @@ class PaneCoreTest {
         assertEquals("ang-day", PaneDashboard.cleanPath("/ang-day/"), "slashes at the ends go, like the player")
     }
 
+    @Test fun oneHomeAssistantCardIsDrawnByVitroAsAPanelView() {
+        org.junit.Assume.assumeTrue("the public default font (Roboto)", PaneExtras.DEFAULT_FONT == null)
+        fun with(o: String) = NativeSupport.problem(Json.parse("""{"widgets":[{"id":"k","type":"ha_card","x":0,"y":0,"w":1000,"h":600,"options":$o}]}""").obj())
+        assertNull(with("""{"card":{"type":"custom:mushroom-entity-card","entity":"light.desk"},"zoom":1.5,"fit":true,"transparent":true,"dark":true,"source":"dashboard-mirror/home"}"""))
+        assertTrue("no card picked", with("""{}""") != null)
+        assertTrue("a card without a type", with("""{"card":{"entity":"light.desk"}}""") != null)
+        assertTrue("an option the native card does not know", with("""{"card":{"type":"tile"},"shiny":1}""") != null)
+        val dash = PaneDashboard.cardDashboard(Json.parse("""{"card":{"type":"custom:button-card","template":"big"},"theme":"noctis",
+            "templates":{"button_card_templates":{"big":{"size":"80%"}},"decluttering_templates":{"x":{}}}}""").obj())!!
+        val view = (dash["views"] as List<*>).single().obj()
+        assertEquals("panel", view["type"], "one card, the whole width")
+        assertEquals("custom:button-card", (view["cards"] as List<*>).single().obj()["type"], "the card as it came")
+        assertEquals("noctis", view["theme"], "the widget's theme on the view")
+        assertEquals(setOf("big"), dash["button_card_templates"].obj().keys, "button-card's templates where it looks for them")
+        assertTrue("decluttering-card isn't native: its templates are not passed", "decluttering_templates" !in dash)
+        assertNull(PaneDashboard.cardDashboard(Json.parse("""{"card":{}}""").obj()))
+    }
+
+    @Test fun aSquareCardTooTallEvenAtTheSmallestZoomIsMadeNarrowerAsThePlayerDoes() {
+        val min = PaneDashboard.MIN_FIT
+        assertEquals(0.98f * 600 / 900, PaneDashboard.narrowNext(1f, 0, 900, min, 600)!!, 0.001f)            // 900 px in a 600 px box
+        assertNull(PaneDashboard.narrowNext(1f, 0, 900, 1.2f, 600))                                          // a bigger zoom fit: nothing to do
+        assertNull(PaneDashboard.narrowNext(1f, 0, 590, min, 600))                                           // it fits
+        assertEquals(0.33f, PaneDashboard.narrowNext(0.4f, 900, 850, min, 300)!!, 0.001f)                   // never under a third
+        assertNull(PaneDashboard.narrowNext(0.33f, 900, 850, min, 300))                                      // a third already: leave it
+        assertEquals(1f, PaneDashboard.narrowNext(0.6f, 900, 905, min, 600)!!, 0f)                           // narrower made it no shorter: full width
+    }
+
+    @Test fun weatherParticlesAreNative() {
+        org.junit.Assume.assumeTrue("the public default font (Roboto)", PaneExtras.DEFAULT_FONT == null)
+        fun with(o: String) = NativeSupport.problem(Json.parse("""{"widgets":[{"id":"fx","type":"weather_particles","x":0,"y":0,"w":1080,"h":1920,"options":$o}]}""").obj())
+        assertNull(with("""{"effect":"auto","amount":"heavy","speed":"fast","slant":12,"lightning":false,"color":"#ffffff","opacity":60,"ground":true,
+            "blowing":"seasonal","hemisphere":"south","sway":true,"frost":true}"""))
+        assertTrue("an option the native widget does not know", with("""{"shiny":1}""") != null)
+    }
+
+    @Test fun customCardsVitroHasNoNativeVersionOfShareFourIslandPagesOnTheMirror() {
+        // real HACS cards as people's dashboards hold them: apexcharts-card and power-flow-card-plus have no native version (island
+        // pages), Mushroom and mini-graph-card do, and a stack Vitro draws natively counts the islands inside it
+        val dash = dev.glassworks.engine.vitro.model.LovelaceParser.parseDashboard(org.json.JSONObject("""{"views":[{"cards":[
+            {"type":"custom:apexcharts-card","series":[{"entity":"sensor.grid_power"}]},
+            {"type":"custom:power-flow-card-plus","entities":{"grid":{"entity":"sensor.grid_power"},"solar":{"entity":"sensor.solar_power"}}},
+            {"type":"custom:mushroom-light-card","entity":"light.desk"},
+            {"type":"custom:mini-graph-card","entities":["sensor.outside_temperature"]},
+            {"type":"vertical-stack","cards":[{"type":"tile","entity":"light.desk"},{"type":"custom:apexcharts-card","series":[{"entity":"sensor.load"}]}]}]}]}"""))
+        val pages = dev.glassworks.engine.vitro.compat.IslandBudget.islandCount(dash.views.single(), dev.glassworks.engine.vitro.compat.IslandScripts.ANY)
+        assertEquals(3, pages)
+        assertEquals(4, PaneIsland.VitroPages.budget(emptyList(), critical = false), "the first dashboard on the mirror")
+        assertEquals(1, PaneIsland.VitroPages.budget(listOf(pages), critical = false), "the next one gets what is left")
+        assertEquals(0, PaneIsland.VitroPages.budget(listOf(3, 2), critical = false), "never below none")
+        assertEquals(0, PaneIsland.VitroPages.budget(emptyList(), critical = true), "memory stayed critical: none (the view goes to a box, which shows paused)")
+        // the island budget Vitro reads before it opens a view: over it, HA's frontend draws the view in a box
+        assertNull(dev.glassworks.engine.vitro.compat.IslandBudget.reason(pages, 4))
+        assertTrue(dev.glassworks.engine.vitro.compat.IslandBudget.reason(pages, 1) != null)
+    }
+
     @Test fun aWidgetTheNativeCodeCantDrawGoesInABrowserBox() {
         org.junit.Assume.assumeTrue("the public default font (Roboto)", PaneExtras.DEFAULT_FONT == null)
         val pane = Json.parse("""{"widgets":[{"id":"c","type":"clock","x":0,"y":0,"w":1,"h":1},
@@ -209,6 +265,9 @@ class PaneCoreTest {
         val grows = Json.parse("""{"widgets":[{"id":"v","type":"entity_value","x":0,"y":0,"w":1,"h":1,"auto_height":true,"options":{"look":"poster"}}]}""").obj()
         assertTrue("a box can't tell the layout its height", NativeSupport.paneProblem(grows) != null)
         assertTrue("a pane setting still needs the web player", NativeSupport.paneProblem(Json.parse("""{"shiny":1,"widgets":[]}""").obj()) != null)
+        assertNull(NativeSupport.paneProblem(Json.parse("""{"canvas":{"width":1080,"height":1920},"widgets":[]}""").obj()))
+        assertTrue("a wide pane goes to the web player",
+            NativeSupport.paneProblem(Json.parse("""{"canvas":{"width":1920,"height":1080},"widgets":[]}""").obj()) != null)
         assertNull("fades stay native (PaneView.fadeMs)", NativeSupport.paneProblem(Json.parse("""{"motion":{"widgets":"fade","fade_s":1.2},"widgets":[]}""").obj()))
         assertNull("the burn-in saver drifts natively (PaneDrift)", NativeSupport.paneProblem(Json.parse("""{"burn_in_saver":true,"widgets":[]}""").obj()))
         assertEquals(0f to 0f, PaneDrift.at(0))

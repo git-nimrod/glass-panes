@@ -11,11 +11,12 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import dev.glassworks.engine.vitro.VitroFailures
-import dev.glassworks.engine.vitro.model.AreaCardConfig
+import dev.glassworks.engine.vitro.cards.CardSpecs
 import dev.glassworks.engine.vitro.model.CardConfig
 import dev.glassworks.engine.vitro.model.HaConfigErrors
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -29,24 +30,84 @@ import kotlin.math.roundToInt
  * (`align-self: stretch`, a grid section's cards); without it it keeps its own (the sections themselves). GONE
  * children take no space, so hidden cards and sections leave no gap. [maxContentWidth] caps the content box, which is
  * then centered, like the view's `max-width` with `margin: 0 auto`.
+ *
+ * A child that asked for no layout since it was last measured, at the same width, isn't measured again: a card placed
+ * in a grid section (a chunk of a sliced build, [BuildScheduler]) or one that changed lays out only itself, and the
+ * cards it pushes down only move. A grid section ([cullsChildren]) draws only the cards near the viewport ([ViewportCull]).
  */
-class HaGridLayout(
+internal class HaGridLayout(
     context: Context,
-    private val columns: Int,
+    columns: Int,
     private val colGap: Int,
     private val rowGap: Int,
     private val stretch: Boolean,
-) : ViewGroup(context) {
+) : ViewGroup(context), CullableContainer {
+    /** The view's culling ([ViewportCull]), once it found this grid; null: every child drawn. */
+    override var cull: ViewportCull? = null
+
+    /**
+     * A grid section's cards are culled one by one ([ViewportCull]). The sections grid round them isn't: a section is
+     * most of a screen tall, and the culling looks for the grid sections inside it.
+     */
+    override var cullsChildren: Boolean = false
+
     var maxContentWidth: Int = Int.MAX_VALUE
+        set(value) {
+            if (field != value) {
+                field = value
+                requestLayout()
+            }
+        }
+
+    /**
+     * The number of columns. HA's sections view changes it as sections come and go (`--content-column-count` follows the
+     * span of the sections still shown), and a section's own grid follows the span it gets: a child that spans the whole
+     * grid ([LayoutParams.full]) and a span past the new count follow it.
+     */
+    var columns: Int = columns
+        set(value) {
+            if (field != value) {
+                field = value
+                requestLayout()
+            }
+        }
+
+    /**
+     * Called after a child's visibility changed from a card's conditions ([childVisibilityChanged]): the sections view
+     * drops a section whose cards are all hidden, and counts its columns again. [snap]: the child changed with no fade.
+     */
+    var onChildVisibilityChanged: ((snap: Boolean) -> Unit)? = null
+
+    /**
+     * A child was shown or hidden (`hidden` on a card, `display: none`): what depends on which children show re-checks.
+     * [snap]: the child changed at once (a catch-up on wake, a first attach), so what follows it doesn't fade either.
+     */
+    fun childVisibilityChanged(snap: Boolean = false) {
+        onChildVisibilityChanged?.invoke(snap)
+    }
 
     // CSS `overflow: visible`: a card's content may paint past its cell (the clock's digits do), so cells don't clip.
     init { clipChildren = false; clipToPadding = false }
 
     /**
      * [span] columns and [rowSpan] rows (`grid-row: span var(--row-size, 1)`); [fixedHeight] px for a card with a fixed
-     * number of grid rows (`.fit-rows`), else its own height.
+     * number of grid rows (`.fit-rows`), else its own height. A [full]-width child (`columns: full`) spans every
+     * column the grid has, whatever its [span] was when it was added.
      */
-    class LayoutParams(val span: Int, val fixedHeight: Int? = null, val rowSpan: Int = 1) : ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+    class LayoutParams(val span: Int, val fixedHeight: Int? = null, val rowSpan: Int = 1, val full: Boolean = false) :
+        ViewGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT) {
+        /** The width spec the child last measured at without a height, and the height it took then (-1: none yet). */
+        internal var naturalWidthSpec = 0
+        internal var naturalHeight = -1
+
+        /**
+         * The cell's width as GeckoView lays it out (CSS px, NaN until measured): the grid's tracks in whole app units
+         * (1/60 CSS px), so a 3-column section's full-width card is 497.8 px, not 498 (36 tracks of 6.05). The child is
+         * still laid out in whole device px; what it draws from its exact size (an ECharts chart's clientWidth) reads it.
+         */
+        var exactWidthCss: Float = Float.NaN
+            internal set
+    }
 
     private var rowOf = IntArray(0)
     private var colOf = IntArray(0)
@@ -88,6 +149,7 @@ class HaGridLayout(
 
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
         if (child in failedChildren) return false
+        if (cull?.skips(child) == true) return false
         val saved = canvas.saveCount
         return try {
             super.drawChild(canvas, child, drawingTime)
@@ -103,7 +165,16 @@ class HaGridLayout(
         failedChildren.remove(child)
     }
 
-    private fun span(child: View): Int = ((child.layoutParams as? LayoutParams)?.span ?: columns).coerceIn(1, columns)
+    // A card placed in its slot (a chunk of a sliced build) may not change the grid's size: the culling looks again.
+    override fun onViewAdded(child: View) {
+        super.onViewAdded(child)
+        cull?.onLayout()
+    }
+
+    private fun span(child: View): Int {
+        val lp = child.layoutParams as? LayoutParams
+        return if (lp == null || lp.full) columns else lp.span.coerceIn(1, columns)
+    }
 
     private fun cellWidth(col: Int, span: Int): Int {
         val left = (col * (colWidth + gap)).roundToInt()
@@ -128,6 +199,10 @@ class HaGridLayout(
         contentLeft = paddingLeft + (avail - content) / 2
         gap = if (columns > 1 && (columns - 1) * colGap > content) content.toFloat() / (columns - 1) else colGap.toFloat()
         colWidth = (content - (columns - 1) * gap).coerceAtLeast(0f) / columns
+        // GeckoView's tracks are whole app units (1/60 CSS px), cut down from the fraction ([LayoutParams.exactWidthCss]).
+        val density = resources.displayMetrics.density
+        // Within a thousandth of an app unit is whole: 7.75 px / 1.5 * 60 is 309.99998 in Float, and 310 in CSS.
+        val trackCss = (floor(colWidth.toDouble() / density * 60.0 + 1e-3) / 60.0).toFloat()
         val n = childCount
         val shown = (0 until n).filter { getChildAt(it).visibility != GONE }
         val spans = shown.map { span(getChildAt(it)) to rowSpan(getChildAt(it)) }
@@ -148,8 +223,22 @@ class HaGridLayout(
             // borders (its minimum height), which overflow the cell into the gap below; the row stays 0 px.
             val hs = fixed?.let { MeasureSpec.makeMeasureSpec(if (it == 0) child.minimumHeight else it, MeasureSpec.EXACTLY) }
                 ?: MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-            guard(child, "measure") { child.measure(MeasureSpec.makeMeasureSpec(cellWidth(col, spans[k].first), MeasureSpec.EXACTLY), hs) }
-            items += HaCssGrid.Item(row, spans[k].second, fixed ?: child.measuredHeight)
+            val span = spans[k].first
+            lp?.exactWidthCss = span * trackCss + (span - 1) * gap / density
+            val ws = MeasureSpec.makeMeasureSpec(cellWidth(col, span), MeasureSpec.EXACTLY)
+            val height = if (fixed == null && lp != null && lp.naturalHeight >= 0 && lp.naturalWidthSpec == ws && !child.isLayoutRequested) {
+                // Unchanged since it was measured at this width: its height then. A stretched child measured again
+                // without a height took it from the measure cache, and its layout measured it again for real.
+                lp.naturalHeight
+            } else {
+                guard(child, "measure") { child.measure(ws, hs) }
+                if (fixed == null && lp != null) {
+                    lp.naturalWidthSpec = ws
+                    lp.naturalHeight = child.measuredHeight
+                }
+                child.measuredHeight
+            }
+            items += HaCssGrid.Item(row, spans[k].second, fixed ?: height)
         }
         val rowCount = cells.withIndex().maxOfOrNull { (k, c) -> c.first + spans[k].second } ?: 0
         rowHeight = HaCssGrid.rows(rowCount, items, rowGap)
@@ -162,14 +251,21 @@ class HaGridLayout(
         if (stretch) {
             for (i in shown) {
                 val child = getChildAt(i)
-                if ((child.layoutParams as? LayoutParams)?.fixedHeight != null) continue
+                val lp = child.layoutParams as? LayoutParams
+                if (lp?.fixedHeight != null) continue
                 val area = areaHeight(rowOf[i], rowSpanOf[i])
-                if (child.measuredHeight < area) {
+                // Its own height, as it last measured without one (its measured height, unless it's stretched now).
+                val natural = lp?.naturalHeight?.takeIf { it >= 0 } ?: child.measuredHeight
+                val ws = lp?.naturalWidthSpec ?: MeasureSpec.makeMeasureSpec(child.measuredWidth, MeasureSpec.EXACTLY)
+                if (natural < area) {
+                    // At the area it had last time, it isn't measured again (View.measure: same specs, no layout asked).
+                    guard(child, "measure") { child.measure(ws, MeasureSpec.makeMeasureSpec(area, MeasureSpec.EXACTLY)) }
+                } else if (child.measuredHeight != natural) {
+                    // Stretched before, its own height now: back to it, measured for real. Without a height, View.measure
+                    // would take its size from its measure cache and leave what's inside it at the stretched height.
                     guard(child, "measure") {
-                        child.measure(
-                            MeasureSpec.makeMeasureSpec(child.measuredWidth, MeasureSpec.EXACTLY),
-                            MeasureSpec.makeMeasureSpec(area, MeasureSpec.EXACTLY),
-                        )
+                        child.forceLayout()
+                        child.measure(ws, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
                     }
                 }
             }
@@ -308,6 +404,16 @@ object HaCssGrid {
  * spans one row (`grid-row: span 1.3` isn't valid CSS, so the browser spans one) and is that much of a row tall.
  */
 data class HaGridSize(val columns: Int?, val rows: Int?, val rowSize: Double? = rows?.toDouble()) {
+    /** What a card spec's grid size reads: [minimums]' and [defaults]' parameters, and this class's helpers. */
+    internal class GridProbe(val card: CardConfig, val state: dev.glassworks.engine.vitro.data.EntityState?) {
+        val raw: org.json.JSONObject = card.raw
+        fun tileFeatureLayout(raw: org.json.JSONObject): Pair<Boolean, Int> = HaGridSize.tileFeatureLayout(raw)
+        fun featureRows(raw: org.json.JSONObject): Int = HaGridSize.featureRows(raw)
+        fun buttonHasIconAndText(raw: org.json.JSONObject): Boolean = HaGridSize.buttonHasIconAndText(raw)
+        fun mushroomGrid(type: String, raw: org.json.JSONObject, s: dev.glassworks.engine.vitro.data.EntityState?): Triple<Int, Int, Int> =
+            HaGridSize.mushroomGrid(type, raw, s)
+    }
+
     companion object {
         /** The keys of HA's `LovelaceGridOptions`: what a card's `getGridOptions()` and a config's `grid_options` hold. */
         internal val GRID_KEYS = listOf("columns", "rows", "min_columns", "max_columns", "min_rows", "max_rows")
@@ -503,26 +609,8 @@ data class HaGridSize(val columns: Int?, val rows: Int?, val rowSize: Double? = 
         /** The minimum size a card type reports from `getGridOptions()`: entity and sensor 6 x 2, the graphs 6 wide. */
         fun minimums(card: CardConfig, state: dev.glassworks.engine.vitro.data.EntityState? = null): HaGridSize =
             // A config the card's setConfig refuses is hui-error-card ([HaConfigErrors]): its minimums.
-            if (HaConfigErrors.of(card) != null) HaGridSize(6, 1) else when (card.type) {
-            // hui-tile-card's getGridOptions: `min_columns` 6 (12 with inline features, 3 when vertical) and `min_rows`
-            // its own rows, so a smaller `grid_options` is clamped up to them.
-            // A tile without an entity is HA's error card (setConfig threw): hui-error-card's minimums.
-            "tile" -> if (card.entity == null) HaGridSize(6, 1) else {
-                val (inline, rows) = tileFeatureLayout(card.raw)
-                val vertical = card.raw.optBoolean("vertical", false)
-                HaGridSize(if (vertical) 3 else if (inline) 12 else 6, 1 + rows + if (vertical) 1 else 0)
-            }
-            "entity", "sensor", "history-graph" -> HaGridSize(6, 2)
-            "statistics-graph" -> HaGridSize(6, 3)
-            "thermostat", "humidifier" -> HaGridSize(6, 2 + featureRows(card.raw))
-            // hui-error-card: `min_columns: 6, min_rows: 1`.
-            ErrorCardView.TYPE -> HaGridSize(6, 1)
-            // MushroomBaseCard: `min_rows` its rows, `min_columns` 4 (2 vertical or icon only).
-            in MUSHROOM_BASE_CARDS -> mushroomGrid(card.type, card.raw, state).let { (_, rows, minCols) -> HaGridSize(minCols, rows) }
-            // hui-button-card: `min_columns` 2, `min_rows` its rows.
-            "button", "entity-button" -> HaGridSize(2, if (buttonHasIconAndText(card.raw)) 2 else 1)
-            else -> HaGridSize(null, null)
-        }
+            if (HaConfigErrors.of(card) != null) HaGridSize(6, 1)
+            else CardSpecs[card.type]?.gridMinimums?.invoke(GridProbe(card, state)) ?: HaGridSize(null, null)
 
         /** hui-button-card's getGridOptions: 6 x 2 with an icon and a name or state (its defaults: icon, name), else 3 x 1. */
         private fun buttonHasIconAndText(raw: org.json.JSONObject): Boolean =
@@ -573,101 +661,9 @@ data class HaGridSize(val columns: Int?, val rows: Int?, val rowSize: Double? = 
 
         /** What each card type reports from `getGridOptions()` (HA 2026.11, Mushroom 5). */
         fun defaults(card: CardConfig, state: dev.glassworks.engine.vitro.data.EntityState? = null): HaGridSize {
-            val raw = card.raw
             // A config the card's setConfig refuses is hui-error-card ([HaConfigErrors]): 6 columns, 1 row.
             if (HaConfigErrors.of(card) != null) return HaGridSize(6, 1)
-            return when (card.type) {
-                "clock" -> {
-                    val size = raw.optString("clock_size", "small")
-                    if (raw.optString("clock_style") == "analog") {
-                        HaGridSize(6, when (size) { "medium" -> 3; "large" -> 4; else -> 2 })
-                    } else {
-                        HaGridSize(6, when (size) { "medium", "large" -> 2; else -> 1 })
-                    }
-                }
-                // A tile without an entity is HA's error card: hui-error-card's 6 x 1.
-                "tile" -> if (card.entity == null) HaGridSize(6, 1) else {
-                    val vertical = raw.optBoolean("vertical", false)
-                    // Inline, the first feature sits beside the info; the others go below in up to two columns. HA's
-                    // `columns` stays 6, and its `min_columns` of 12 clamps it ([minimums]).
-                    val (_, featureRows) = tileFeatureLayout(raw)
-                    HaGridSize(6, 1 + featureRows + if (vertical) 1 else 0)
-                }
-                // hui-error-card's getGridOptions: 6 columns, 1 row.
-                ErrorCardView.TYPE -> HaGridSize(6, 1)
-                // hui-entity-card's (and so hui-sensor-card's) getGridOptions: 6 columns, 2 rows.
-                "entity", "sensor" -> HaGridSize(6, 2)
-                // hui-logbook-card's and hui-calendar-card's getGridOptions: 12 columns, 6 rows.
-                "logbook", "calendar" -> HaGridSize(12, 6)
-                // hui-area-card's getGridOptions: 6 columns; one row for the tile, two more for the picture (not
-                // compact), one more for a vertical compact tile. Its features aren't drawn yet, so they add none.
-                "area" -> {
-                    val compact = AreaCardConfig.displayType(raw) == "compact"
-                    HaGridSize(6, 1 + (if (compact) 0 else 2) + (if (compact && raw.optBoolean("vertical", false)) 1 else 0))
-                }
-                // Measured in HA: the light card spans the section's width.
-                "light" -> HaGridSize(12, null)
-                // hui-thermostat-card's and hui-humidifier-card's getGridOptions: 12 columns, 5 rows (and two thirds of
-                // a row per feature, rounded up).
-                "thermostat", "humidifier" -> HaGridSize(12, 5 + featureRows(raw))
-                // hui-button-card's getGridOptions (`entity-button` is the same card).
-                "button", "entity-button" -> if (buttonHasIconAndText(raw)) HaGridSize(6, 2) else HaGridSize(3, 1)
-                // hui-statistic-card: 6 columns, 2 rows.
-                "statistic" -> HaGridSize(6, 2)
-                // hui-date-card: one row small, two medium or large.
-                "date" -> HaGridSize(6, if (raw.optString("date_size") in setOf("medium", "large")) 2 else 1)
-                // hui-toggle-group-card, hui-shortcut-card, hui-alert-card: one row, two vertical.
-                "toggle-group", "shortcut", "alert" -> HaGridSize(6, if (raw.optBoolean("vertical", false)) 2 else 1)
-                // hui-iframe-card: the section's full width, 4 rows.
-                "iframe" -> HaGridSize(12, 4)
-                // hui-error-card (a `section` card, a config HA rejects): 6 columns, 1 row.
-                "section" -> HaGridSize(6, 1)
-                // button-card answers only with `section_mode`: 6 columns, 2 rows; otherwise the full width.
-                "custom:button-card" -> if (raw.optBoolean("section_mode", false)) HaGridSize(6, 2) else HaGridSize(12, null)
-                // Mushroom's empty card: 6 columns, 1 row.
-                "custom:mushroom-empty-card" -> HaGridSize(6, 1)
-                // Measured in HA: the picture cards span the section's full width at their image's height.
-                "picture", "picture-entity", "picture-glance" -> HaGridSize(12, null)
-                "heading" -> HaGridSize(null, null)
-                // hui-weather-forecast-card's getGridOptions: one row, one for the current conditions, one for the
-                // forecast and one more for a daily one.
-                "weather-forecast" -> {
-                    val current = raw.optBoolean("show_current", true)
-                    val forecast = raw.optBoolean("show_forecast", true)
-                    HaGridSize(12, 1 + (if (current) 1 else 0) + (if (forecast) 1 + (if (raw.optString("forecast_type") == "daily") 1 else 0) else 0))
-                }
-                "custom:mushroom-template-card" -> {
-                    // template-card.ts getGridOptions: a row with any content, and a vertical card one more when it has
-                    // a primary line (or a secondary and no icon); `multiline_secondary` leaves the rows to the content.
-                    // A JSON null is no content (org.json's optString would say "null"), as the card itself reads it.
-                    fun has(k: String) = !raw.isNull(k) && raw.optString(k).isNotBlank()
-                    val hasContent = has("icon") || has("picture") || has("primary") || has("secondary")
-                    // migrateTemplateCardConfig: `layout` sets `vertical` only when `vertical` isn't set.
-                    val vertical = if (raw.has("vertical") && !raw.isNull("vertical")) raw.optBoolean("vertical", false) else raw.optString("layout") == "vertical"
-                    val extra = vertical && (has("primary") || (has("secondary") && !has("icon")))
-                    // `features`: each one a row below, or, inline (never on a vertical card), the first beside the
-                    // content in a 12-column card and the rest below in up to two columns (`_featureRows`).
-                    val features = raw.optJSONArray("features")?.length() ?: 0
-                    val inline = !vertical && raw.optString("features_position") == "inline"
-                    var columns = 6
-                    var rows = if (hasContent) 1 else 0
-                    if (features > 0) {
-                        if (inline) {
-                            columns = 12
-                            val below = features - 1
-                            val perRow = minOf(below, 2).coerceAtLeast(1)
-                            rows = 1 + (below + perRow - 1) / perRow
-                        } else {
-                            rows += features
-                        }
-                    }
-                    if (raw.has("multiline_secondary") && raw.optBoolean("multiline_secondary")) HaGridSize(columns, null)
-                    // `rows: 0` with nothing to show: a 0 px slot ([of]).
-                    else HaGridSize(columns, rows + if (extra) 1 else 0)
-                }
-                in MUSHROOM_BASE_CARDS -> mushroomGrid(card.type, raw, state).let { (cols, rows, _) -> HaGridSize(cols, rows) }
-                else -> HaGridSize(12, null)
-            }
+            return CardSpecs[card.type]?.gridDefaults?.invoke(GridProbe(card, state)) ?: HaGridSize(12, null)
         }
     }
 }

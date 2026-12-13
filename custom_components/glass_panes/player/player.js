@@ -1,4 +1,4 @@
-// Glass Panes player: draws one pane (a 1080x1920 canvas of positioned widgets) in any browser.
+// Glass Panes player: draws one pane (a canvas of positioned widgets) in any browser.
 //
 // Address options (all optional):
 //   ?pane=house         which pane to show (default mirror)
@@ -79,11 +79,11 @@ function logError(where, err) {
 }
 
 // ---------------------------------------------------------------- scaling
-// The canvas is always 1080x1920; scale it to fit whatever window it is in (1:1 on the mirror itself, where the app sets the
-// engine to one CSS pixel per glass pixel; older apps gave a 720x1280 window and this scaled by 2/3).
+// Scale the pane's canvas (1080x1920, or 1920x1080 wide) to fit the window: 1:1 on the mirror, 2/3 in older apps' 720x1280 window.
 function fit() {
   if (isl) return isl.islandFit(stage, islW);
-  const s = Math.min(window.innerWidth / 1080, window.innerHeight / 1920);
+  const size = (renderer && renderer.size) || { w: 1080, h: 1920 };
+  const s = Math.min(window.innerWidth / size.w, window.innerHeight / size.h);
   stage.style.transform = 'translate(-50%, -50%) scale(' + s + ')';
 }
 
@@ -129,6 +129,7 @@ async function showPane(id) {
     : ((bindingsFile && bindingsFile.bindings && bindingsFile.bindings[pane.id]) || {});
   renderer.time = time;
   renderer.show(pane, slotsFor);
+  fit();                           // the pane sets the stage's shape
   updateNotice(pane);              // a pane with no widgets at all says so for a few minutes, instead of looking broken
   if (cfg.force) renderer.setForce(cfg.force);          // ?force=: look at both layouts of a pane with rules
   // a pane with no video should never sit under a video the app is still playing (an older page may have started one)
@@ -145,12 +146,13 @@ async function followEntity() {
   let shown = null;         // pane_revision on screen: a save of that pane or its bindings changes it
   const apply = async () => {
     const s = await client.state(cfg.follow);
-    const id = s && s.state ? String(s.state).toLowerCase() : '', rev = ((s && s.attributes) || {}).pane_revision;
+    const at = (s && s.attributes) || {}, id = s && s.state ? String(s.state).toLowerCase() : '', rev = at.pane_revision, ov = at.camera_overlay;
     if (id) wanted = id;
     if (id && (id !== current || rev && shown && rev !== shown)) {
       try { await showPane(id); } catch (e) { logError('follow', e); }
     }
     if (id && id === current) shown = rev;
+    if (ov || renderer.overlay) (await import('./camera.js')).setOverlay(renderer, ov);
   };
   client.track([cfg.follow]);
   client.onChange((changed) => { if (changed === null || changed === cfg.follow) apply(); });
@@ -176,7 +178,10 @@ function showSetup(message) {
 
 async function main() {
   const bootStarted = Date.now();
-  if (cfg.kiosk) document.getElementById('boot').style.display = 'flex';       // the mirror app shows the brand while the player starts
+  if (cfg.kiosk) {                                // the kiosk's start-up screen; its logo follows /boot/screen
+    document.getElementById('boot').style.display = 'flex';
+    fetch(cfg.appUrl + '/boot/screen').then((r) => r.json()).then((b) => { if (b.logo === false) document.getElementById('bootlogo').className = 'off'; }).catch(() => {});
+  }
   if (cfg.island) isl = await import('./island.js');
   fit();
   window.addEventListener('resize', fit);
@@ -230,10 +235,7 @@ async function main() {
 const START_KEY = 'glass_panes_start_failures';
 main().then(() => {
   try { sessionStorage.removeItem(START_KEY); } catch (e) { /* ignore */ }
-  // Inside the mirror app: tell it every 30 s that the page is alive, so it can reload a page that broke or froze (app 0.10.6+;
-  // an older app answers "not found", which does no harm).
-  // From app 0.10.8 the heartbeat also says which pane is on screen and which one was asked for, so the app knows when the mirror
-  // has really finished starting ("fully booted" = the selected pane is showing). An older app ignores the extra words.
+  // Heartbeat every 30 s: the kiosk reloads a page that froze, and knows from the panes shown and asked for when it is fully booted.
   if (cfg.kiosk) { beating = true; beat(); setInterval(beat, 30000); }
   // The microphone sign. The Android app draws its own and answers /sign with "not found", which ends this at once. A Linux kiosk
   // can't draw over the page, so the page asks it every second and shows the sign itself: a small dot while the mic listens for

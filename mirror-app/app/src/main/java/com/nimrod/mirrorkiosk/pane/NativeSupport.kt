@@ -26,6 +26,7 @@ object NativeSupport {
         "video" to setOf("media", "sources"),
         "camera" to setOf("look", "radius", "label", "fit", "live", "when_off"),
         "ha_dashboard" to PaneDashboard.OPTIONS,
+        "ha_card" to PaneDashboard.CARD_OPTIONS,
         "now_playing" to setOf("style", "layout", "show_art", "paused_timeout_minutes", "idle_text", "cd_case"),
         "news" to setOf("max_stories", "rotate_minutes", "same_size", "show_source", "keywords", "max_headline_chars", "max_age_hours"),
         "rss" to setOf("url", "refresh_minutes", "max_stories", "max_headline_chars", "skip_teasers", "show_summary", "show_source", "show_time"),
@@ -45,6 +46,7 @@ object NativeSupport {
         "sparkles" to setOf("count", "min_size", "max_size", "palette", "colors", "stars", "star_min_size", "star_max_size", "star_palette",
             "star_colors", "change", "twinkle", "whole_screen", "keep_middle", "shape"),
         "petals" to setOf("count", "min_size", "max_size", "palette", "colors", "motion", "speed", "opacity"),
+        "weather_particles" to setOf("effect", "amount", "speed", "slant", "lightning", "color", "opacity", "ground", "blowing", "hemisphere", "sway", "frost"),
         "radar" to setOf("source", "url", "grayscale", "anchor", "frame", "radius", "border", "dim", "fit", "show_updated", "updated_text", "label", "refresh_s",
             "zoom", "map", "show_home", "show_scale", "animate"),
         "art_pond" to setOf("set", "pieces", "clusters", "per_cluster", "accents", "edge", "size", "depth", "change"),
@@ -114,6 +116,11 @@ object NativeSupport {
     /** A reason the pane as a whole can't be drawn natively (its own settings or theme), whatever its widgets are. */
     private fun paneLevel(pane: Map<String, Any?>): String? {
         (pane.keys - PANE_KEYS).firstOrNull()?.let { return "pane setting '$it'" }
+        // the native layout is built for the tall 1080 x 1920 canvas; a wide 1920 x 1080 pane (public PR #45) goes to the web player
+        val canvas = pane["canvas"].obj()
+        val cw = (canvas["width"] as? Number)?.toInt() ?: 1080
+        val ch = (canvas["height"] as? Number)?.toInt() ?: 1920
+        if (cw != 1080 || ch != 1920) return "a wide pane (${cw}x$ch)"
         if (pane["theme"] != null && pane.str("theme") !in setOf("moss", "cream", "creamnight", "midnight", "paper", "slate")) return "theme '${pane["theme"]}'"
         return null
     }
@@ -159,6 +166,7 @@ object NativeSupport {
         if (type == "video" && (w["options"].obj().str("media") == null || w["options"].obj()["sources"].list().isNotEmpty())) return "video: files from the assets folder"
         PaneExtras.problem(w)?.let { return it }
         if (type == "ha_dashboard") PaneDashboard.problem(w)?.let { return it }
+        if (type == "ha_card") PaneDashboard.cardProblem(w)?.let { return it }
         // the player gives a chibi icon its size only in the stacked layout
         if (type == "weather" && w["options"].obj().str("icon") == "chibi" && w["options"].obj().str("layout") != "stacked") return "weather: icon 'chibi' in a line"
         for ((k, v) in w["options"].obj()) {

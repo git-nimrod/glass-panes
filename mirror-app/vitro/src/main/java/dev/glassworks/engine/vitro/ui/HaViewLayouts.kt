@@ -8,6 +8,7 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import dev.glassworks.engine.vitro.cards.CardSpecs
 import dev.glassworks.engine.vitro.data.EntityState
 import dev.glassworks.engine.vitro.model.CardConfig
 import dev.glassworks.engine.vitro.model.HaCardSize
@@ -27,8 +28,12 @@ object HaMasonry {
     /** The column count for a view [widthDp] wide. */
     fun columns(widthDp: Int): Int = max(1, listOf(300, 600, 900, 1200).count { widthDp >= it })
 
-    /** Each card's column (an index into the columns that keep a card), and how many columns that is. */
-    fun place(cards: List<CardConfig>, widthDp: Int, state: (CardConfig) -> EntityState? = { null }): Pair<IntArray, Int> {
+    /**
+     * Each card's column (an index into the columns that keep a card), and how many columns that is, by each card's
+     * settled size ([HaCardSize]; [shown]: whether a card shows now, which decides whether the cards inside it have
+     * their state).
+     */
+    fun place(cards: List<CardConfig>, widthDp: Int, state: (CardConfig) -> EntityState? = { null }, shown: (CardConfig) -> Boolean = { true }): Pair<IntArray, Int> {
         val n = min(columns(widthDp), cards.size)
         if (n == 0) return IntArray(0) to 0
         val sizes = DoubleArray(n)
@@ -39,7 +44,7 @@ object HaMasonry {
                 if (sizes[k] < 5) { pick = k; break }
                 if (sizes[k] < sizes[pick]) pick = k
             }
-            sizes[pick] += HaCardSize.of(c, state)
+            sizes[pick] += HaCardSize.of(c, shown, state)
             raw[i] = pick
         }
         // Empty columns go; the rest keep their order.
@@ -53,14 +58,12 @@ object HaMasonry {
  * HA's cards whose own `ha-card` style is `height: 100%` (frontend 20261125.1: each card module's styles, the tile's in
  * `tile-card-style.ts`; the sensor card extends the entity card's). Area, heading and the sankey cards aren't; a custom
  * card's is its own and unknown, so it keeps its height. A card pinned with card-mod's `position: fixed` resolves that
- * 100% against the viewport ([VitroView.pinnedLayoutParams]).
+ * 100% against the viewport ([VitroView.pinnedLayoutParams]). Each type's spec says it (CardSpec.fullHeight); this
+ * set of them is what the tests ask.
  */
-internal val HA_CARD_FULL_HEIGHT = setOf(
-    "alarm-panel", "button", "entity-button", "calendar", "clock", "entities", "entity", "gauge", "glance", "history-graph",
-    "humidifier", "iframe", "light", "logbook", "map", "markdown", "media-control", "picture", "picture-elements",
-    "picture-entity", "picture-glance", "plant-status", "sensor", "statistic", "statistics-graph", "thermostat",
-    "tile", "todo-list", "weather-forecast",
-)
+internal val HA_CARD_FULL_HEIGHT: Set<String> by lazy {
+    CardSpecs.types.filterTo(HashSet()) { CardSpecs[it]?.fullHeight == true }
+}
 
 /**
  * The masonry view's `#columns`: a row of `flex: 1 0 0` columns, each at most [maxColumnPx] wide (500 px, 600 under a
@@ -183,13 +186,13 @@ internal class SidebarStackLayout(context: Context) : LinearLayout(context) {
  * parent (media control's) would stretch to the bottom of the screen and push the cards under it out. The column
  * measures its cards unbounded instead.
  */
-internal class CardColumn(context: Context, private val firstTopPx: Int, private val restTopPx: Int) : LinearLayout(context) {
+internal class CardColumn(context: Context, private val firstTopPx: Int, private val restTopPx: Int) : LinearLayout(context), CullableContainer {
     init {
         orientation = VERTICAL
     }
 
     /** The view's culling ([ViewportCull]), once it found this column; null: every card drawn. */
-    internal var cull: ViewportCull? = null
+    override var cull: ViewportCull? = null
 
     override fun drawChild(canvas: android.graphics.Canvas, child: View, drawingTime: Long): Boolean {
         if (cull?.skips(child) == true) return false

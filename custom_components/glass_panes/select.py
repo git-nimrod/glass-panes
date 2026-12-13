@@ -6,6 +6,8 @@ native Home Assistant trigger already works for switching: a state change, a tim
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
@@ -53,7 +55,8 @@ async def async_setup_entry(
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DISPLAY_ADDED, display_added))
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DISPLAY_REMOVED, display_removed))
     await async_setup_controls(hass, entry, async_add_entities, "select", DisplayScreenMode.suffix, DisplayScreenMode)
-    for cls in (PresenceSensitivity, PresenceHold, UpdateStyle, FadeIn, WalkUpPane, WalkUpAfter):
+    for cls in (PresenceSensitivity, PresenceHold, UpdateStyle, FadeIn, WalkUpPane, WalkUpAfter, ButtonTap, ButtonDouble, ButtonHold,
+                ScreenOrientation):
         await async_setup_controls(hass, entry, async_add_entities, "select", cls.suffix, cls)
 
 
@@ -82,6 +85,9 @@ class DisplayPaneSelect(SelectEntity):
         self._attr_current_option = pane if pane in options else None
         # changes whenever the pane on screen (or its bindings) is saved, so the mirror reloads it without a pane switch
         self._attr_extra_state_attributes = {"pane_revision": self._manager.pane_revision(self._display_id, self._attr_current_option)}
+        # a camera in a corner over the pane (glass_panes.show_camera); the player draws it while this is here
+        if overlay := self._manager.camera_overlay(self._display_id):
+            self._attr_extra_state_attributes["camera_overlay"] = overlay
         if record:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, self._display_id)},
@@ -181,6 +187,33 @@ class PresenceHold(MirrorControl, SelectEntity):
         if option not in mirror_lib.PRESENCE_HOLD:
             raise ServiceValidationError("Choose 30 seconds, 1, 2, 5 or 10 minutes")
         await self._command(lambda: self._manager.mirror_tune(self._display_id, {"hold": mirror_lib.PRESENCE_HOLD[option]}))
+
+
+class ScreenOrientation(MirrorControl, SelectEntity):
+    """Which way up the mirror's picture is: portrait (the panel stood up, as shipped), landscape for a mirror mounted on its side, or
+    either one upside down. The mirror applies it at once and keeps it. A setting, so it sits under Configuration. Only a kiosk with
+    the rotation capability (every Android app, and the Linux kiosk when wlr-randr is installed). Panes keep their tall 1080x1920
+    layout: on a wide screen the player shows them as a tall strip in the middle."""
+
+    suffix = "orientation"
+    _attr_name = "Screen orientation"
+    _attr_icon = "mdi:phone-rotate-landscape"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_options = list(mirror_lib.ORIENTATIONS)
+    _attr_translation_key = "orientation"
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or mirror_lib.can(self._status, "rotation"))
+
+    @property
+    def current_option(self) -> str | None:
+        return (self._status or {}).get("orientation")
+
+    async def async_select_option(self, option: str) -> None:
+        if option not in mirror_lib.ORIENTATIONS:
+            raise ServiceValidationError("Screen orientation must be one of " + ", ".join(mirror_lib.ORIENTATIONS))
+        await self._command(lambda: self._manager.mirror_set_orientation(self._display_id, option))
 
 
 class UpdateStyle(MirrorControl, SelectEntity):
@@ -312,3 +345,47 @@ class WalkUpAfter(UpdateStyle):
         errors, _ = await self._manager.save_display({"id": self._display_id, "walk_up_after": WALK_UP_AFTER[option]})
         if errors:
             raise ServiceValidationError("; ".join(errors))
+
+
+class ButtonAction(MirrorControl, SelectEntity):
+    """What one press of the mirror's bottom button does on the mirror: nothing, screen on/off, reload, next or previous pane. Every
+    press also fires the Gesture event (button_tap, ...), so an automation can do more. Only a kiosk with the button capability
+    (the Gen 2 mirror's Linux kiosk); a setting, so it sits under Configuration."""
+
+    press = ""
+    _attr_icon = "mdi:gesture-tap-button"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_options = list(mirror_lib.BUTTON_ACTIONS)
+    _attr_translation_key = "button_action"
+
+    def _button(self) -> dict[str, Any]:
+        return (self._status or {}).get("button") or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or (mirror_lib.can(self._status, "button") and bool(self._button())))
+
+    @property
+    def current_option(self) -> str | None:
+        return self._button().get(self.press)
+
+    async def async_select_option(self, option: str) -> None:
+        await self._command(lambda: self._manager.mirror_button(self._display_id, self.press, option))
+
+
+class ButtonTap(ButtonAction):
+    press = "tap"
+    suffix = "button_tap"
+    _attr_name = "Button tap"
+
+
+class ButtonDouble(ButtonAction):
+    press = "double"
+    suffix = "button_double"
+    _attr_name = "Button double press"
+
+
+class ButtonHold(ButtonAction):
+    press = "hold"
+    suffix = "button_hold"
+    _attr_name = "Button hold"

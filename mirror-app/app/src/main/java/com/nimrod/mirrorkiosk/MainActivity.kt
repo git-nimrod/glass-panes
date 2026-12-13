@@ -186,6 +186,11 @@ class MainActivity : Activity() {
         )
 
         Kiosk.activity = this
+        // a page address saved with a dot after its host (an IP typed as "10.0.0.5.") never loads: Android sends it to DNS
+        Kiosk.prefs(this).getString("url", "")?.let { saved ->
+            val clean = Origins.withoutHostDot(saved)
+            if (clean != saved) { Kiosk.prefs(this).edit().putString("url", clean).apply(); Kiosk.log("page_address", "took the dot off the end of the host: " + (Origins.of(clean) ?: "")) }
+        }
         Kiosk.brightnessPct = Kiosk.prefs(this).getInt("brightness", -1)
         Kiosk.orientation = Kiosk.prefs(this).getString("orientation", "auto") ?: "auto"
         applyOrientation()
@@ -288,6 +293,11 @@ class MainActivity : Activity() {
             try {
                 val info = android.app.ActivityManager.RunningAppProcessInfo()
                 android.app.ActivityManager.getMyMemoryState(info)
+                val rounds = MemoryWatch.criticalRounds(Kiosk.criticalRounds, info.lastTrimLevel)
+                val skip = MemoryWatch.skipBoxes(rounds)
+                if (skip != Kiosk.skipBoxes) Kiosk.log("memory", if (skip) "memory has stayed critical: widgets that need a browser box show as paused on the next pane"
+                    else "memory is no longer critical: browser boxes again from the next pane")
+                Kiosk.criticalRounds = rounds; Kiosk.skipBoxes = skip
                 if (MemoryWatch.shouldSignal(info.lastTrimLevel)) Kiosk.signalLowMemory("android trim level is still " + info.lastTrimLevel +
                     (if (Kiosk.browserBoxes > 0) " with " + Kiosk.browserBoxes + " browser box(es) on screen; a dashboard card in one can stay blank" else ""))
             } catch (e: Exception) { /* never let this break the screen */ }
@@ -438,9 +448,9 @@ class MainActivity : Activity() {
                 val boxes = com.nimrod.mirrorkiosk.pane.PaneIsland.boxesIn(root)
                 val rootAt = IntArray(2).also { root.getLocationInWindow(it) }
                 val spots = boxes.map { b ->
-                    val at = IntArray(2).also { b.getLocationInWindow(it) }
+                    val at = IntArray(2).also { b.asView.getLocationInWindow(it) }
                     val x = (at[0] - rootAt[0]).toFloat(); val y = (at[1] - rootAt[1]).toFloat()
-                    android.graphics.RectF(x, y, x + b.width, y + b.height)
+                    android.graphics.RectF(x, y, x + b.asView.width, y + b.asView.height)
                 }
                 val join = com.nimrod.mirrorkiosk.pane.CaptureJoin(boxes.size) { done(pic, null) }
                 val timeUp = Runnable {
@@ -618,9 +628,13 @@ class MainActivity : Activity() {
     }
 
     /** The launch screen for a mirror that is not set up: the six-digit code to enter in Glass Panes, and this mirror's address. */
+    private var pairingAddress = ""             // the address the pairing screen shows now ("" = none yet), see barTick
+    private var pairingAddressTicks = 0
+
     fun showPairingScreen() {
         Kiosk.pageOk = false
         val ip = PairLogic.localAddress()
+        pairingAddress = ip
         val text = getString(R.string.splash_pairing, PairLogic.pretty(Kiosk.pair.code)) +
             (if (ip.isNotEmpty()) "\n" + getString(R.string.splash_pairing_address, ip) else "")
         showSplash(text, "tree")
@@ -761,6 +775,13 @@ class MainActivity : Activity() {
     private val barTick = object : Runnable {
         override fun run() {
             if (splash.visibility != View.VISIBLE) return
+            // The pairing screen is often drawn before Wi-Fi has an address (right after the installer, or at boot, where Wi-Fi
+            // takes about 2.5 minutes), so it showed the code with no address and never caught up (app 1.2.2 and older). Check
+            // every 3 s and draw it again when the address appears or changes.
+            if (splashArt == "tree" && ++pairingAddressTicks % 3 == 0 && PairLogic.localAddress() != pairingAddress) {
+                showPairingScreen()
+                return
+            }
             refreshSplash()
             Kiosk.main.postDelayed(this, 1_000)
         }
@@ -945,7 +966,9 @@ class MainActivity : Activity() {
             val builder = GeckoRuntimeSettings.Builder()
                 .remoteDebuggingEnabled(debuggable)
                 .aboutConfigEnabled(debuggable)
-                .consoleOutput(true)
+                // a page's console.log lines go to Android's log only in debug builds: a release mirror has no one reading logcat, and
+                // a browser box's script errors reach the diary anyway (island_error, through /frames)
+                .consoleOutput(debuggable)
             val p = Kiosk.prefs(ctx)
             // One CSS pixel = one glass pixel. The board reports 240 dpi, so the engine would otherwise make the page 720x1280 CSS
             // pixels and the player would shrink its 1080x1920 canvas by 2/3 to fit, leaving every line and letter edge to land

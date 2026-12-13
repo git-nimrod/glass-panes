@@ -26,6 +26,10 @@ class Paths:
         return self._p("etc", "glass-panes", "kiosk.json")
 
     @property
+    def kiosk_defaults(self) -> Path:    # the GP_OUTPUT / GP_TRANSFORM set by hand for kiosk-session.sh (optional, sourced by the shell)
+        return self._p("etc", "default", "glass-panes-kiosk")
+
+    @property
     def state_dir(self) -> Path:         # the diary and the boot counter
         return self._p("var", "lib", "glass-panes")
 
@@ -36,6 +40,10 @@ class Paths:
     @property
     def boot_counter(self) -> Path:
         return self.state_dir / "boot_id"
+
+    @property
+    def button_socket(self) -> Path:     # LemonadeMirror's mirror-buttond (the bottom button's events); missing on other boards
+        return self._p("run", "mirror-button", "events.sock")
 
     @property
     def browser_policy(self) -> Path:    # Chromium's managed policy; the installer makes it writable by the agent's user
@@ -52,6 +60,10 @@ class Paths:
     @property
     def backlight(self) -> Path:         # LemonadeMirror: 0-100, 0 = off
         return self._p("sys", "class", "backlight", "backlight")
+
+    @property
+    def sendspin(self) -> Path:          # the Music Assistant player (music.py), in its own venv; missing until the image or installer adds it
+        return self._p("opt", "sendspin", "bin", "sendspin")
 
     @property
     def meminfo(self) -> Path:

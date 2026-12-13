@@ -16,6 +16,18 @@ object MemoryWatch {
     const val RUNNING_CRITICAL = 15       // ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
     const val UI_HIDDEN = 20              // ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN: the screen is not ours, nothing to protect
 
+    /**
+     * Owner's call (Dec 11, 2026): a widget the native code can't draw still goes in a browser box, except while memory stays
+     * critical. Counted at each round: how many rounds in a row Android has said RUNNING_CRITICAL (or worse, while the kiosk is
+     * the screen). The pane built next skips its boxes once this is [SKIP_AFTER] or more, so one short spike doesn't change a pane.
+     */
+    const val SKIP_AFTER = 2
+
+    fun criticalRounds(before: Int, trimLevel: Int): Int =
+        if (trimLevel == RUNNING_CRITICAL || trimLevel >= 40) before + 1 else 0
+
+    fun skipBoxes(rounds: Int): Boolean = rounds >= SKIP_AFTER
+
     /** Should the engine be told again? Low and critical while the page shows, and every background level from 40 up. */
     fun shouldSignal(trimLevel: Int): Boolean =
         trimLevel == RUNNING_LOW || trimLevel == RUNNING_CRITICAL || trimLevel >= 40

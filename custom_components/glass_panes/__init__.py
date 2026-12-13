@@ -23,7 +23,7 @@ from homeassistant.loader import async_get_integration
 
 from . import api, ws_api
 from .assets import AssetsView, IconsView
-from .const import DOMAIN, LOGGER, SIGNAL_DISPLAY_REMOVED
+from .const import DOMAIN, LOGGER, SIGNAL_DISPLAY_REMOVED, SIGNAL_PANES_CHANGED
 from .llm_api import GlassPanesAPI
 from .manager import Manager, remove_login_user
 from .panes import PaneChecker, load_shipped
@@ -73,7 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await draft_store.async_load(checker.check)
 
         manager = Manager(hass, shipped, checker, registry, bindings, pane_store, display_store, media_store, draft_store)
-        manager.pane_schema = pane_schema
+        manager.base_schema = manager.pane_schema = pane_schema
         manager.screen_schedule = ScreenSchedule(hass, manager.mirror_set_screen)
         await manager.screen_schedule.async_load()
         data["manager"] = manager
@@ -82,8 +82,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.http.register_view(view)
         ws_api.async_register_commands(hass)
     else:
+        data["manager"].base_schema = pane_schema
         data["manager"].refresh_shipped(shipped, checker, registry)
-        data["manager"].pane_schema = pane_schema
+    # people's own widgets (config/glass_panes/widgets/<name>/), read again on every setup so reloading the integration picks them up
+    await data["manager"].reload_custom_widgets()
 
     await data["manager"].async_repair_displays()
     if "unregister_llm_api" not in data:
@@ -94,6 +96,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await data["manager"].screen_schedule.async_forget(display_id)       # a deleted display's screen schedule goes with it
 
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DISPLAY_REMOVED, display_removed))
+
+    async def panes_changed() -> None:
+        await data["manager"].sync_cards()                                  # ha_card widgets live in a dashboard (cards_dashboard.py)
+
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_PANES_CHANGED, panes_changed))
+    await data["manager"].sync_cards()
 
     # A panel cannot be registered twice, so it is removed again on unload (see async_unload_entry).
     await panel_custom.async_register_panel(

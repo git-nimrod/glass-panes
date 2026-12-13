@@ -24,15 +24,14 @@ import os
 import shutil
 import subprocess
 import threading
-import urllib.error
-import urllib.request
 from typing import Any, Callable
+
+from . import ha
 
 GRID_W, GRID_H = 16, 12
 CELLS = GRID_W * GRID_H
 FINE_W, FINE_H = 32, 24       # what the camera hands over: the swipe grid (gestures.py); presence averages it 2 x 2 into 16 x 12
 FINE_CELLS = FINE_W * FINE_H
-MOVED_SHARE = 0.03            # this share of squares changing = someone moved (Presence.kt)
 STALL_MS = 30_000             # no picture for this long while running = the camera went quiet
 EXTERNAL_MS = 15 * 60_000     # Home Assistant's own presence sensor counts for this long unless it says so again (Presence.kt)
 SWIPE_FRAME_MS = 66           # while swipes are on, a frame about 15 times a second (the Android app's camera rate)
@@ -115,22 +114,6 @@ class DarkMode:
         return True
 
 
-def grid_from_gray(pixels: bytes | bytearray | memoryview, w: int, h: int) -> list[int]:
-    """Average a grey picture (one byte per pixel, row by row) into 16 x 12 squares, looking at every second pixel like Presence.kt."""
-    sx, sy = max(1, w // GRID_W), max(1, h // GRID_H)
-    grid = []
-    for gy in range(GRID_H):
-        for gx in range(GRID_W):
-            total = n = 0
-            for y in range(gy * sy, min(h, (gy + 1) * sy), 2):
-                row = y * w
-                for x in range(gx * sx, min(w, (gx + 1) * sx), 2):
-                    total += pixels[row + x]
-                    n += 1
-            grid.append(total // n if n else 0)
-    return grid
-
-
 def motion_share(prev: list[int], grid: list[int], threshold: int) -> float:
     """The share of squares that changed by more than `threshold`, after taking out a change of the whole room (a lamp, a cloud)."""
     shift = sum(g - p for g, p in zip(grid, prev)) // len(grid)
@@ -147,7 +130,7 @@ class Presence:
         self.settings = settings
         self.now = now
         self.page_origin = page_origin
-        self._post = post or http_post
+        self._post = post or ha.post_webhook
         self._log = log
         self.lock = threading.Lock()
         self.state = "off"                # off | starting | running | stalled | no camera | error: ...
@@ -175,7 +158,6 @@ class Presence:
         self.brightness = -1              # the picture's average brightness at the last look (0-255)
         self.threshold_now = 0
         self._streak = 0                  # changed looks in a row
-        self.present_since_ms = 0         # when "someone there" last turned on (0 = nobody)
         self.external_until_ms = 0        # Home Assistant's own presence sensor says someone is there until then
         self._last_fine_ms = 0
 
@@ -220,7 +202,7 @@ class Presence:
                 self.external_until_ms = now + EXTERNAL_MS
                 self.last_motion_ms = max(self.last_motion_ms, now)
                 if not self.present:
-                    self.present, self.present_since_ms, arrived = True, now, True
+                    self.present, arrived = True, True
             elif was:
                 self.external_until_ms = 0
                 self.last_motion_ms = max(self.last_motion_ms, now)
@@ -236,7 +218,8 @@ class Presence:
         return self.now() - self._last_look_ms >= self.look_every_ms() - 20
 
     def swipes_on(self) -> bool:
-        return self.gestures is not None and self.gestures.enabled() and not self.slow
+        """Swipes (or a gesture setup) want about 15 grids a second."""
+        return self.gestures is not None and self.gestures.wants_frames(self.slow)
 
     def wants_frame(self) -> bool:
         """Should the camera turn this frame into a grid? At look time, and about 15 times a second while swipes are on."""
@@ -252,8 +235,7 @@ class Presence:
             try:
                 saved = int(self.settings.get("motion_thr"))
                 thr = dark_threshold(mean(fine), saved, self.dark_mode.dark)
-                someone_for = now - self.present_since_ms if self.present and self.present_since_ms else 0
-                self.gestures.on_frame(fine, thr, someone_for, self.slow)
+                self.gestures.on_frame(fine, thr, self.slow)
             except Exception as e:                                     # noqa: BLE001 - swipes must never stop presence
                 self._log("presence_error", "swipes: " + type(e).__name__)
         self.on_grid(shrink(fine))
@@ -284,8 +266,6 @@ class Presence:
                 if self._streak >= looks_needed(thr, saved):
                     self.last_motion_ms = now
                     arrived = not self.present
-                    if arrived:
-                        self.present_since_ms = now
                     self.present = True
             self._prev = grid                                              # the only thing kept: 192 numbers
         if arrived:
@@ -318,8 +298,6 @@ class Presence:
                 self.source.restart()
         hold_ms = int(self.settings.get("presence_hold_s")) * 1000
         self.present = (self.last_motion_ms > 0 and now - self.last_motion_ms < hold_ms) or self.external_on()
-        if not self.present:
-            self.present_since_ms = 0
         self._tell(self.present)
         beat_ms = max(10, min(3600, int(self.settings.get("report_interval_s")))) * 1000
         changed = self.present != self._sent_present
@@ -397,17 +375,6 @@ class Presence:
                 "camera_restarts": self.camera_restarts, "last_report": self.last_report, "settings": self.settings_json(),
                 "external": self.external_on(), "picture_brightness": self.brightness, "dark_room": self.dark_mode.dark,
                 "threshold_now": self.threshold_now, "gestures": self.gestures.json() if self.gestures is not None else None}
-
-
-def http_post(url: str, body: bytes) -> str:
-    req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=4) as r:            # noqa: S310 - Home Assistant's own address
-            return f"HTTP {r.status}"
-    except urllib.error.HTTPError as e:
-        return f"HTTP {e.code}"
-    except Exception as e:                                             # noqa: BLE001
-        return "failed: " + type(e).__name__
 
 
 # ------------------------------------------------------------------ where pictures come from

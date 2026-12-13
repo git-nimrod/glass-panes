@@ -19,7 +19,10 @@
     4. writes userdata-yours.sparse with your key in place of the project key, and checks it,
     5. with your OK (type FLASH), waits for the mirror in fastboot (if Windows has no driver for it, downloads Google's USB
        driver, opens Device Manager and walks you through choosing it), flashes system + your userdata and reboots,
-    6. waits for Android to finish starting, then finishes the setup over the USB cable (no scrcpy, no taps):
+    6. once the mirror shows up over USB, checks that system really landed: every file adb can read is compared with
+       system-check.md5 (next to this script, made from the released system.img). One mirror once ended up with parts of
+       system holding old data (public issue #38); if files came out wrong, it offers to erase system and write it again,
+    7. waits for Android to finish starting, then finishes the setup over the USB cable (no scrcpy, no taps):
        - the Mirror Kiosk app: built into the 2AO image from mirror-android-3 on; on an older image it is installed (from -AppApk, or the
          newest app release on GitHub, checked against GitHub's SHA-256),
        - camera, microphone and location permissions, the screen-off switch, and the stock launcher hidden (all already done by
@@ -77,6 +80,20 @@
 .PARAMETER Guided
   Ask for the Wi-Fi network instead of taking it as an option, and wait for a key press at the end. The double-click
   launcher uses this.
+.PARAMETER FromStock
+  TEST. For a mirror that still runs lululemon's software: keep its own video firmware (hardware video decoding). First flashes
+  ONLY userdata with Glassworks' read-only stock probe, copies lululemon's /system from the mirror to a backup folder on this
+  computer over the mirror's own Wi-Fi (this computer needs Wi-Fi), then puts the mirror's own venus.* into your copy of
+  system.img and installs as usual. Needs the test kit (system.img with empty video firmware slots, venus-slots.json,
+  probe-userdata.sparse).
+
+.PARAMETER VenusFrom
+  TEST. A folder holding this mirror's own venus.mdt, venus.mbn and venus.b00 to venus.b04 (for example system\etc\firmware in a
+  backup made by -FromStock). They go into your copy of system.img; no probe step.
+
+.PARAMETER StockBackupDir
+  Where -FromStock keeps the copy of lululemon's /system. Default: Downloads\lululemon-mirror-stock-backup-<date and time>.
+
 .EXAMPLE
   .\install-mirror.ps1
   .\install-mirror.ps1 -ImageDir C:\lemonglass-panes-2ao-v1.2.1209 -NoFlash
@@ -94,7 +111,10 @@ param(
   [string]$AppApk,
   [switch]$SetupOnly,
   [string]$ToolsDir = (Join-Path $env:LOCALAPPDATA "GlassPanes"),
-  [switch]$Guided
+  [switch]$Guided,
+  [switch]$FromStock,
+  [string]$VenusFrom,
+  [string]$StockBackupDir
 )
 
 $ErrorActionPreference = "Stop"
@@ -252,6 +272,78 @@ function Verify-Sha($dir, [string[]]$required) {
 }
 
 # Find `old` exactly once in `buf` and overwrite it with `new` (same length). Returns the offset.
+# The SHA-256 SHA256SUMS lists for `name` ("" when it isn't listed). Verify-Sha has already checked the file against it.
+function Sum-Of($dir, [string]$name) {
+  foreach ($line in Get-Content (Join-Path $dir "SHA256SUMS")) {
+    if ($line -match '^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$' -and $Matches[2] -eq $name) { return $Matches[1].ToLower() }
+  }
+  return ""
+}
+
+# Public issue #38: on one mirror (stock build 725) the all-zero blocks of system held old Lululemon data after a flash, so 101
+# files in /system/lib64 came out wrong and every 64-bit program crashed on boot, while adb (and everything 32-bit) worked.
+# What wrote or kept that data is unknown: a plain `fastboot flash system` later wrote the same image correctly on that unit. So check what landed, as soon as adb answers, before waiting for a boot that
+# would never finish: md5 of every file adb's shell can read, against system-check.md5, which scripts/system_check.py makes
+# from the released system.img. Returns "ok", "skipped" (no list for this image, or too little could be read) or "bad".
+function Test-SystemWritten([string]$imageSha) {
+  $list = Join-Path $PSScriptRoot "system-check.md5"
+  if (-not (Test-Path $list)) { Write-Host "  (system-check.md5 is not next to the installer, so system isn't checked)"; return "skipped" }
+  $lines = @(Get-Content $list)
+  if ($lines.Count -lt 2 -or $lines[0] -notmatch 'sha256 ([0-9a-f]{64})\s*$' -or $Matches[1] -ne $imageSha) {
+    Write-Host "  (system-check.md5 is for another system.img, so system isn't checked)"; return "skipped"
+  }
+  # case-sensitive: the image has files whose names differ only in case (Arcturus.ogg and arcturus.ogg)
+  $expect = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+  foreach ($l in $lines | Select-Object -Skip 1) { if ($l -match '^([0-9a-f]{32})\s+(/system/\S+)\s*$') { $expect[$Matches[2]] = $Matches[1] } }
+  # with -FromStock/-VenusFrom the slots hold this mirror's own venus, not the image's placeholders
+  if ($script:SkipVenus) { foreach ($k in @($expect.Keys | Where-Object { $_.StartsWith("/system/etc/firmware/venus.") })) { [void]$expect.Remove($k) } }
+  # adb can answer before /system is mounted; give it a minute
+  for ($i = 0; $i -lt 12; $i++) {
+    if ((adb shell "test -f /system/build.prop && echo yes" 2>$null | Out-String).Trim() -eq "yes") { break }
+    Start-Sleep -Seconds 5
+  }
+  Write-Host "Checking that system was written in full ($($expect.Count) files, about a minute)..."
+  $paths = @($expect.Keys | Sort-Object)
+  $read = 0; $bad = New-Object System.Collections.Generic.List[string]
+  # batches under 3,000 characters: Android 6's adbd takes a command of up to 4 KB
+  $batches = @(); $cur = ""
+  foreach ($p in $paths) {
+    if ($cur.Length + $p.Length -gt 3000) { $batches += $cur; $cur = "" }
+    $cur += " " + $p
+  }
+  if ($cur) { $batches += $cur }
+  foreach ($batch in $batches) {
+    foreach ($o in @(adb shell ("md5sum" + $batch) 2>$null)) {
+      if ("$o" -match '^([0-9a-f]{32})\s+(/system/\S+?)\s*$') {
+        $read++
+        if (-not $expect.ContainsKey($Matches[2]) -or $expect[$Matches[2]] -ne $Matches[1]) { $bad.Add($Matches[2]) }
+      }
+    }
+  }
+  if ($read -lt [int]($paths.Count * 0.9)) {
+    Write-Host "  Could not read enough of system to check it ($read of $($paths.Count) files), so it isn't checked." -ForegroundColor Yellow
+    return "skipped"
+  }
+  if ($bad.Count -eq 0) { Write-Host "  ok  system matches the image ($read files)" -ForegroundColor Green; return "ok" }
+  Write-Host "  $($bad.Count) of $read system files did not come out as written, for example:" -ForegroundColor Yellow
+  $bad | Select-Object -First 5 | ForEach-Object { Write-Host "      $_" -ForegroundColor Yellow }
+  return "bad"
+}
+
+# What to do when system is still wrong: stop before the endless boot, and say where to get help.
+function Stop-SystemBad {
+  Write-Host ""
+  Write-Host "System still doesn't match the image after writing it again (see public issue #38 for a case like this)." -ForegroundColor Yellow
+  Write-Host "Android won't start properly like this, so the installer stops here. Nothing is broken for good: the mirror"
+  Write-Host "still goes into fastboot (VOL- at power-on, or adb reboot bootloader) and can be flashed again."
+  Write-Host "Please open an issue at https://github.com/git-nimrod/glass-panes/issues with how you flashed, the stock"
+  Write-Host "software build the mirror had and the output of these two commands:"
+  Write-Host "  adb shell getprop ro.bootimage.build.fingerprint"
+  Write-Host "  adb shell uname -a"
+  if ($Guided) { Read-Host "`nPress Enter to close" | Out-Null }
+  exit 3
+}
+
 function Swap-Once([byte[]]$buf, [byte[]]$old, [byte[]]$new, [string]$what = "the project key") {
   if ($old.Length -ne $new.Length) { throw "internal: the old and new $what differ in length." }
   $first = -1; $count = 0
@@ -492,6 +584,273 @@ function Finish-Setup {
 }
 
 # Files in this same folder (a test package, or downloads put next to the installer) are used as they are: the image files after the
+# ---------------------------------------------------------------------------------------------------------------------------
+# From stock (TEST, Dec 2026): keep this mirror's own video firmware.
+# lululemon's signed video firmware (venus.*) is what lets the Mirror decode video in hardware, and we may not ship it. So on a
+# mirror that still runs lululemon's software, the installer first flashes ONLY userdata with Glassworks' stock probe (MIT,
+# github.com/GlassworksHQ/glassworks; system, boot and the rest stay stock), lets stock boot, joins the mirror's own
+# "mirror-<serial>" Wi-Fi, copies every readable file of the stock /system to a backup folder on this computer, and then puts this
+# mirror's own venus.* into the empty slots of your copy of system.img before flashing Lemon Glass Panes.
+# ---------------------------------------------------------------------------------------------------------------------------
+$PROBE_HOST = "192.168.43.1"
+$PROBE_PORT = 18765
+$MIRROR_CA  = "Mirror Device Secure Boot Attestation CA"
+
+# The placeholder bytes of one slot: SHA-256("lemonglass venus slot <name> <i>") for i = 0, 1, 2 ..., joined, cut to the size.
+function Venus-Pattern([string]$name, [int]$size) {
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  $out = New-Object byte[] $size
+  $i = 0; $at = 0
+  while ($at -lt $size) {
+    $d = $sha.ComputeHash([System.Text.Encoding]::ASCII.GetBytes("lemonglass venus slot $name $i"))
+    $n = [math]::Min(32, $size - $at)
+    [System.Array]::Copy($d, 0, $out, $at, $n)
+    $at += $n; $i++
+  }
+  return ,$out
+}
+
+# Where each raw block of a sparse image sits in the file: a list of (first block, block count, file offset of its data).
+function Sparse-RawRuns([System.IO.FileStream]$fs) {
+  $br = New-Object System.IO.BinaryReader($fs)
+  $fs.Position = 0
+  $magic = $br.ReadUInt32(); $null = $br.ReadUInt16(); $null = $br.ReadUInt16()
+  $fhs = $br.ReadUInt16(); $chs = $br.ReadUInt16(); $bs = $br.ReadUInt32(); $null = $br.ReadUInt32()
+  $chunks = $br.ReadUInt32(); $null = $br.ReadUInt32()
+  if ($magic -ne [uint32]3978755898) { throw "system.img is not an Android sparse image." }
+  if ($bs -ne 4096) { throw "system.img does not use 4 KB blocks." }
+  $fs.Position = $fhs
+  $blk = [long]0; $runs = New-Object System.Collections.ArrayList
+  for ($c = 0; $c -lt $chunks; $c++) {
+    $type = $br.ReadUInt16(); $null = $br.ReadUInt16(); $nb = $br.ReadUInt32(); $total = $br.ReadUInt32()
+    if ($chs -gt 12) { $fs.Position += ($chs - 12) }
+    $dataAt = $fs.Position
+    if ($type -eq 0xCAC1) { [void]$runs.Add(@($blk, [long]$nb, $dataAt)) }
+    $fs.Position = $dataAt + $total - $chs
+    $blk += $nb
+  }
+  return ,$runs
+}
+
+function Block-Offset($runs, [long]$block) {
+  foreach ($r in $runs) { if ($block -ge $r[0] -and $block -lt ($r[0] + $r[1])) { return $r[2] + ($block - $r[0]) * 4096 } }
+  return -1
+}
+
+
+# Checks this mirror's venus.* (sizes fit the slots, lululemon's signature) and returns them by name. Throws with a plain reason.
+function Read-OwnVenus([string]$dir, $slots) {
+  $files = @{}
+  foreach ($p in $slots.files.PSObject.Properties) {
+    $name = $p.Name; $size = [int]$p.Value.size
+    $path = Join-Path $dir $name
+    if (-not (Test-Path $path)) { throw "$name is missing from $dir." }
+    $data = [System.IO.File]::ReadAllBytes($path)
+    if ($data.Length -ne $size) {
+      throw "$name is $($data.Length) bytes, but this test image has room for exactly $size (lululemon's 1.24.0). Your mirror runs a different stock version: send the backup folder to the Lemon Glass Panes developer so a matching image can be made."
+    }
+    $files[$name] = $data
+  }
+  $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+  foreach ($name in @("venus.mdt", "venus.mbn")) {
+    if (-not $latin1.GetString($files[$name]).Contains($MIRROR_CA)) { throw "$name is not signed by lululemon (it should name '$MIRROR_CA'). It would not load on the mirror." }
+  }
+  return $files
+}
+
+# The bytes a slot holds now, read from the sparse image (throws when a block is not stored as data).
+function Read-Slot([System.IO.FileStream]$fs, $runs, [string]$name, $slot) {
+  $size = [int]$slot.size
+  $data = New-Object byte[] $size
+  $i = 0
+  foreach ($run in $slot.runs) {
+    for ($b = [long]$run[0]; $b -lt ([long]$run[0] + [long]$run[1]); $b++) {
+      $off = Block-Offset $runs $b
+      if ($off -lt 0) { throw "$name`: block $b is not stored as data in this system.img (not the test image?)." }
+      $len = [math]::Min(4096, $size - $i * 4096)
+      $fs.Position = $off; $null = $fs.Read($data, $i * 4096, $len)
+      $i++
+    }
+  }
+  if ($i * 4096 -lt $size) { throw "$name`: the slot list is shorter than the file." }
+  return ,$data
+}
+
+function Sha-Hex([byte[]]$b) { return ([System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($b)) -replace '-', '').ToLower() }
+
+# Puts the files into the slots of a sparse system image, in place. Checks every slot still holds its placeholder BEFORE
+# writing anything, so a wrong image is refused untouched; reads everything back after.
+function Fill-VenusSlots([string]$sparse, $slots, $files) {
+  $fs = [System.IO.File]::Open($sparse, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite)
+  try {
+    $runs = Sparse-RawRuns $fs
+    foreach ($p in $slots.files.PSObject.Properties) {
+      $have = Read-Slot $fs $runs $p.Name $p.Value
+      if ((Sha-Hex $have) -ne $p.Value.placeholder_sha256 -or (Sha-Hex $have) -ne (Sha-Hex (Venus-Pattern $p.Name ([int]$p.Value.size)))) {
+        throw "$($p.Name): this system.img does not hold an empty slot there (wrong image, or already filled). Nothing was changed."
+      }
+    }
+    foreach ($p in $slots.files.PSObject.Properties) {
+      $name = $p.Name; $size = [int]$p.Value.size; $i = 0
+      foreach ($run in $p.Value.runs) {
+        for ($b = [long]$run[0]; $b -lt ([long]$run[0] + [long]$run[1]); $b++) {
+          $chunk = New-Object byte[] 4096
+          [System.Array]::Copy($files[$name], $i * 4096, $chunk, 0, [math]::Min(4096, $size - $i * 4096))
+          $fs.Position = (Block-Offset $runs $b); $fs.Write($chunk, 0, 4096)
+          $i++
+        }
+      }
+    }
+    $fs.Flush()
+    foreach ($p in $slots.files.PSObject.Properties) {
+      if ((Sha-Hex (Read-Slot $fs $runs $p.Name $p.Value)) -ne (Sha-Hex $files[$p.Name])) { throw "$($p.Name) did not read back from your copy of system.img." }
+      Write-Host "  ok  $($p.Name) is in your copy of system.img" -ForegroundColor Green
+    }
+  } finally { $fs.Close() }
+}
+
+function Probe-Url([string]$route, [string]$path) {
+  $u = "http://$PROBE_HOST`:$PROBE_PORT$route"
+  if ($path) { $u += "?path=" + [System.Uri]::EscapeDataString($path) }
+  return $u
+}
+
+function Probe-Up {
+  try { $r = Invoke-WebRequest -Uri (Probe-Url "/status") -TimeoutSec 5 -UseBasicParsing; return ($r.StatusCode -eq 200) } catch { return $false }
+}
+
+# The Wi-Fi network this computer is on now (to go back to it afterwards), or "".
+function Current-Wifi {
+  $line = (netsh wlan show interfaces 2>$null) | Where-Object { $_ -match '^\s*Profile\s*:\s*(.+)$' } | Select-Object -First 1
+  if ($line -and $line -match '^\s*Profile\s*:\s*(.+)$') { return $Matches[1].Trim() }
+  return ""
+}
+
+# Joins the mirror's own open "mirror-..." network when Windows can see it; otherwise asks you to join it by hand.
+function Join-MirrorWifi {
+  Write-Host "`nWaiting for the mirror's own Wi-Fi (named mirror- and its serial). The first boot after this flash takes about 4 to 5 minutes."
+  $deadline = (Get-Date).AddMinutes(12); $asked = $false
+  while ((Get-Date) -lt $deadline) {
+    if (Probe-Up) { Write-Host "  ok  the mirror answers at $PROBE_HOST" -ForegroundColor Green; return }
+    $nets = (netsh wlan show networks 2>$null | Out-String)
+    if ($nets -match '(?m)^SSID \d+ : (mirror-[^\r\n]+)\r?$') {
+      $ssid = $Matches[1].Trim()
+      $xml = @"
+<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1"><name>$ssid</name><SSIDConfig><SSID><name>$ssid</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>manual</connectionMode><MSM><security><authEncryption><authentication>open</authentication><encryption>none</encryption><useOneX>false</useOneX></authEncryption></security></MSM></WLANProfile>
+"@
+      $pf = Join-Path $env:TEMP "lemonglass-mirror-wifi.xml"
+      Set-Content -Path $pf -Value $xml -Encoding UTF8
+      netsh wlan add profile filename="$pf" user=current 2>$null | Out-Null
+      Remove-Item $pf -ErrorAction SilentlyContinue
+      netsh wlan connect name="$ssid" ssid="$ssid" 2>$null | Out-Null
+      Start-Sleep -Seconds 8
+      if (Probe-Up) { Write-Host "  ok  joined $ssid; the mirror answers" -ForegroundColor Green; return }
+    }
+    if (-not $asked -and (Get-Date) -gt $deadline.AddMinutes(-7)) {
+      Write-Host "  If this computer has not joined it by itself: open the Wi-Fi list and join the network that starts with 'mirror-'." -ForegroundColor Yellow
+      $asked = $true
+    }
+    Start-Sleep -Seconds 10
+  }
+  throw "the mirror's own Wi-Fi did not answer within 12 minutes. Check that this computer has Wi-Fi and is joined to the 'mirror-...' network (it closes after about 10 idle minutes: switching the mirror off and on opens it again), then run with -FromStock again."
+}
+
+# Copies every readable file under /system to $dir (same layout), skipping files already copied with the right size. Writes
+# MANIFEST.tsv (path, size, sha256 or the reason it could not be read) and props.txt.
+function Backup-StockSystem([string]$dir) {
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  Write-Host "`nCopying lululemon's /system from the mirror to $dir (about 1 GB over the mirror's Wi-Fi; this takes a while)..."
+  try { Invoke-WebRequest -Uri (Probe-Url "/props") -OutFile (Join-Path $dir "props.txt") -TimeoutSec 60 -UseBasicParsing } catch { }
+  $manifest = New-Object System.Collections.ArrayList
+  $todo = New-Object System.Collections.Stack
+  $todo.Push("/system/")
+  $count = 0; $bytes = [long]0; $skipped = 0
+  while ($todo.Count -gt 0) {
+    $d = $todo.Pop()
+    try { $list = (Invoke-WebRequest -Uri (Probe-Url "/list" $d) -TimeoutSec 60 -UseBasicParsing).Content } catch { [void]$manifest.Add("$d`t-`tunlistable"); continue }
+    foreach ($line in ($list -split "`n")) {
+      $f = $line.TrimEnd("`r") -split "`t"
+      if ($f.Count -lt 4) { continue }
+      $kind = $f[0]; $readable = ($f[1] -eq "r"); $size = [long]$f[2]; $path = $f[3]
+      if ($kind -eq "d") { if (($path -split '/').Count -lt 14) { $todo.Push($path.TrimEnd('/') + "/") }; continue }
+      if (-not $readable) { [void]$manifest.Add("$path`t$size`tnot readable"); $skipped++; continue }
+      $local = Join-Path $dir ($path.TrimStart('/') -replace '/', '\')
+      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $local) | Out-Null
+      if ($size -eq 0) { [System.IO.File]::WriteAllBytes($local, (New-Object byte[] 0)) }
+      if (-not ((Test-Path $local) -and (Get-Item $local).Length -eq $size)) {
+        $ok = $false
+        for ($try = 1; $try -le 3 -and -not $ok; $try++) {
+          try { Invoke-WebRequest -Uri (Probe-Url "/file" $path) -OutFile "$local.part" -TimeoutSec 300 -UseBasicParsing; Move-Item -Force "$local.part" $local; $ok = $true }
+          catch { Start-Sleep -Seconds 3 }
+        }
+        if (-not $ok) { [void]$manifest.Add("$path`t$size`tfailed"); $skipped++; Remove-Item "$local.part" -ErrorAction SilentlyContinue; continue }
+      }
+      $sha = (Get-FileHash $local -Algorithm SHA256).Hash.ToLower()
+      [void]$manifest.Add("$path`t$size`t$sha")
+      $count++; $bytes += $size
+      if ($count % 100 -eq 0) { Write-Host ("  {0} files, {1:N0} MB so far..." -f $count, ($bytes / 1MB)) }
+    }
+  }
+  Set-Content -Path (Join-Path $dir "MANIFEST.tsv") -Value (@("path`tbytes`tsha256") + $manifest) -Encoding UTF8
+  Write-Host ("  ok  {0} files ({1:N0} MB) copied; {2} could not be read (listed in MANIFEST.tsv)" -f $count, ($bytes / 1MB), $skipped) -ForegroundColor Green
+}
+
+# After the flash: did hardware video come up? Video firmware loads only when a video codec opens, so this records two
+# seconds of the screen (screenrecord opens the hardware H.264 encoder, which loads the venus firmware), deletes the clip, and
+# reads the kernel log. Returns "pass", "fail" or "unknown" and says it in plain words.
+function Check-Venus([string]$adbExe = "adb") {
+  Write-Host "`nChecking hardware video (records 2 seconds of the screen, then deletes it)..."
+  & $adbExe shell "screenrecord --time-limit 2 /data/local/tmp/lemonglass-venus-check.mp4" 2>$null | Out-Null
+  & $adbExe shell "rm -f /data/local/tmp/lemonglass-venus-check.mp4" 2>$null | Out-Null
+  $log = (& $adbExe shell "dmesg" 2>$null | Out-String)
+  $ok   = $log -match 'venus: Brought out of reset'
+  $bad  = $log -match 'Invalid firmware metadata|Failed to load video firmware'
+  if ($ok -and -not $bad) {
+    Write-Host "  PASS  hardware video decoding is ON (the mirror loaded its own video firmware)." -ForegroundColor Green
+    return "pass"
+  }
+  if ($bad) {
+    Write-Host "  FAIL  hardware video decoding is OFF: the mirror refused the video firmware ('Invalid firmware metadata')." -ForegroundColor Red
+    Write-Host "        Video still plays, in software. Send this to the Lemon Glass Panes developer:" -ForegroundColor Red
+    Write-Host "        adb shell `"dmesg | grep -i -E 'venus|vidc'`"" -ForegroundColor Red
+    return "fail"
+  }
+  Write-Host "  ??    Could not tell yet (no video firmware lines in the log; the log may have rolled over or adb cannot read it)." -ForegroundColor Yellow
+  Write-Host "        Play a video pane on the mirror, then run: adb shell `"dmesg | grep -i venus`"" -ForegroundColor Yellow
+  Write-Host "        'Brought out of reset' = on, 'Invalid firmware metadata' = off." -ForegroundColor Yellow
+  return "unknown"
+}
+
+# The whole stock part: flash the probe (userdata only), back up /system, return the folder holding this mirror's venus.*.
+function From-Stock([string]$imageDir, [string]$backupDir) {
+  $probe = Join-Path $imageDir "probe-userdata.sparse"
+  if (-not (Test-Path $probe)) { throw "probe-userdata.sparse not found in $imageDir (it comes with the test kit)." }
+  Write-Host "`n*** Step 1 of 2: keep this mirror's own video firmware ***" -ForegroundColor Cyan
+  Write-Host "This flashes ONLY userdata with a small read-only helper app (Glassworks' stock probe). lululemon's system stays as it is"
+  Write-Host "for now, but userdata holds your Lululemon Studio sign-in and setup, so those are erased. Then the mirror starts its own"
+  Write-Host "Wi-Fi, this computer joins it, and every readable file of lululemon's /system is copied to:"
+  Write-Host "  $backupDir"
+  Write-Host "Step 2 then erases lululemon's software for good and installs Lemon Glass Panes with this mirror's own video firmware." -ForegroundColor Yellow
+  Write-Host "This computer needs Wi-Fi. Connect the USB cable and put the mirror in fastboot: with the power switch off, hold VOL- and"
+  Write-Host "switch it on, keep holding about 5 seconds (the screen stays black)."
+  $go = Read-Host "Type PROBE to continue, anything else to stop"
+  if ($go -ne "PROBE") { Write-Host "Stopped. Nothing was flashed."; exit 0 }
+  $before = Current-Wifi
+  Wait-Fastboot
+  Fastboot-Step @("getvar", "product")
+  Fastboot-Step @("-S", "0", "flash", "userdata", $probe)
+  Fastboot-Step @("reboot")
+  try {
+    Join-MirrorWifi
+    Backup-StockSystem $backupDir
+  } finally {
+    if ($before) { netsh wlan connect name="$before" 2>$null | Out-Null; Write-Host "  (asked Windows to go back to your Wi-Fi '$before')" }
+  }
+  $fw = Join-Path $backupDir "system\etc\firmware"
+  return $fw
+}
+
 # SHA-256 check, and a Mirror Kiosk APK as the app to install (it is checked too when SHA256SUMS lists it)
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $AppApk) {
@@ -580,8 +939,36 @@ if ($script:WifiInImage -and ((Count-Of $check $wifiNew) -ne 1 -or (Count-Of $ch
 $check = $null; $wifiNew = $null
 Write-Host "  ok  your key is in userdata-yours.sparse (at byte $at); the download is untouched." -ForegroundColor Green
 
+# TEST: this mirror's own video firmware into a copy of system.img
+$systemYours = $null
+if ($FromStock -or $VenusFrom) {
+  $slotsFile = Join-Path $ImageDir "venus-slots.json"
+  if (-not (Test-Path $slotsFile)) { throw "venus-slots.json not found in ${ImageDir}: -FromStock and -VenusFrom need the test kit's system.img." }
+  Verify-Sha $ImageDir @("venus-slots.json")
+  $slots = Get-Content $slotsFile -Raw | ConvertFrom-Json
+  if (-not $VenusFrom) {
+    if ($NoFlash) { throw "-FromStock flashes the probe, so it cannot run with -NoFlash. To try the rest without the mirror, use -VenusFrom <folder> -NoFlash." }
+    Verify-Sha $ImageDir @("probe-userdata.sparse")
+    if (-not $StockBackupDir) { $StockBackupDir = Join-Path $env:USERPROFILE ("Downloads\lululemon-mirror-stock-backup-" + (Get-Date -Format "yyyyMMdd-HHmm")) }
+    $VenusFrom = From-Stock $ImageDir $StockBackupDir
+    if (-not (Test-Path (Join-Path $StockBackupDir "MANIFEST.tsv"))) { throw "The backup of lululemon's /system didn't finish, so nothing more is flashed. lululemon's system is still on the mirror." }
+  }
+  Write-Host "`nChecking this mirror's video firmware in $VenusFrom..."
+  $own = Read-OwnVenus $VenusFrom $slots
+  Write-Host "  ok  all 7 venus files, signed by lululemon" -ForegroundColor Green
+  $systemYours = Join-Path $ImageDir "system-yours.img"
+  Write-Host "Copying system.img to system-yours.img (about 1 GB) and putting them in..."
+  Copy-Item -Force $system $systemYours
+  Fill-VenusSlots $systemYours $slots $own
+  $own = $null
+  $system = $systemYours
+  $script:SkipVenus = $true
+  Write-Host "  ok  system-yours.img has this mirror's own video firmware; the download is untouched." -ForegroundColor Green
+}
+
 if ($NoFlash) {
   Write-Host "`n-NoFlash: stopping here. Nothing was sent to the mirror." -ForegroundColor Cyan
+  if ($systemYours) { Write-Host "system-yours.img holds lululemon's video firmware: keep it to yourself and delete it when you are done." -ForegroundColor Yellow }
   exit 0
 }
 
@@ -612,7 +999,27 @@ try {
 $script:Flashed = $true
 
 Write-Host "`nRebooting. The first boot is slow (up to about 5 minutes)."
+Use-OneMirror
+$imageSha = Sum-Of $ImageDir "system.img"
+if ((Test-SystemWritten $imageSha) -eq "bad") {
+  Write-Host "`nThe installer can erase system and write it again (that fixed it on the one mirror where this was seen). Your userdata"
+  Write-Host "(and your Wi-Fi network in it) stays as it is."
+  if ((Read-Host "Type AGAIN to write system again, anything else to stop") -ne "AGAIN") { Stop-SystemBad }
+  adb reboot bootloader 2>$null | Out-Null
+  Wait-Fastboot
+  & fastboot erase system
+  if ($LASTEXITCODE -ne 0) { Write-Host "  (the mirror would not erase system; writing it again without that)" -ForegroundColor Yellow }
+  Fastboot-Step @("flash", "system", $system)
+  Fastboot-Step @("reboot")
+  Write-Host "`nRebooting again."
+  Use-OneMirror
+  if ((Test-SystemWritten $imageSha) -eq "bad") { Stop-SystemBad }
+}
 Finish-Setup
+if ($systemYours) {
+  $script:VenusResult = Check-Venus
+  if (Test-Path $systemYours) { Remove-Item $systemYours; Write-Host "  (deleted system-yours.img: it held lululemon's files; your backup folder keeps them)" }
+}
 if ($NetworkAdb) {
   Write-Host "adb over the network is on and stays on after restarts: adb connect <mirror address>:5555" -ForegroundColor Yellow
   Write-Host "Unplug the USB cable first: while USB is connected, Android 6 gives the approval to USB and the network shows 'unauthorized'." -ForegroundColor Yellow

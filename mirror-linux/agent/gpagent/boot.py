@@ -68,6 +68,14 @@ class BootTimeline:
         step = self.waiting_for()
         return step is not None and self.waited_s() > step[2]
 
+    def problem_line(self) -> str:
+        """The one line the start-up screen shows when a step is slow (BootTimeline.problemLine)."""
+        step = self.waiting_for()
+        if step is None:
+            return ""
+        s = self.waited_s()
+        return step[1] + " · " + (f"{s} s" if s < 120 else f"{s // 60} min") + " · taking longer than usual"
+
     def seconds_to_ready(self) -> int:
         return self.seconds_to(self.steps()[-1][0]) if self.fully_booted() else -1
 

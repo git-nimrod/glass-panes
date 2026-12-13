@@ -21,11 +21,15 @@ object PaneCalGrid {
     private val CAL_COLORS = listOf("#7fb3ff", "#ff9f7f", "#8fdc9a", "#d7a8ff", "#ffd27f", "#7fe0dc", "#ff8fb8", "#c8c8a0")
     private val CAL_COLORS_DARK_TEXT = listOf("#1f5fbf", "#b4441c", "#2c7a3c", "#7a3fb0", "#8a6200", "#137a75", "#b0306a", "#5c5c3a")
 
+    /** calgrid.js ROLLING_BACK: a week or two-week grid that starts this many days before today and rolls with the date. */
+    val ROLLING_BACK = mapOf("today" to 0, "yesterday" to 1, "two_days_ago" to 2)
+    fun rolling(view: String?, weekStart: String?) = view != "month" && weekStart in ROLLING_BACK
+
     /** calgrid.js gridDays: midnights (display zone), one more than the cells. */
     fun gridDays(now: Long, zone: String?, view: String?, weekStart: String?): List<Long> {
         val p = PaneText.parts(now, zone); val wd = WD_INDEX[p.wd] ?: 0; val ws = if (weekStart == "mon") 1 else 0
         val intoWeek = (wd - ws + 7) % 7
-        var back = intoWeek; var cells = if (view == "week") 7 else 14
+        var back = if (rolling(view, weekStart)) ROLLING_BACK.getValue(weekStart!!) else intoWeek; var cells = if (view == "week") 7 else 14
         if (view == "month") {
             val firstWd = (((wd - (p.d - 1)) % 7) + 7) % 7; val lead = (firstWd - ws + 7) % 7
             val inMonth = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { clear(); set(p.y, p.mo - 1, 1) }.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
@@ -148,7 +152,7 @@ object PaneCalGrid {
             var pct = o.num("agenda_width")?.takeIf { it != 0.0 } ?: 38.0
             while (true) {
                 A = agendaLayout(W, H, style.num("size")?.takeIf { it != 0.0 } ?: 32.0, o.str("agenda_side"), pct)
-                wk = if (o.bool("week_numbers")) Math.floor((A?.gridW?.toDouble() ?: W) * 0.07 + 0.5).toInt() else 0
+                wk = if (o.bool("week_numbers") && !rolling(view, o.str("week_start"))) Math.floor((A?.gridW?.toDouble() ?: W) * 0.07 + 0.5).toInt() else 0
                 L = gridLayout((A?.gridW?.toDouble() ?: W) - wk, H, size, view, rows, titles, minOf(2, cap), E)
                 if (A == null || L.font >= A.font * 0.9 || pct <= 25) break
                 pct -= 5
@@ -239,17 +243,19 @@ object PaneCalGrid {
             val cellW = (gridW - wkf - (if (wk > 0) gap else 0f) - (cols - 1) * gap) / cols
             fun colX(i: Int) = wkf + (if (wk > 0) gap else 0f) + i * (cellW + gap)
             val ws = if (o.str("week_start") == "mon") 1 else 0
+            // a rolling start (today / yesterday / two_days_ago) begins on any weekday: the headings follow the first day
+            val firstWd = if (rolling(view, o.str("week_start"))) WD_INDEX[PaneText.parts(days[0] + 3_600_000, zone).wd] ?: 0 else ws
             // weekday row
             val wdH: Float
             if (poster) {
                 wdH = 0.92f * f
                 p.typeface = face(700.0, true); p.letterSpacing = -0.04f
-                for (i in 0 until 7) text(c, WD_LETTERS[(i + ws) % 7], colX(i) + 0.06f * f, y, wdH, f, fg)
+                for (i in 0 until 7) text(c, WD_LETTERS[(i + firstWd) % 7], colX(i) + 0.06f * f, y, wdH, f, fg)
             } else {
                 val s = 0.55f * f; wdH = s * 1.3f + s * 0.3f
                 p.typeface = face(style.num("weight") ?: 400.0, false); p.letterSpacing = 0.1f
                 for (i in 0 until 7) {
-                    val t = (if (L.wdLong) WD_THREE else WD_LETTERS)[(i + ws) % 7].uppercase()
+                    val t = (if (L.wdLong) WD_THREE else WD_LETTERS)[(i + firstWd) % 7].uppercase()
                     p.textSize = s; val tw = p.measureText(t)
                     text(c, t, colX(i) + (cellW - tw) / 2, y, s * 1.3f, s, dim)
                 }
@@ -266,7 +272,9 @@ object PaneCalGrid {
             val es = (if (poster) 0.5f else 0.52f) * f; val eh = es * (if (poster) 1.2f else 1.3f)
             val chipV = 0.1f * es; val chipH = 0.3f * es; val chipGap = 0.18f * es; val chipM = 0.08f * es
             val evFace = face(style.num("weight") ?: 400.0, poster)
-            val numBlock = if (poster) 0.04f * f + 0.92f * f else 0.12f * f + 0.8f * f * 1.5f
+            // calgrid.js .gp-cal-titles .gp-cal-num: a gap of .14em (of the number's .8em) under the number, so today's circle clears the first name
+            val numGap = if (L.useTitles && !poster) 0.14f * 0.8f * f else 0f
+            val numBlock = if (poster) 0.04f * f + 0.92f * f else 0.12f * f + 0.8f * f * 1.5f + numGap
             fun chipText(e: Ev) = (if (e.t.isNotEmpty()) e.t + " " else "") + e.s
             fun chipW(padL: Float) = cellW - padL - 2 * chipM - 2 * chipH
             fun chipHeight(l: android.text.StaticLayout) = l.lineCount * eh + 2 * chipV + chipGap
@@ -332,7 +340,7 @@ object PaneCalGrid {
                         text(c, num, bx + (bw - tw) / 2, numTop, numH, ns, ink, alpha)
                     }
                     val evs = byDay[i]
-                    var ly = numTop + numH
+                    var ly = numTop + numH + numGap
                     if (wrapNames) {
                         val lays = evs.take(cap).map { e -> e to wrapped(chipText(e), chipW(padL), es, evFace, eh) }
                         val bottom = top + rowH

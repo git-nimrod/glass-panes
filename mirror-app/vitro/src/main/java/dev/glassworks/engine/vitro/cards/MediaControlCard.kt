@@ -4,6 +4,7 @@
 
 package dev.glassworks.engine.vitro.cards
 
+import dev.glassworks.engine.vitro.data.HaChange
 import dev.glassworks.engine.vitro.data.HaRelease
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -34,12 +35,14 @@ import dev.glassworks.engine.vitro.data.EntityState
 import dev.glassworks.engine.vitro.data.EntityStore
 import dev.glassworks.engine.vitro.model.CardConfig
 import dev.glassworks.engine.vitro.ui.AdjustableAccess
+import dev.glassworks.engine.vitro.ui.GeckoCutText
 import dev.glassworks.engine.vitro.ui.CardSurface
 import dev.glassworks.engine.vitro.ui.MdiIconView
 import dev.glassworks.engine.vitro.ui.MdiIcons
 import dev.glassworks.engine.vitro.ui.VitroAccess
 import dev.glassworks.engine.vitro.ui.VitroCardContext
 import dev.glassworks.engine.vitro.ui.VitroFonts
+import dev.glassworks.engine.vitro.ui.setGuardedClickListener
 import dev.glassworks.ui.Inter
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -66,17 +69,23 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
     private val stateIcon = MdiIconView(ctx.context)
     private val nameView = label(14f, Inter.REGULAR)
     private val moreIcon = MdiIconView(ctx.context)
-    private val more = button(moreIcon, 48f, 24f).apply { contentDescription = HaText.ui("ui.panel.lovelace.editor.action-editor.actions.more-info") }
-    private val titleView = label(16.8f, Inter.REGULAR)
-    private val descriptionView = label(14f, Inter.REGULAR)
+    private val more = button(moreIcon, MORE_CSS, MORE_ICON_CSS).apply { contentDescription = HaText.ui("ui.panel.lovelace.editor.action-editor.actions.more-info") }
+    // `.media-info`: `text-overflow: ellipsis; white-space: nowrap; overflow: hidden` (hui-media-control-card.ts:804-808),
+    // the title in hui-marquee's `.marquee-inner` (`text-overflow: ellipsis; overflow: hidden`, hui-marquee.ts:70-76).
+    private val titleView = label(16.8f, Inter.REGULAR, cut = true)
+    private val descriptionView = label(14f, Inter.REGULAR, cut = true)
     private val mediaInfo = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL }
-    private val start = LinearLayout(ctx.context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    private val end = LinearLayout(ctx.context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    private val controls = LinearLayout(ctx.context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    private val titleControls = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL }
+    private val start = GeckoCenterRow(ctx.context)
+    private val end = GeckoCenterRow(ctx.context)
+    private val controls = GeckoCenterRow(ctx.context).apply { clipChildren = false; clipToPadding = false }
+    private val titleControls = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
     private val progress = MediaProgressBar()
-    private val lower = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL }
-    private val player = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL }
+    private val lower = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+    // `.player` doesn't clip: in a row too narrow for the controls (a 150 px idle player: 56 + 44 + 44 px in 128.67)
+    // the end buttons overflow it into the player's 16 px padding (`.end` never shrinks under its buttons), and HA draws
+    // the join button whole there. A LinearLayout clips each child at its own bounds and at its padding: the rows below
+    // the name end at the padding, which cut that icon in half (device run, 2026-12-02).
+    private val player = LinearLayout(ctx.context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
 
     private var last: EntityState? = null
     private var narrow = false
@@ -85,6 +94,7 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
     private var colors: ArtworkColors.Result? = null
     private var placeholder: Bitmap? = null
     private var ticking = false
+    private var moreNarrow: Boolean? = null
 
     private val progressTick = object : Runnable {
         override fun run() {
@@ -127,7 +137,11 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
         mediaInfo.addView(descriptionView, LinearLayout.LayoutParams(MATCH_PARENT, descriptionPx))
         titleControls.setPadding(0, ctx.px(16f), 0, 0)
         titleControls.addView(mediaInfo, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = ctx.px(CONTROLS_REACH_CSS) })
-        controls.addView(start, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        // `.controls > .start { flex-grow: 1 }`: a flex item can't shrink under its buttons (`min-width: auto`), so in
+        // a row too narrow for them and the end buttons (a 150 px idle player: 44 + 56 + 44 in 130 px) the end buttons
+        // overflow the row's edge. A weighted LinearLayout child would shrink instead; the filler takes the spare room.
+        controls.addView(start, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        controls.addView(View(ctx.context), LinearLayout.LayoutParams(0, 0, 1f))
         controls.addView(end, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         // `.controls { margin-inline-start: -12px }`: the first button's ripple lines up its icon with the name, 12 px
         // into the player's 16 px padding, where nothing clips it in HA. Laid out here as the player's start padding
@@ -139,13 +153,13 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
         player.addView(lower, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         // `.more-info { position: absolute; top: 4px; inset-inline-end: 4px }`. Added before the player, so TalkBack
         // reads it in HA's order (top row first); the player's rows take no touches, so taps still reach it.
-        addView(more, LayoutParams(ctx.px(48f), ctx.px(48f), Gravity.TOP or Gravity.END).apply {
+        addView(more, LayoutParams(ctx.px(MORE_CSS), ctx.px(MORE_CSS), Gravity.TOP or Gravity.END).apply {
             topMargin = ctx.px(4f); rightMargin = ctx.px(4f)
         })
         addView(player, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         if (eid != null) {
-            more.setOnClickListener { ctx.openMoreInfo(eid) }
+            more.setGuardedClickListener { ctx.openMoreInfo(eid) }
             // hui-media-control-card: hui-warning instead of the player while the entity doesn't exist.
             observe(eid) { s -> if (!showEntityNotFound(eid, s)) render(s) }
         } else {
@@ -175,7 +189,7 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
         super.measureCard(widthMeasureSpec, heightMeasureSpec)
     }
 
-    private fun label(sp: Float, weight: Int): TextView = TextView(ctx.context).apply {
+    private fun label(sp: Float, weight: Int, cut: Boolean = false): TextView = (if (cut) GeckoCutText(ctx.context) else TextView(ctx.context)).apply {
         val scaled = ctx.scaledSp(sp)
         textSize = scaled
         cssTypeface = VitroFonts.typeface(ctx.context, weight, scaled)
@@ -185,8 +199,8 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
         ellipsize = TextUtils.TruncateAt.END
     }
 
-    /** An `ha-icon-button`: a [sizeDp] circle with its ripple, the icon [iconDp] in the middle. */
-    private fun button(icon: MdiIconView, sizeDp: Float, iconDp: Float): FrameLayout = FrameLayout(ctx.context).apply {
+    /** An `ha-icon-button`: a [sizeDp] circle with its ripple, the icon [iconDp] in the middle, as GeckoView snaps it. */
+    private fun button(icon: MdiIconView, sizeDp: Float, iconDp: Float): FrameLayout = GeckoCenterFrame(ctx.context).apply {
         isClickable = true
         addView(icon, LayoutParams(ctx.px(iconDp), ctx.px(iconDp), Gravity.CENTER))
         applyHaRipple(this, sizeDp / 2f * ctx.dp, ctx.theme.dark)
@@ -218,11 +232,14 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
         val name = config.name(s) ?: s?.displayName ?: eid.orEmpty()
         if (nameView.text.toString() != name) {
             nameView.text = name
-            lineBox(ctx, nameView, 14f, 1.6f)
+            // A name that wraps (a 150 px card's "Living Room" over "Speaker") stacks its 22.4 px lines unrounded, each
+            // baseline where GeckoView snaps it: the second 1 device px higher than the rounded 34 px first line puts it.
+            lineBox(ctx, nameView, 14f, 1.6f, gecko = true)
         }
         moreIcon.setIcon("mdi:dots-vertical", fg)
+        sizeMoreInfo(narrow && !veryNarrow)
 
-        val buttons = if (s != null && !unavailableLook) cardControls(s, HaRelease.is202612(ctx.haConfig())) else null
+        val buttons = if (s != null && !unavailableLook) cardControls(s, HaRelease.has(HaChange.MEDIA_CARD_PAUSED_STOP, ctx.haConfig())) else null
         val showControls = !unavailableLook && buttons != null &&
             (!veryNarrow || off || state == "idle" || state == "on")
         val title = cleanupMediaTitle(s?.attributes?.get("media_title") as? String)
@@ -255,7 +272,7 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
                 val icon = MdiIconView(ctx.context).apply { setIcon(b.icon, fg) }
                 start.addView(button(icon, size, iconSize).apply {
                     contentDescription = ACTION_LABELS[b.action]
-                    setOnClickListener { call(b.action) }
+                    setGuardedClickListener { call(b.action) }
                 }, LinearLayout.LayoutParams(ctx.px(size), ctx.px(size)))
             }
             val endSize = if (narrow && !veryNarrow) 40f else 44f
@@ -263,13 +280,17 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
                 end.addView(button(MdiIconView(ctx.context).apply { setIcon("mdi:play-box-multiple", fg) }, endSize, 24f).apply {
                     contentDescription = HaText.ui("ui.card.media_player.browse_media")
                     // Vitro has no media browser: More info is the nearest place to pick media.
-                    setOnClickListener { eid?.let(ctx.openMoreInfo) }
+                    setGuardedClickListener { eid?.let(ctx.openMoreInfo) }
                 }, LinearLayout.LayoutParams(ctx.px(endSize), ctx.px(endSize)))
             }
             if (features and GROUPING != 0) {
-                val join = button(MdiIconView(ctx.context).apply { setIcon("mdi:speaker-multiple", fg) }, endSize, 24f).apply {
+                // `ha-icon-button.join-media { --mdc-icon-size: 24px }` loses to `.narrow ha-icon-button { …: 28px }`, as
+                // specific and later in the sheet; only browse has a `.narrow` rule of its own (24 px). The device run's
+                // w324 card (2026-12-02) drew HA's join icon 42 device px tall.
+                val joinIcon = if (narrow && !veryNarrow) 28f else 24f
+                val join = button(MdiIconView(ctx.context).apply { setIcon("mdi:speaker-multiple", fg) }, endSize, joinIcon).apply {
                     contentDescription = HaText.ui("ui.card.media_player.join")
-                    setOnClickListener { eid?.let(ctx.openMoreInfo) }
+                    setGuardedClickListener { eid?.let(ctx.openMoreInfo) }
                 }
                 val members = (s.attributes["group_members"] as? List<*>)?.size ?: 0
                 if (members > 1) join.addView(groupBadge(members), FrameLayout.LayoutParams(WRAP_CONTENT, ctx.px(16f), Gravity.TOP or Gravity.END))
@@ -285,12 +306,28 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
         // HA's ha-slider seeks only for a player with SEEK; for the rest it just shows the position.
         progress.duration = if (s != null && featuresOf(s) and SEEK != 0) (s.attributes["media_duration"] as? Number)?.toDouble() ?: 0.0 else 0.0
         updateProgress(s)
-        setTicking(showProgress && state == "playing" && isAttachedToWindow && isShown)
+        setTicking(showProgress && state == "playing" && isAttachedToWindow && isShown && !paused)
 
         // `.player { padding: 16px }`, no bottom padding when there are controls but no progress bar.
         val p = ctx.px(16f)
         player.setPadding(p - ctx.px(CONTROLS_REACH_CSS), p, p, if (!showProgress && showControls && showLower) 0 else p)
         contentDescription = listOfNotNull(nameView.text?.toString(), title, description.ifEmpty { null }).joinToString(", ")
+    }
+
+    /**
+     * `.narrow ha-icon-button { --ha-icon-button-size: 40px; --mdc-icon-size: 28px }` reaches every icon button in the
+     * player, the More info button too (an absolutely placed box: `top: 4px; inset-inline-end: 4px`, so a 40 px one
+     * puts its 28 px dots 4 px higher and 2 px further right than the 48 px button's 24 px dots). A very narrow card
+     * isn't `.narrow` (`narrow && !veryNarrow`), and keeps the 48 px button.
+     */
+    private fun sizeMoreInfo(narrowButtons: Boolean) {
+        if (moreNarrow == narrowButtons) return
+        moreNarrow = narrowButtons
+        val size = if (narrowButtons) MORE_NARROW_CSS else MORE_CSS
+        val icon = if (narrowButtons) MORE_NARROW_ICON_CSS else MORE_ICON_CSS
+        more.layoutParams = (more.layoutParams as LayoutParams).apply { width = ctx.px(size); height = ctx.px(size) }
+        moreIcon.layoutParams = (moreIcon.layoutParams as LayoutParams).apply { width = ctx.px(icon); height = ctx.px(icon) }
+        applyHaRipple(more, size / 2f * ctx.dp, ctx.theme.dark)
     }
 
     private fun groupBadge(count: Int): TextView = label(12f, Inter.REGULAR).apply {
@@ -317,15 +354,21 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
             colors = null
             return
         }
-        ctx.loadImage(url, this) { bmp ->
+        ctx.loadImage(url, this, fullColor = true) { bmp ->
             if (bmp == null || imageUrl != url) return@loadImage
+            pendingColorExtractions.incrementAndGet()
             EXTRACTOR.execute {
                 val result = runCatching { ArtworkColors.extract(bmp) }.getOrNull()
-                ctx.main.post {
-                    if (imageUrl != url) return@post
-                    colors = result?.let { ArtworkColors.Result(url, bmp, it.first, it.second) }
-                    render(last)
+                val posted = ctx.main.post {
+                    try {
+                        if (imageUrl != url) return@post
+                        colors = result?.let { ArtworkColors.Result(url, bmp, it.first, it.second) }
+                        render(last)
+                    } finally {
+                        pendingColorExtractions.decrementAndGet()
+                    }
                 }
+                if (!posted) pendingColorExtractions.decrementAndGet()
             }
         }
     }
@@ -357,15 +400,26 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        setTicking(progress.visibility == VISIBLE && last?.state == "playing" && isShown)
+        setTicking(progress.visibility == VISIBLE && last?.state == "playing" && isShown && !paused)
     }
 
     /** A cached view another one hides stays attached: the position stops ticking, and is caught up on return. */
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
+        followShown()
+    }
+
+    /** Waiting (culled, its view hidden, the screen off): the position stops ticking, and is caught up as it resumes. */
+    override fun onPausedChanged(paused: Boolean) {
+        super.onPausedChanged(paused)
+        followShown()
+    }
+
+    private fun followShown() {
         if (!isAttachedToWindow) return
-        if (isShown) updateProgress(last)
-        setTicking(progress.visibility == VISIBLE && last?.state == "playing" && isShown)
+        val drawn = isShown && !paused
+        if (drawn) updateProgress(last)
+        setTicking(progress.visibility == VISIBLE && last?.state == "playing" && drawn)
     }
 
     override fun onDetachedFromWindow() {
@@ -392,6 +446,11 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
         private val matrix = android.graphics.Matrix()
         private var artShader: BitmapShader? = null
         private var shaderBitmap: Bitmap? = null
+        /** The color gradient over the picture, made again only when its ends or its color change (#1613). */
+        private var gradientShader: LinearGradient? = null
+        private var gradientLeft = Float.NaN
+        private var gradientRight = Float.NaN
+        private var gradientColor = 0
 
         fun apply(color: Int, artwork: Bitmap?, showPlaceholder: Boolean, gray: Boolean) {
             if (color == this.color && artwork === this.artwork && showPlaceholder == this.showPlaceholder && gray == this.gray) return
@@ -448,7 +507,14 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
             canvas.clipRect(dst)
             canvas.drawPath(shape, artPaint)
             // `.color-gradient`: the background color fading out to the right, over the picture.
-            gradient.shader = LinearGradient(dst.left, 0f, dst.right, 0f, c, c and 0x00FFFFFF, Shader.TileMode.CLAMP)
+            // Its key in three fields, not an object: nothing allocated on a draw that reuses it (#1829 review).
+            if (gradientShader == null || dst.left != gradientLeft || dst.right != gradientRight || c != gradientColor) {
+                gradientShader = LinearGradient(dst.left, 0f, dst.right, 0f, c, c and 0x00FFFFFF, Shader.TileMode.CLAMP)
+                gradientLeft = dst.left
+                gradientRight = dst.right
+                gradientColor = c
+            }
+            gradient.shader = gradientShader
             canvas.drawPath(shape, gradient)
             canvas.restore()
         }
@@ -592,6 +658,11 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
     companion object {
         /** `.controls { margin-inline-start: -12px }`: how far the controls reach left of the player's other rows. */
         private const val CONTROLS_REACH_CSS = 12f
+        /** The More info `ha-icon-button`: 48 px with a 24 px icon, 40 px with a 28 px one in a `.narrow` player. */
+        internal const val MORE_CSS = 48f
+        internal const val MORE_ICON_CSS = 24f
+        internal const val MORE_NARROW_CSS = 40f
+        internal const val MORE_NARROW_ICON_CSS = 28f
         /** hui-marquee's height: 1em of its 1.2em (16.8 px) font. */
         private const val MARQUEE_CSS = 20.16f
         /** The artist line's: HA's 1.6 line height at 14 px. */
@@ -626,6 +697,7 @@ class MediaControlCardView(ctx: VitroCardContext, private val config: CardConfig
             0f, 0f, 0f, 1f, 0f,
         ))
         private val EXTRACTOR = Executors.newSingleThreadExecutor { r -> Thread(r, "vitro-artwork-colors").apply { isDaemon = true } }
+        internal val pendingColorExtractions = java.util.concurrent.atomic.AtomicInteger(0)
 
         internal fun grayscale(c: Int): Int {
             val v = (0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)).roundToInt().coerceIn(0, 255)
@@ -752,26 +824,30 @@ object ArtworkColors {
 
     /**
      * node-vibrant's `quality: 5`: a canvas a fifth the size (its width and height truncated) with the picture drawn
-     * scaled into it. Chrome draws that through mipmaps: halved with a 2x2 box until the next halving would go under
-     * the target, then bilinear. Done here on the pixels, the same on every device. The background color this feeds
-     * is robust to the resampling; the foreground can land on a neighboring swatch when two are nearly tied.
+     * scaled into it (`drawImage(img, 0, 0, w, h)`). GeckoView, the engine HA's page runs in next to Vitro, draws that
+     * with plain bilinear sampling and no mipmaps (`DrawTargetSkia::DrawSurface`: `SkSamplingOptions(kLinear)`): each
+     * pixel of the small canvas reads the 2x2 source pixels around its center, the rest of the picture unread. At a
+     * whole fifth that's one source pixel (5x + 2). Done here on the pixels, the same on every device.
+     *
+     * Chrome halves through mipmaps first, which reads every pixel. On the corpus's album cover the three biggest
+     * swatches are near-tied (dark purple, mauve, orange): Chrome's average and Gecko's sample put a different one
+     * first, so this has to be Gecko's to draw HA's dark purple behind gold where GeckoView's HA does.
+     *
+     * Where this matches HA: the picture here is what [VitroCardContext.decodeDownsampled] gives, so a cover up to 720 px
+     * on its long edge is read whole and every sample is HA's. A wider one is decoded sampled down by 2 or more first
+     * (the 720 px cap, which keeps a cover at about 2 MB), and Gecko's samples (the source pixel at 5x + 2) are then
+     * taken from that: Android's JPEG decoder scales in the DCT, close to an average of the pixels it drops, and its PNG
+     * decoder skips pixels. Measured on 1400 px covers (host, Robolectric's native Skia, 2026-12-02): 24 JPEG covers of
+     * flat areas with grain gave HA's two colors to within 2 levels a channel; a cover whose three biggest swatches are
+     * near-tied, or a PNG of one-pixel dither, can pick a neighboring swatch (the stripes test pins one). Reading HA's
+     * samples from the full-size picture costs more than the cap saves: a whole decode at sample 1 is 7.8 MB for a 1400 px
+     * cover (4x the sampled one), and decoding it in strips with `BitmapRegionDecoder` keeps about 2 MB but took 17 ms
+     * (JPEG) to 59 ms (PNG) on the host against 4 and 20 ms for the sampled decode, so several times that on the panel.
+     * Neither fits 2 MB and 20 ms, so the cap stays.
      */
-    internal fun downscale(argb: IntArray, width: Int, height: Int): Triple<IntArray, Int, Int> {
-        val tw = max(1, (width * 0.2).toInt())
-        val th = max(1, (height * 0.2).toInt())
-        var px = argb
-        var w = width
-        var h = height
-        while (w / 2 >= tw && h / 2 >= th) {
-            val nw = w / 2
-            val nh = h / 2
-            val out = IntArray(nw * nh)
-            for (y in 0 until nh) for (x in 0 until nw) {
-                val i = 2 * y * w + 2 * x
-                out[y * nw + x] = average4(px[i], px[i + 1], px[i + w], px[i + w + 1])
-            }
-            px = out; w = nw; h = nh
-        }
+    internal fun downscale(px: IntArray, w: Int, h: Int): Triple<IntArray, Int, Int> {
+        val tw = max(1, (w * 0.2).toInt())
+        val th = max(1, (h * 0.2).toInt())
         if (w == tw && h == th) return Triple(px, tw, th)
         val out = IntArray(tw * th)
         for (y in 0 until th) {
@@ -784,11 +860,6 @@ object ArtworkColors {
             }
         }
         return Triple(out, tw, th)
-    }
-
-    private fun average4(a: Int, b: Int, c: Int, d: Int): Int {
-        fun ch(shift: Int) = (((a ushr shift) and 0xFF) + ((b ushr shift) and 0xFF) + ((c ushr shift) and 0xFF) + ((d ushr shift) and 0xFF) + 2) / 4
-        return (ch(24) shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
     private fun bilinear(a: Int, b: Int, c: Int, d: Int, fx: Double, fy: Double): Int {
@@ -1008,3 +1079,63 @@ object ArtworkColors {
         }
     }
 }
+
+/**
+ * A FrameLayout whose centered children land where GeckoView draws a centered box: on the device px nearest its exact
+ * place, a half px going down and right. Android's FrameLayout drops the half: a narrow card's 36 px play icon in its
+ * 50 px button sits 10.5 px in at 1.5x, and the device run (2026-12-02, `media-control` at w324) had HA's a px further
+ * right and down than Vitro's.
+ */
+internal class GeckoCenterFrame(context: android.content.Context) : FrameLayout(context) {
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (c.visibility == GONE) continue
+            val lp = c.layoutParams as LayoutParams
+            if (lp.gravity != Gravity.CENTER) continue
+            val dx = geckoCenter(paddingLeft, width - paddingRight, c.measuredWidth, lp.leftMargin, lp.rightMargin) - c.left
+            val dy = geckoCenter(paddingTop, height - paddingBottom, c.measuredHeight, lp.topMargin, lp.bottomMargin) - c.top
+            if (dx != 0) c.offsetLeftAndRight(dx)
+            if (dy != 0) c.offsetTopAndBottom(dy)
+        }
+    }
+}
+
+/**
+ * A horizontal LinearLayout whose children are centered on its height as GeckoView centers flex items
+ * (`align-items: center`): a 40 px button in a narrow card's 50 px row is 7.5 px down at 1.5x, drawn at 8, where
+ * `Gravity.CENTER_VERTICAL` puts it at 7.
+ */
+internal class GeckoCenterRow(context: android.content.Context) : LinearLayout(context) {
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (c.visibility == GONE) continue
+            val lp = c.layoutParams as android.view.ViewGroup.MarginLayoutParams
+            val dy = geckoCenter(paddingTop, height - paddingBottom, c.measuredHeight, lp.topMargin, lp.bottomMargin) - c.top
+            if (dy != 0) c.offsetTopAndBottom(dy)
+        }
+    }
+}
+
+/**
+ * Where a box [size] px long goes centered between [from] and [to], rounded as GeckoView snaps it (half up). A box with
+ * margins is centered with them, its margin box ([before] and [after]), and sits [before] in from that.
+ */
+internal fun geckoCenter(from: Int, to: Int, size: Int, before: Int = 0, after: Int = 0): Int =
+    from + before + Math.round((to - from - size - before - after) / 2f)
+
+internal object MediaControlCardSpec : CardSpec(
+    type = "media-control",
+    build = { MediaControlCardView(ctx, card) },
+    masonry = MasonrySize.Static { 3 },
+    fullHeight = true,
+    configError = { inDomain("media_player", message = "Specify an entity from within the media_player domain") },
+)

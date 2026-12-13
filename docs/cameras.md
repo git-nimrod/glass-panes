@@ -26,6 +26,26 @@ To show a camera full screen instead, play its stream on the mirror's Screen: [S
 | **When the camera is off** | **Say so on a small card** (the default) or **Show nothing** |
 | Look | Plain or rounded corners, and a label |
 
+## Pop up a camera when the doorbell rings
+
+The mirror can switch to a camera when something happens, keep it up for a while, then go back to the pane it showed before. Use the blueprint:
+
+1. Make a pane for it: **New pane**, add a **camera** widget (as big as you like), set its **Live** option to **Whenever it is on screen**, and save. Note the pane's id.
+2. In Home Assistant, open **Settings > Automations & scenes > Blueprints > Import Blueprint** and paste `https://github.com/git-nimrod/glass-panes/blob/main/blueprints/automation/glass_panes/camera_popup.yaml`.
+3. Create an automation from it: pick what starts it (a doorbell, a motion sensor, a button), the display's pane selector (`select.glass_panes_<display>`), the camera pane's id and how long to keep it up.
+
+If someone picks another pane while the camera is up, the mirror keeps that pane. A second ring while the camera is up is ignored.
+
+## Show a camera in a corner, over any pane
+
+Instead of switching panes, the mirror can show the camera live in a corner, over whatever pane is on it, and take it away by itself (picture in picture). There is nothing to make first.
+
+1. In Home Assistant, open **Settings > Automations & scenes > Blueprints > Import Blueprint** and paste `https://github.com/git-nimrod/glass-panes/blob/main/blueprints/automation/glass_panes/camera_corner.yaml`.
+2. Create an automation from it: pick what starts it, the display's pane selector (`select.glass_panes_<display>`), the camera, the corner, the size (small, medium or large) and how long to keep it up.
+
+From your own automations or scripts, call `glass_panes.show_camera` (and `glass_panes.hide_camera` to take it away early). A second call while the camera is up replaces it and starts the time again. While the corner camera is up, a camera widget on the pane underneath pauses, because the Android mirror plays one camera at a time. The corner camera plays whether or not someone is at the mirror: someone asked for it.
+
+
 ## When the picture is live
 
 The widget plays live video only when both are true:

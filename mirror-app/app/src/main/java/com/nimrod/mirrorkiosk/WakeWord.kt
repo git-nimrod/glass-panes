@@ -8,7 +8,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Listens for one wake word in 16 kHz audio, on the mirror, with a microWakeWord model bundled in the app (assets/wakeword).
+ * Listens for one wake word in 16 kHz audio, on the mirror, with a microWakeWord model bundled in the app (assets/wakeword), or the
+ * custom one Home Assistant sent (CustomWake).
  * Audio never leaves the mirror here: it becomes 40 numbers per 10 ms (MicroFrontend), three of those go into the model, and only
  * "the wake word was said" comes out. Runs on the mic thread (EspServer.Mic); one instance per model, closed when switched off.
  *
@@ -16,7 +17,7 @@ import java.nio.ByteOrder
  * TensorFlow's reference kernels). The streaming model keeps state between calls, so after a wake the interpreter is rebuilt.
  */
 class WakeWord(private val ctx: Context, val model: WakeLogic.Model) : Closeable {
-    private val modelBytes: ByteBuffer = load(ctx, "wakeword/" + model.id + ".tflite")
+    private val modelBytes: ByteBuffer = if (model.custom) direct(CustomWake.bytes(ctx)) else load(ctx, "wakeword/" + model.id + ".tflite")
     private var interpreter: Interpreter = open()
     private val frontend = MicroFrontend()
     private val detector = WakeLogic.Detector(model.cutoff, model.window)
@@ -34,13 +35,11 @@ class WakeWord(private val ctx: Context, val model: WakeLogic.Model) : Closeable
     val peak: Float get() = detector.peak
 
     init {
+        shapeProblem(interpreter)?.let { throw IllegalArgumentException(it) }
         val t = interpreter.getInputTensor(0)
-        val shape = t.shape()
-        require(t.dataType() == DataType.INT8 && shape.size == 3 && shape[2] == MicroFrontend.CHANNELS) { "unexpected model input" }
-        stride = shape[1]
+        stride = t.shape()[1]
         inScale = t.quantizationParams().scale; inZero = t.quantizationParams().zeroPoint
         val o = interpreter.getOutputTensor(0)
-        require(o.dataType() == DataType.UINT8) { "unexpected model output" }
         outScale = o.quantizationParams().scale; outZero = o.quantizationParams().zeroPoint
         input = ByteBuffer.allocateDirect(stride * MicroFrontend.CHANNELS).order(ByteOrder.nativeOrder())
     }
@@ -85,9 +84,42 @@ class WakeWord(private val ctx: Context, val model: WakeLogic.Model) : Closeable
     fun msPerSecond(): Double = if (inferences == 0L) 0.0 else busyNs / 1e6 / (inferences * stride * 0.010)
 
     companion object {
-        private fun load(ctx: Context, path: String): ByteBuffer {
-            val bytes = ctx.assets.open(path).use { it.readBytes() }
-            return ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).apply { put(bytes); rewind() }
+        private fun load(ctx: Context, path: String): ByteBuffer = direct(ctx.assets.open(path).use { it.readBytes() })
+
+        private fun direct(bytes: ByteArray): ByteBuffer =
+            ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).apply { put(bytes); rewind() }
+
+        /** What makes a model unusable here, or null: a streaming microWakeWord model takes int8 [1, stride, 40] and gives one uint8. */
+        private fun shapeProblem(i: Interpreter): String? {
+            if (i.inputTensorCount != 1 || i.outputTensorCount != 1) return "it is not a microWakeWord model (it needs one input and one output)"
+            val t = i.getInputTensor(0)
+            val shape = t.shape()
+            if (t.dataType() != DataType.INT8 || shape.size != 3 || shape[0] != 1 || shape[1] !in 1..10 || shape[2] != MicroFrontend.CHANNELS)
+                return "it is not a microWakeWord model (its input is not 40 int8 audio features)"
+            val o = i.getOutputTensor(0)
+            if (o.dataType() != DataType.UINT8 || o.numElements() != 1) return "it is not a microWakeWord model (its output is not one uint8 probability)"
+            return null
+        }
+
+        /**
+         * Can this file run as a wake-word model on this mirror? Opens it the way listening does, checks its input and output, and
+         * runs it once on silence. Null when it can, otherwise why not (in words for Home Assistant). For a custom model (CustomWake).
+         */
+        fun check(bytes: ByteArray): String? {
+            var i: Interpreter? = null
+            return try {
+                i = Interpreter(direct(bytes), Interpreter.Options().setNumThreads(1).setUseXNNPACK(false))
+                shapeProblem(i) ?: run {
+                    val input = ByteBuffer.allocateDirect(i.getInputTensor(0).numBytes()).order(ByteOrder.nativeOrder())
+                    val output = ByteBuffer.allocateDirect(1).order(ByteOrder.nativeOrder())
+                    i.run(input, output)
+                    null
+                }
+            } catch (e: Throwable) {
+                "TensorFlow Lite could not run it (" + e.javaClass.simpleName + "). Use a microWakeWord .tflite model"
+            } finally {
+                try { i?.close() } catch (e: Exception) { }
+            }
         }
 
         /**
@@ -100,7 +132,7 @@ class WakeWord(private val ctx: Context, val model: WakeLogic.Model) : Closeable
             val audio = ctx.assets.open("wakeword/selftest.raw").use { it.readBytes() }
             val samples = ShortArray(audio.size / 2)
             ByteBuffer.wrap(audio).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
-            WakeLogic.MODELS.forEachIndexed { i, m ->
+            WakeLogic.BUNDLED.forEachIndexed { i, m ->            // only the bundled models have a PC's answers to compare with
                 if (i > 0) sb.append(',')
                 try {
                     val want = String(ctx.assets.open("wakeword/selftest_" + m.id + ".txt").use { it.readBytes() }).trim().split(',').map { it.toInt() }

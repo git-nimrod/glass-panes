@@ -51,6 +51,10 @@ object VitroSupport {
         // always-loaded type with no element) HA's error card.
         "shopping-list", "section",
         "statistic", "date", "plant-status", "toggle-group", "shortcut", "alert",
+        // HA's Home dashboard's summaries (the `energy` one reads HA's energy collection, [dev.glassworks.engine.vitro.energy]).
+        "home-summary",
+        // HA's Home dashboard's administrator tiles and placeholders (`recovery-mode`, with HA's error log, isn't).
+        "updates", "repairs", "discovered-devices", "empty-state", "starting",
         // Its page in a browser island of its own, the way HA's iframe shows it.
         "iframe",
     )
@@ -65,7 +69,7 @@ object VitroSupport {
         "custom:mushroom-vacuum-card", "custom:mushroom-humidifier-card", "custom:mushroom-number-card",
         "custom:mushroom-select-card", "custom:mini-media-player", "custom:auto-entities", "custom:stack-in-card",
         "custom:vertical-stack-in-card", "custom:layout-card", "custom:button-card", "custom:mushroom-empty-card",
-        "custom:swipe-card", "custom:weather-card",
+        "custom:swipe-card", "custom:weather-card", "custom:mod-card",
     )
 
     /**
@@ -78,6 +82,7 @@ object VitroSupport {
             type == "custom:mini-graph-card" -> setOf("mini-graph-card-bundle.js", "mini-graph-card.js")
             type == "custom:mini-media-player" -> setOf("mini-media-player-bundle.js", "mini-media-player.js")
             type == "custom:weather-card" -> setOf("weather-card.js")
+            type == "custom:mod-card" -> setOf("card-mod.js")
             else -> setOf(type.removePrefix("custom:") + ".js")
         }
     }
@@ -95,6 +100,7 @@ object VitroSupport {
      */
     val ENTITIES_ROW_TYPES: Set<String> = setOf(
         "divider", "section", "button", "call-service", "perform-action", "text", "weblink", "buttons", "conditional",
+        "attribute", "simple-entity", "toggle-entity",
     )
 
     // ---------------------------------------------------------------------------------------------------------
@@ -272,6 +278,35 @@ object VitroSupport {
     /** Of [CARD_PROPERTIES]' typography cousins, the ones only [FONT_SIZE_TYPES] read. */
     val CARD_FONT_PROPERTIES: Set<String> = setOf("font-size")
 
+    /**
+     * A border side by side (`border-left: 4px solid var(--accent-color)`, the census's colored stripe), which Vitro
+     * draws on the card surface of the built-in cards ([drawsSideBorders]): each side its own width and color beside HA's default border,
+     * with the content inset by each side's width, as CSS lays out a card's content inside its border. Values are
+     * checked in [CardCompat] (solid, or none).
+     */
+    val CARD_SIDE_BORDER_PROPERTIES: Set<String> = setOf(
+        "border-style",
+        "border-top", "border-top-width", "border-top-style", "border-top-color",
+        "border-right", "border-right-width", "border-right-style", "border-right-color",
+        "border-bottom", "border-bottom-width", "border-bottom-style", "border-bottom-color",
+        "border-left", "border-left-width", "border-left-style", "border-left-color",
+    )
+
+    /**
+     * The built-in card types [CARD_SIDE_BORDER_PROPERTIES] aren't drawn on: every other one ([CORE_CARD_TYPES]) lays
+     * its content out inside the card's border as HA's does, so a wider side moves it. HA's tile (and the toggle group,
+     * shortcut and alert cards Vitro draws as its kin) fill the card with a container that runs a
+     * `--ha-card-border-width` past each edge (`margin: calc(-1 * var(--ha-card-border-width, 1px))`) whatever the
+     * sides' own widths, as Mushroom's cards do, which Vitro doesn't model; the iframe card's page is an island of its
+     * own. No custom card draws them either: on those a side border is still a reason to fall back, so a Mushroom card
+     * with a stripe keeps its island.
+     */
+    val NO_SIDE_BORDER_TYPES: Set<String> = setOf("tile", "toggle-group", "shortcut", "alert", "home-summary", "updates", "repairs", "discovered-devices", "iframe")
+
+    /** Whether a card of [type] draws [CARD_SIDE_BORDER_PROPERTIES] natively. */
+    fun drawsSideBorders(type: String): Boolean =
+        (type in CORE_CARD_TYPES && type !in NO_SIDE_BORDER_TYPES) || type == "custom:mod-card"
+
     /** A stack's `:host { }`: what Vitro applies around its children. */
     val STACK_PROPERTIES: Set<String> = setOf(
         "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
@@ -306,12 +341,13 @@ object VitroSupport {
         "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
         "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
         "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
+        "text-overflow", "-webkit-line-clamp", "-webkit-box-orient",
     )
 
-    /** `display` values the Markdown renderer lays out. */
+    /** `display` values the Markdown renderer lays out (`-webkit-box` as a block, which a line clamp needs). */
     val MARKDOWN_DISPLAY: Set<String> = setOf(
         "none", "block", "inline", "inline-block", "list-item", "table", "table-row", "table-cell", "table-row-group",
-        "table-header-group", "table-footer-group",
+        "table-header-group", "table-footer-group", "-webkit-box",
     )
 
     // ---------------------------------------------------------------------------------------------------------
@@ -368,6 +404,7 @@ object VitroSupport {
         "scrollbar-width" to "scrollbars; Vitro cards don't scroll",
         "scrollbar-color" to "scrollbars; Vitro cards don't scroll",
         "-webkit-overflow-scrolling" to "scrolling only",
+        "line-clamp" to "GeckoView and Chromium ignore the unprefixed property; `-webkit-line-clamp` is the one that clamps",
     )
 
     /** Properties that are benign only with these values (`outline: none`, `animation: none`). */
@@ -391,7 +428,7 @@ object VitroSupport {
         "backdrop-filter" to "Vitro doesn't blur what's behind a card; an island can't blur native views either",
         "-webkit-backdrop-filter" to "Vitro doesn't blur what's behind a card; an island can't blur native views either",
         "text-overflow" to "no ellipsis yet; it only shows when the text doesn't fit",
-        "white-space: nowrap" to "Vitro may wrap the line; it only shows when the text doesn't fit",
+        "white-space: nowrap" to "the clock may wrap the line; it only shows when the text doesn't fit",
         "position: relative" to "Vitro ignores the small offset (`top`, `left`, ...)",
         "box-shadow: glow" to "drawn as an elevation shadow, not a colored glow",
         "card_mod.class" to "Vitro ignores card_mod classes; they only matter with a card-mod theme",

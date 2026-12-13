@@ -17,7 +17,7 @@
 The Screen switch works with the display's Screen mode (select) and quiet hours (two time entities), see screen_schedule.py. While the
 mode is Always on or Always off, switching it the other way is refused with a plain reason.
 
-- Start-up logo (mirror app 1.2.0 and later): the logo above the loading bar while the mirror starts. On by default; off leaves only
+- Start-up logo (mirror app 1.2.0 and later, Linux kiosk 0.1.4): the logo above the loading bar while the mirror starts. On by default; off leaves only
   the bar. Either way, words show only when a start-up step is slow.
 
 Both follow the mirror's real state, so they change by themselves if something else changes it.
@@ -46,7 +46,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     await async_setup_controls(hass, entry, async_add_entities, "switch", StartupLogo.suffix, StartupLogo)
     # "Casting from phones" (CastingFromPhones, below) is held back from 1.0 (owner, Nov 30, 2026): only Android and desktop apps
     # speak FCast, no iPhone app does. It is on the roadmap; the mirror's receiver stays in the app, off, until then.
-    for cls in (DisplayBluetoothProxy, DisplayVoice, DisplayWakeWord, EsphomeLock):
+    await async_setup_controls(hass, entry, async_add_entities, "switch", MusicAssistantPlayer.suffix, MusicAssistantPlayer)
+    for cls in (DisplayBluetoothProxy, DisplayVoice, DisplayWakeWord, DisplayWakeChime, EsphomeLock):
         await async_setup_controls(hass, entry, async_add_entities, "switch", cls.suffix, cls)
 
 
@@ -180,6 +181,7 @@ class SwipeBetweenPanes(MirrorControl, SwitchEntity):
         await self._command(lambda: self._manager.mirror_tune(self._display_id, {"swipes": 0}))
 
 
+# shortcut: held back until AirPlay/Google Cast (an iPhone can then cast too), see docs/roadmap.md; async_setup_entry does not add it.
 class CastingFromPhones(MirrorControl, SwitchEntity):
     """Phone apps that speak FCast (Grayjay, FUTO's FCast sender) can find the mirror on the home network and send it a video, song or
     picture to show full screen. Off by default: while it is on, anyone on the Wi-Fi can put something on the mirror. Only a kiosk
@@ -209,9 +211,44 @@ class CastingFromPhones(MirrorControl, SwitchEntity):
         await self._command(lambda: self._manager.mirror_cast(self._display_id, "fcast", {"on": 0}))
 
 
+class MusicAssistantPlayer(MirrorControl, SwitchEntity):
+    """The mirror as a Music Assistant speaker of its own (Sendspin), in step with Music Assistant's other Sendspin speakers, without
+    the Speaker media player in between. Off by default. Music Assistant pairs with it by itself through Home Assistant's ESPHome
+    integration (Home Assistant 2026.11 and later), so the mirror must be added there too. Only a kiosk with the music_player
+    capability."""
+
+    suffix = "music_player"
+    _attr_name = "Music Assistant player"
+    _attr_icon = "mdi:speaker-wireless"
+
+    def _music(self) -> dict[str, Any]:
+        return (self._status or {}).get("music") or {}
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or (mirror_lib.can(self._status, "music_player")
+                                                               and isinstance(self._music().get("on"), bool)))
+
+    @property
+    def is_on(self) -> bool | None:
+        on = self._music().get("on")
+        return on if isinstance(on, bool) else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        m = self._music()
+        return {k: m[k] for k in ("state", "paired", "server", "volume", "status", "pairing_code") if m.get(k) is not None}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_music(self._display_id, True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._command(lambda: self._manager.mirror_music(self._display_id, False))
+
+
 class StartupLogo(MirrorControl, SwitchEntity):
     """The logo above the loading bar on the mirror's start-up screen. Off leaves only the bar. A setting, so it sits under
-    Configuration. Only a kiosk with the boot_screen capability (mirror app 1.2.0)."""
+    Configuration. Only a kiosk with the boot_screen capability (mirror app 1.2.0, and the Linux kiosk 0.1.4)."""
 
     suffix = "startup_logo"
     _attr_name = "Start-up logo"
@@ -344,3 +381,13 @@ class DisplayWakeWord(EsphomeFeature):
         if self._esphome().get("voice") is False:
             raise HomeAssistantError("Switch this mirror's Voice on first: the wake word starts a voice conversation.")
         await super().async_turn_on(**kwargs)
+
+
+class DisplayWakeChime(EsphomeFeature):
+    """The short sound the Linux kiosk plays when it hears the wake word (public #49). On by default on the kiosk."""
+    suffix = "wake_chime"
+    capability = "wake_chime"
+    field = "wake_chime"
+    _attr_name = "Wake chime"
+    _attr_icon = "mdi:bell-ring-outline"
+    _attr_entity_category = EntityCategory.CONFIG

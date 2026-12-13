@@ -306,7 +306,7 @@ export function radar(ctx) {
   const w = Math.round(ctx.w || 600), h = Math.round(ctx.h || 600);
   ctx.refresh(async () => {
     const [src, st] = await Promise.all([ctx.data.picture(entity, w, h), ctx.data.state(entity)]);
-    if (!src || !ctx.root.isConnected) return;
+    if (!src || !ctx.root.isConnected) return forget(src);   // gone meanwhile: let the picture go
     const old = current;
     current = src;
     img.src = src;

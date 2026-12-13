@@ -9,8 +9,9 @@ TRANSFORM="${GP_TRANSFORM:-90}"
 [ -r /var/lib/glass-panes/transform ] && TRANSFORM="$(head -c 16 /var/lib/glass-panes/transform | tr -cd 'a-z0-9')"
 [ -n "$TRANSFORM" ] || TRANSFORM=90
 
-# rotate in the background once cage's output exists (rotating from outside the session lost the display in community tests)
-( for i in 1 2 3 4 5 6 7 8 9 10; do wlr-randr --output "$OUTPUT" --transform "$TRANSFORM" && break; sleep 0.5; done ) &
+# rotate once cage's output exists (rotating from outside the session lost the display in community tests), and before Chromium
+# starts: Chromium keeps the window size it starts with, so a page started before the turn stays cropped to the middle. At most 5 s.
+for i in 1 2 3 4 5 6 7 8 9 10; do wlr-randr --output "$OUTPUT" --transform "$TRANSFORM" && break; sleep 0.5; done
 
 exec chromium \
   --ozone-platform=wayland \

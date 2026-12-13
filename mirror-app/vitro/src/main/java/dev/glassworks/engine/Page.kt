@@ -1,6 +1,6 @@
 // Glass Panes stand-in (not from Glassworks): the one engine type Vitro still names. In Glassworks a Page is a web page an engine
 // draws (GeckoView, or Vitro itself); Vitro asks for one only to put a card it can't draw in a browser box ("web island"), through
-// `VitroCardContext.openIslandPage`. The Mirror Kiosk app gives it none and draws such cards in its own boxes (PaneIsland.kt).
+// `VitroCardContext.openIslandPage`. The Mirror Kiosk app gives it GeckoView pages (PaneIsland.VitroPages), a few at most.
 package dev.glassworks.engine
 
 import android.view.View

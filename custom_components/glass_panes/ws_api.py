@@ -20,6 +20,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from . import bindings as bindings_lib
+from . import custom_widgets
 from . import photos as photos_lib
 from .const import DOMAIN
 from .manager import Manager
@@ -71,13 +72,14 @@ async def ws_panes_save(hass: HomeAssistant, connection, msg: dict[str, Any]) ->
     Required("type"): f"{DOMAIN}/panes/create", Required("name"): str,
     schema_lib.Optional("description"): str, schema_lib.Optional("copy_from"): str,
     schema_lib.Optional("dashboard"): str, schema_lib.Optional("dashboard_options"): dict,
+    schema_lib.Optional("orientation"): str,                # tall or wide; the manager checks it
 })
 @websocket_api.async_response
 async def ws_panes_create(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """A new blank pane, a copy of one (`copy_from`), or one showing a Home Assistant dashboard view (`dashboard`, `dashboard_options`).
-    Its id is made from the name and is permanent."""
+    `orientation` is tall (1080 x 1920, the default) or wide (1920 x 1080). Its id is made from the name and is permanent."""
     problems, pane = await _manager(hass).create_pane(msg["name"], msg.get("description", ""), msg.get("copy_from"),
-                                                      msg.get("dashboard"), msg.get("dashboard_options"))
+                                                      msg.get("dashboard"), msg.get("dashboard_options"), msg.get("orientation"))
     if problems:
         _fail(connection, msg, websocket_api.ERR_INVALID_FORMAT, problems)
         return
@@ -286,6 +288,20 @@ async def ws_mirror_gesture_setup(hass: HomeAssistant, connection, msg: dict[str
 
 
 @websocket_api.require_admin
+@websocket_api.websocket_command({
+    Required("type"): f"{DOMAIN}/mirror/custom_wake_word", Required("display_id"): str, Required("action"): str,
+    schema_lib.Optional("file_id"): str, schema_lib.Optional("phrase"): str, schema_lib.Optional("cutoff"): float,
+    schema_lib.Optional("window"): int, schema_lib.Optional("language"): str,
+})
+@websocket_api.async_response
+async def ws_mirror_custom_wake_word(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The mirror's custom wake word: read it (status), send one (upload: a .tflite uploaded through /api/file_upload, with the phrase,
+    cutoff and window from the model's JSON) or remove it (forget)."""
+    values = {k: msg[k] for k in ("file_id", "phrase", "cutoff", "window", "language") if k in msg}
+    _send_mirror(connection, msg, *await _manager(hass).mirror_custom_wake(msg["display_id"], msg["action"], values))
+
+
+@websocket_api.require_admin
 @websocket_api.websocket_command({Required("type"): f"{DOMAIN}/mirror/brightness", Required("display_id"): str, Required("level"): int})
 @websocket_api.async_response
 async def ws_mirror_brightness(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -344,7 +360,18 @@ async def ws_bindings_set(hass: HomeAssistant, connection, msg: dict[str, Any]) 
 @websocket_api.websocket_command({Required("type"): f"{DOMAIN}/widgets/list"})
 def ws_widgets_list(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """The widget types and the entity slots each takes: what the builder's palette and entity picker are made from."""
-    connection.send_result(msg["id"], {"widgets": _manager(hass).registry})
+    manager = _manager(hass)
+    connection.send_result(msg["id"], {"widgets": manager.registry, "custom": custom_widgets.public_status(manager.custom_found)})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/widgets/reload"})
+@websocket_api.async_response
+async def ws_widgets_reload(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Read config/glass_panes/widgets/ again (the builder's "Look again" after someone adds or edits a custom widget)."""
+    manager = _manager(hass)
+    status = await manager.reload_custom_widgets()
+    connection.send_result(msg["id"], {"widgets": manager.registry, "custom": status})
 
 
 # ---------------------------------------------------------------- media
@@ -416,6 +443,57 @@ async def ws_groups_save(hass: HomeAssistant, connection, msg: dict[str, Any]) -
 
 
 @websocket_api.require_admin
+@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/shared_sets/list", schema_lib.Optional("refresh"): bool})
+@websocket_api.async_response
+async def ws_shared_sets_list(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The shared catalogue of widget sets (fetched from the public repository, kept 6 hours)."""
+    connection.send_result(msg["id"], await _manager(hass).list_shared_sets(bool(msg.get("refresh"))))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/shared_sets/add", Required("set_id"): str})
+@websocket_api.async_response
+async def ws_shared_sets_add(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Copy a shared set into the saved sets, unbound."""
+    problems, group = await _manager(hass).add_shared_set(msg["set_id"])
+    if problems:
+        _fail(connection, msg, websocket_api.ERR_INVALID_FORMAT, problems)
+        return
+    connection.send_result(msg["id"], {"group": group, "groups": await _manager(hass).list_groups()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/cards/status"})
+@websocket_api.async_response
+async def ws_cards_status(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Whether the dashboard that holds the ha_card widgets' cards exists yet (cards_dashboard.py)."""
+    connection.send_result(msg["id"], _manager(hass).cards_status())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/cards/sync"})
+@websocket_api.async_response
+async def ws_cards_sync(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Write the saved panes' cards into that dashboard now (the builder asks right after it made the dashboard)."""
+    result = await _manager(hass).sync_cards()
+    connection.send_result(msg["id"], {**_manager(hass).cards_status(), "result": result})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/cards/parse", Required("text"): str})
+@websocket_api.async_response
+async def ws_cards_parse(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """A pasted card (YAML or JSON) as a card object, read with PyYAML's safe reader (no tags, no anchors); see cards_dashboard.parse_card."""
+    from . import cards_dashboard
+
+    card, problem = cards_dashboard.parse_card(msg["text"])
+    if problem:
+        _fail(connection, msg, websocket_api.ERR_INVALID_FORMAT, problem)
+        return
+    connection.send_result(msg["id"], {"card": card})
+
+
+@websocket_api.require_admin
 @websocket_api.websocket_command({Required("type"): f"{DOMAIN}/groups/delete", Required("group_id"): str})
 @websocket_api.async_response
 async def ws_groups_delete(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -463,8 +541,8 @@ COMMANDS = (
     ws_feed_get, ws_media_list, ws_media_add, ws_media_delete, ws_slideshow_list, ws_picture_url,
     ws_panes_list, ws_panes_get, ws_panes_save, ws_panes_create, ws_panes_update, ws_panes_delete, ws_preview_pane,
     ws_displays_list, ws_displays_save, ws_displays_delete, ws_login_create, ws_login_revoke,
-    ws_bindings_get, ws_bindings_set, ws_widgets_list, ws_groups_list, ws_groups_save, ws_groups_delete,
-    ws_mirror_connect, ws_mirror_pair, ws_mirror_status, ws_mirror_presence, ws_mirror_tune, ws_mirror_swipe_panes, ws_mirror_gesture_tune, ws_mirror_gesture_setup, ws_mirror_brightness, ws_mirror_measure, ws_mirror_audio,
+    ws_bindings_get, ws_bindings_set, ws_widgets_list, ws_widgets_reload, ws_groups_list, ws_groups_save, ws_groups_delete, ws_shared_sets_list, ws_shared_sets_add, ws_cards_status, ws_cards_sync, ws_cards_parse,
+    ws_mirror_connect, ws_mirror_pair, ws_mirror_status, ws_mirror_presence, ws_mirror_tune, ws_mirror_swipe_panes, ws_mirror_gesture_tune, ws_mirror_gesture_setup, ws_mirror_custom_wake_word, ws_mirror_brightness, ws_mirror_measure, ws_mirror_audio,
     ws_mirror_screen_capture, ws_mirror_log,
 )
 

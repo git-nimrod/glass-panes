@@ -8,14 +8,20 @@ package com.nimrod.mirrorkiosk
  * connection: until Home Assistant has handed the mirror its encryption key, voice is not offered at all.
  */
 object EspLogic {
-    /** The three switches as saved on the mirror, plus whether the mirror has an encryption key. */
-    data class Switches(val bluetooth: Boolean, val voice: Boolean, val wake: Boolean, val hasKey: Boolean)
+    /**
+     * The three switches as saved on the mirror, plus whether the mirror has an encryption key, and whether the Music Assistant
+     * player is on (MusicPlayer: it needs the server for Home Assistant to hand Music Assistant its pairing token).
+     */
+    data class Switches(val bluetooth: Boolean, val voice: Boolean, val wake: Boolean, val hasKey: Boolean, val music: Boolean = false)
 
     /** What one Home Assistant connection is: plaintext, encrypted with the real key, or the short zero-key one for the handover. */
     enum class Link { PLAIN, ENCRYPTED, PROVISIONING }
 
-    /** The 6053 server runs only while Bluetooth or voice is switched on (the wake word alone does nothing without voice). */
-    fun serverRuns(s: Switches): Boolean = s.bluetooth || s.voice
+    /**
+     * The 6053 server runs only while Bluetooth, voice or the Music Assistant player is switched on (the wake word alone does
+     * nothing without voice).
+     */
+    fun serverRuns(s: Switches): Boolean = s.bluetooth || s.voice || s.music
 
     enum class TurnTimer { LEAVE, WAIT, GIVE_UP }
 

@@ -1,4 +1,4 @@
-"""Services: glass_panes.show_pane, set_pane_bindings, get_schema, list_panes, get_pane, create_pane, save_pane, delete_pane, set_bindings, get_bindings,
+"""Services: glass_panes.show_pane, show_camera, hide_camera, set_pane_bindings, get_schema, reload_widgets, list_panes, get_pane, create_pane, save_pane, delete_pane, set_bindings, get_bindings,
 save_display, delete_display,
 get_mirror_status, get_mirror_log, set_mirror_presence, tune_mirror_presence, set_mirror_swipes, set_up_mirror_gestures, set_mirror_brightness, measure_presence_cost.
 
@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized, UnknownUser
+from homeassistant.helpers import entity_registry as er
 
 from . import bindings as bindings_lib
 from . import draft_tools
@@ -22,6 +24,8 @@ from .const import DOMAIN
 from .manager import Manager
 
 SERVICE_SHOW_PANE = "show_pane"
+SERVICE_SHOW_CAMERA = "show_camera"
+SERVICE_HIDE_CAMERA = "hide_camera"
 SERVICE_SET_BINDINGS = "set_bindings"
 SERVICE_GET_BINDINGS = "get_bindings"
 SERVICE_SAVE_DISPLAY = "save_display"
@@ -29,6 +33,7 @@ SERVICE_DELETE_DISPLAY = "delete_display"
 SERVICE_SET_PANE_BINDINGS = "set_pane_bindings"
 SERVICE_LIST_MEDIA = "list_media"
 SERVICE_GET_SCHEMA = "get_schema"
+SERVICE_RELOAD_WIDGETS = "reload_widgets"
 SERVICE_LIST_PANES = "list_panes"
 SERVICE_GET_PANE = "get_pane"
 SERVICE_CREATE_PANE = "create_pane"
@@ -47,7 +52,7 @@ SERVICE_ROLLBACK_MIRROR_APP = "rollback_mirror_app"
 SERVICE_SET_MIRROR_BRIGHTNESS = "set_mirror_brightness"
 SERVICE_MEASURE_PRESENCE_COST = "measure_presence_cost"
 MIRROR_SERVICES = (SERVICE_GET_MIRROR_STATUS, SERVICE_GET_MIRROR_LOG, SERVICE_SET_MIRROR_PRESENCE, SERVICE_TUNE_MIRROR_PRESENCE, SERVICE_SET_MIRROR_SWIPES, SERVICE_SET_MIRROR_BRIGHTNESS, SERVICE_MEASURE_PRESENCE_COST)
-ALL = MIRROR_SERVICES + tuple(t.name for t in draft_tools.TOOLS) + (SERVICE_SET_PANE_BINDINGS, SERVICE_LIST_MEDIA, SERVICE_GET_SCHEMA, SERVICE_LIST_PANES, SERVICE_GET_PANE, SERVICE_CREATE_PANE, SERVICE_SAVE_PANE, SERVICE_DELETE_PANE, SERVICE_SHOW_PANE, SERVICE_SET_BINDINGS, SERVICE_GET_BINDINGS, SERVICE_SAVE_DISPLAY, SERVICE_DELETE_DISPLAY)
+ALL = MIRROR_SERVICES + tuple(t.name for t in draft_tools.TOOLS) + (SERVICE_SET_PANE_BINDINGS, SERVICE_LIST_MEDIA, SERVICE_GET_SCHEMA, SERVICE_RELOAD_WIDGETS, SERVICE_LIST_PANES, SERVICE_GET_PANE, SERVICE_CREATE_PANE, SERVICE_SAVE_PANE, SERVICE_DELETE_PANE, SERVICE_SHOW_PANE, SERVICE_SHOW_CAMERA, SERVICE_HIDE_CAMERA, SERVICE_SET_BINDINGS, SERVICE_GET_BINDINGS, SERVICE_SAVE_DISPLAY, SERVICE_DELETE_DISPLAY)
 
 
 def _load_fonts() -> list[dict]:
@@ -66,6 +71,7 @@ def schema_for_agents(manager: Manager) -> dict:
     """Everything an agent needs to write a valid pane: the schema, the widget catalogue and the layout rules."""
     return {
         "canvas": {"width": 1080, "height": 1920},
+        "canvas_wide": {"width": 1920, "height": 1080},    # a wide pane, for a mirror hung on its side; a pane keeps the shape it was made with
         "grid": 40,
         "safe_zone": 40,
         "pane_schema": manager.pane_schema,
@@ -91,8 +97,10 @@ def schema_for_agents(manager: Manager) -> dict:
             "ascii_art: show art (art: one of the library names in the schema, or custom with your own text), clock or weather (bind its optional weather slot); look green, amber or plain; scanlines, cursor. The text sizes itself to the box.",
             "Anime-inspired looks (our own drawings): petals (falling cherry-blossom petals; palette, motion fall|still, speed), sparkles shape kira, message look bubble|thought (tail, bubble_color), weather icon chibi.",
             "Motion: the mirror lags when a lot moves at once. Keep a pane's moving widgets under 5: sparkles 2 (3 with whole_screen), petals 2 (still petals 0), weather_particles 2, clock style flip 1 (2 with show_seconds), date cards, art_pond, radar animating, slideshow with fade, now_playing vinyl and a photo_background 1 each. The builder warns at 5 or more.",
+            "Camera popping up over a pane (doorbell, motion): do not edit the pane. Call glass_panes.show_camera (display, entity camera.*, seconds, corner top_left|top_right|bottom_left|bottom_right, size small|medium|large); it goes away by itself, or glass_panes.hide_camera. To fill the screen with a camera instead, switch to a pane that has a camera widget.",
             "Sticky notes: todo_list with look sticky (note_color mixed|yellow|pink|blue|green|orange, max_items). The notes are the bound Home Assistant to-do list, so add or tick off notes with HA's own todo.add_item / todo.update_item (status completed), never by editing the pane. An empty list shows nothing.",
             "flights (Planes overhead) shows planes near home from a flight-tracking integration the person installed from HACS: bind slots.entities to FlightRadar24's sensor.flightradar24_current_in_area, or to Flights Above's Flights overhead sensor plus its Flight 1..n sensors; options look overhead|radar|board, units km|mi, max_flights, labels, radius_km, empty_text.",
+            "ha_card shows ONE Lovelace card the person already uses (built-in or HACS: Mushroom, mini-graph-card, button-card...): options.card is the card config object with a type, exactly as in their dashboard; copy the button_card_templates / decluttering_templates it uses into options.templates. Prefer it over composing a look from scratch when they already have a card. It shows once a person has pressed Set up cards in the builder (the glass-panes-cards dashboard).",
             "ha_dashboard (Home Assistant dashboard) shows a Lovelace view with all its cards inside the pane: options.path is the view address after the host (lovelace/0, dashboard-mirror/kitchen); make it 1080x1920 for a dashboard-only pane, then switching panes switches between Glass Panes and Lovelace; zoom 0.5-2, hide_header, transparent, dark. It loads the whole Home Assistant frontend on the display, so use at most one per pane.",
             "camera shows a camera live (video only; the Android mirror plays its HLS stream, other displays and WebRTC-only cameras use WebRTC) and nothing otherwise, never stills: bind slots.entity to a camera.* entity; options look plain|rounded (name and Live dot), fit cover|contain, live presence (only while someone is at the mirror, the default)|always (whenever on screen), when_off card|hide (a camera switched off or unreachable), label, radius. One camera plays at a time on the Android mirror (one video decoder); 640x360 is a good start.",
             "moon (Moon phase) draws tonight's moon with its real shadow, worked out from the date (no entity needed); options look realistic|line|glow, layout stacked|side|moon, show_name, show_percent, show_next, hemisphere north|south; bind slots.entity to the Moon integration's sensor to use its phase names.",
@@ -148,6 +156,30 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
         if problem:
             raise ServiceValidationError(problem)
 
+    def display_id_of(value: Any) -> str:
+        """A display's id, or its pane select (select.glass_panes_<display>, what a blueprint's entity picker gives) turned into the id."""
+        value = str(value or "")
+        if value.startswith("select."):
+            entry = er.async_get(hass).async_get(value)
+            prefix = f"{DOMAIN}_"
+            if entry and entry.platform == DOMAIN and entry.unique_id.startswith(prefix):
+                return entry.unique_id[len(prefix):]
+        return value
+
+    async def show_camera(call: ServiceCall) -> None:
+        problem = await manager.show_camera(
+            display_id_of(call.data.get("display")), call.data.get("entity"), call.data.get("seconds", 30),
+            call.data.get("corner", "bottom_right"), call.data.get("size", "medium"),
+        )
+        if problem:
+            raise ServiceValidationError(problem)
+
+    async def hide_camera(call: ServiceCall) -> None:
+        display = display_id_of(call.data.get("display"))
+        if display not in manager.display_store.displays:
+            raise ServiceValidationError(f"there is no display '{display}'")
+        await manager.hide_camera(display)
+
     async def set_bindings(call: ServiceCall) -> None:
         await _require_admin(hass, call)
         problems = await manager.bindings.async_set(bindings_lib.wrap(call.data.get("bindings")))
@@ -175,6 +207,11 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
     async def get_schema(call: ServiceCall) -> dict:
         return schema_for_agents(manager)
 
+    async def reload_widgets(call: ServiceCall) -> dict:
+        """Read config/glass_panes/widgets/ again (custom_widgets.py): what was found and what was skipped, with the reason."""
+        await _require_admin(hass, call)
+        return await manager.reload_custom_widgets()
+
     async def set_pane_bindings(call: ServiceCall) -> None:
         await _require_admin(hass, call)
         problems = await manager.set_pane_bindings(call.data.get("pane"), call.data.get("bindings"))
@@ -196,7 +233,8 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
     async def create_pane(call: ServiceCall) -> dict:
         await _require_admin(hass, call)
         problems, pane = await manager.create_pane(call.data.get("name"), call.data.get("description", ""), call.data.get("copy_from"),
-                                                   call.data.get("dashboard"), call.data.get("dashboard_options"))
+                                                   call.data.get("dashboard"), call.data.get("dashboard_options"),
+                                                   call.data.get("orientation"))
         if problems:
             raise ServiceValidationError("The pane is not valid: " + "; ".join(problems[:10]))
         return {"pane": pane}
@@ -318,12 +356,15 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
     reg(DOMAIN, SERVICE_SET_PANE_BINDINGS, set_pane_bindings)
     reg(DOMAIN, SERVICE_LIST_MEDIA, list_media, supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, SERVICE_GET_SCHEMA, get_schema, supports_response=SupportsResponse.ONLY)
+    reg(DOMAIN, SERVICE_RELOAD_WIDGETS, reload_widgets, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_LIST_PANES, list_panes, supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, SERVICE_GET_PANE, get_pane, supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, SERVICE_CREATE_PANE, create_pane, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SAVE_PANE, save_pane, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_DELETE_PANE, delete_pane, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SHOW_PANE, show_pane)
+    reg(DOMAIN, SERVICE_SHOW_CAMERA, show_camera)
+    reg(DOMAIN, SERVICE_HIDE_CAMERA, hide_camera)
     reg(DOMAIN, SERVICE_SET_BINDINGS, set_bindings)
     reg(DOMAIN, SERVICE_GET_BINDINGS, get_bindings, supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, SERVICE_SAVE_DISPLAY, save_display, supports_response=SupportsResponse.OPTIONAL)

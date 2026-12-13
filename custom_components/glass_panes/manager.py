@@ -48,6 +48,7 @@ from . import groups as groups_lib
 from . import media as media_lib
 from . import photos as photos_lib
 from . import widget_ops
+from . import custom_widgets
 from .storage import BindingsStore, DisplayStore, DraftStore, GroupStore, MediaStore, PaneStore
 
 
@@ -104,14 +105,20 @@ class Manager:
         self._last_seen: dict[str, datetime] = {}           # when each paired mirror last answered (for the offline repair issue)
         self._status_reads: dict[str, asyncio.Task] = {}      # the /status read under way for each display, so the controls of one display share it
         self._photo_lock = asyncio.Lock()                    # one picture is shrunk at a time, so a big folder cannot starve Home Assistant
+        self._cards_lock = asyncio.Lock()                    # cards_dashboard.sync, one at a time
         self.feed_cache: Any = None                           # feed_cache.FeedCache, made the first time an rss widget asks
+        self.shared_sets: Any = None                          # shared_sets.SharedSets, made the first time someone opens Shared sets
         self.screen_schedule: Any = None                      # screen_schedule.ScreenSchedule, set up in __init__.py
-        self.pane_schema: dict[str, Any] = {}                 # the pane JSON Schema, kept so tools and agents can be handed it
+        self.pane_schema: dict[str, Any] = {}                 # the pane JSON Schema with the custom widgets' options, for tools, agents and the builder
+        self.base_registry = registry                         # the shipped widget registry; self.registry adds the custom widgets to it
+        self.base_schema: dict[str, Any] = {}                 # the shipped pane schema (set in __init__.py)
+        self.custom_found: dict[str, Any] = {"folder": "", "widgets": {}, "options": {}, "problems": []}   # custom_widgets.scan
         self._mirror_locks: dict[str, asyncio.Lock] = {}     # one per display: a measurement and a presence switch must not overlap
         self._update_locks: dict[str, asyncio.Lock] = {}     # one per display: one app update at a time
         self.app_updater = AppUpdater(hass)                   # Mirror Kiosk releases from GitHub, shared by every display's update entity
         self._lock = asyncio.Lock()        # one change at a time, so two requests cannot interleave their saves
         self._previews: dict[str, dict[str, Any]] = {}   # display_id -> {pane, bindings, prev (the pane to go back to), unsub}
+        self._overlays: dict[str, dict[str, Any]] = {}   # display_id -> {entity, corner, size, unsub}: a camera over the pane (picture in picture)
 
     # ------------------------------------------------------------------ panes
 
@@ -119,8 +126,26 @@ class Manager:
         """Swap in freshly read shipped panes (after an update) and tell the select entities the options may have changed."""
         self.shipped = shipped
         self._checker = checker
-        self.registry = registry
+        self.base_registry = registry
+        self.pane_schema, self.registry = custom_widgets.merge(self.base_schema, registry, self.custom_found)
         async_dispatcher_send(self.hass, SIGNAL_PANES_CHANGED)
+
+    # ------------------------------------------------------------------ custom widgets (custom_widgets.py)
+
+    def custom_widgets_folder(self) -> Path:
+        return Path(self.hass.config.path(DOMAIN, "widgets"))
+
+    async def reload_custom_widgets(self) -> dict[str, Any]:
+        """Read config/glass_panes/widgets/ again and add what is there to the registry and schema. Returns what the builder shows."""
+        found = await self.hass.async_add_executor_job(
+            custom_widgets.scan, self.custom_widgets_folder(), custom_widgets.style_schema(self.base_schema))
+        for problem in found["problems"]:
+            LOGGER.warning("A custom widget was skipped: %s", problem)
+        if found["widgets"]:
+            LOGGER.info("Custom widgets: %s", ", ".join(sorted(found["widgets"])))
+        self.custom_found = found
+        self.pane_schema, self.registry = custom_widgets.merge(self.base_schema, self.base_registry, found)
+        return custom_widgets.public_status(found)
 
     async def async_repair_displays(self) -> None:
         """After an update that removes a shipped pane, a display may still point at it. Put such a display on the default pane."""
@@ -221,6 +246,54 @@ class Manager:
         """End every running preview (the integration is unloading; the manager itself lives on until Home Assistant restarts)."""
         for display_id in list(self._previews):
             await self._end_preview(display_id)
+        for display_id in list(self._overlays):
+            await self.hide_camera(display_id)
+
+    # ------------------------------------------------------------------ a camera in a corner, over whatever pane is showing
+    OVERLAY_CORNERS = ("top_left", "top_right", "bottom_left", "bottom_right")
+    OVERLAY_SIZES = ("small", "medium", "large")
+
+    def camera_overlay(self, display_id: str) -> dict[str, str] | None:
+        """What the display's select carries as `camera_overlay` while a camera is up, or None. The player follows it."""
+        o = self._overlays.get(display_id)
+        return {"entity": o["entity"], "corner": o["corner"], "size": o["size"]} if o else None
+
+    async def show_camera(self, display_id: str, entity: Any, seconds: Any = 30, corner: Any = "bottom_right", size: Any = "medium") -> str | None:
+        """Put a live camera in a corner of a display, over the pane it shows, for a while. Returns the reason it cannot, or None.
+        A second call while one is up replaces it and starts the time again."""
+        if display_id not in self.display_store.displays:
+            return f"there is no display '{display_id}'"
+        if not isinstance(entity, str) or not entity.startswith("camera.") or self.hass.states.get(entity) is None:
+            return f"'{entity}' is not a camera entity in Home Assistant"
+        if corner not in self.OVERLAY_CORNERS:
+            return "corner must be one of " + ", ".join(self.OVERLAY_CORNERS)
+        if size not in self.OVERLAY_SIZES:
+            return "size must be one of " + ", ".join(self.OVERLAY_SIZES)
+        try:
+            seconds = max(5, min(600, int(seconds)))
+        except (TypeError, ValueError):
+            seconds = 30
+        existing = self._overlays.get(display_id)
+        if existing and existing.get("unsub"):
+            existing["unsub"]()
+
+        @callback
+        def time_up(_now: datetime) -> None:
+            self.hass.async_create_task(self.hide_camera(display_id))
+
+        self._overlays[display_id] = {"entity": entity, "corner": corner, "size": size, "unsub": async_call_later(self.hass, seconds, time_up)}
+        async_dispatcher_send(self.hass, SIGNAL_DISPLAY_UPDATED, display_id)
+        return None
+
+    async def hide_camera(self, display_id: str) -> bool:
+        """Take the corner camera away now. True if one was up."""
+        o = self._overlays.pop(display_id, None)
+        if not o:
+            return False
+        if o.get("unsub"):
+            o["unsub"]()
+        async_dispatcher_send(self.hass, SIGNAL_DISPLAY_UPDATED, display_id)
+        return True
 
     def get_pane(self, pane_id: str) -> tuple[dict[str, Any], str] | None:
         """A pane and where it came from ('user' when a saved pane exists, replacing a shipped one of the same id)."""
@@ -285,13 +358,58 @@ class Manager:
             await self.group_store.async_put(group)
         return [], groups_lib.shape(group)
 
+    def _shared(self):
+        if self.shared_sets is None:
+            from .shared_sets import SharedSets                # here: only when someone opens Shared sets
+
+            self.shared_sets = SharedSets(self.hass, lambda pane: self._checker.check(pane), lambda: set(self.registry))   # read each time: an update swaps both
+        return self.shared_sets
+
+    async def list_shared_sets(self, refresh: bool = False) -> dict[str, Any]:
+        """The shared catalogue (shared_sets.py)."""
+        return await self._shared().listing(refresh)
+
+    async def add_shared_set(self, set_id: Any) -> tuple[list[str], dict[str, Any] | None]:
+        """Copy a set from the shared catalogue into the saved sets, with nothing bound."""
+        found = await self._shared().find(set_id) if isinstance(set_id, str) else None
+        if found is None:
+            return [f"there is no shared set '{set_id}'"], None
+        if found["problem"]:
+            return [f"the set '{found['name']}' {found['problem']}"], None
+        return await self.save_group(found["name"], found["widgets"], {})
+
+    # ------------------------------------------------------------------ Home Assistant cards (ha_card; cards_dashboard.py)
+
+    async def sync_cards(self) -> str:
+        """Bring the cards dashboard in step with the saved panes. Never raises: a failed write is logged and tried again at the
+        next pane change."""
+        from . import cards_dashboard
+
+        try:
+            async with self._cards_lock:                       # one write at a time: the first load of the dashboard store is not cached
+                return await cards_dashboard.sync(self.hass, list(self.pane_store.panes.values()))
+        except Exception:                                     # noqa: BLE001 - the dashboard store belongs to Home Assistant
+            LOGGER.exception("Could not update the %s dashboard", cards_dashboard.URL_PATH)
+            return "failed"
+
+    def cards_status(self) -> dict[str, Any]:
+        """{url_path, ready, state, count, template_clashes}: whether the cards dashboard exists and is ours to write (state ready,
+        missing or not_storage), how many card widgets the saved panes hold, and templates two cards bring with different contents."""
+        from . import cards_dashboard
+
+        panes = list(self.pane_store.panes.values())
+        count = sum(1 for p in panes for w in p.get("widgets", []) if w.get("type") == "ha_card")
+        state = cards_dashboard.state(self.hass)
+        return {"url_path": cards_dashboard.URL_PATH, "title": cards_dashboard.TITLE, "icon": cards_dashboard.ICON,
+                "ready": state == "ready", "state": state, "count": count, "template_clashes": cards_dashboard.template_clashes(panes)}
+
     async def delete_group(self, group_id: Any) -> bool:
         async with self._lock:
             await self._groups()
             return isinstance(group_id, str) and await self.group_store.async_remove(group_id)
 
     async def create_pane(self, name: Any, description: Any = "", copy_from: Any = None, dashboard: Any = None,
-                          dashboard_options: Any = None) -> tuple[list[str], dict[str, Any] | None]:
+                          dashboard_options: Any = None, orientation: Any = None) -> tuple[list[str], dict[str, Any] | None]:
         """Make a new pane, blank, a copy of an existing one, or showing a Home Assistant dashboard view (`dashboard`, like ang-day/today:
         one dashboard widget filling the pane, `dashboard_options` its look). Its id comes from the name and never changes after that."""
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
@@ -300,8 +418,12 @@ class Manager:
             return ["description must be text of at most 400 characters"], None
         if copy_from is not None and dashboard is not None:
             return ["use copy_from or dashboard, not both"], None
+        if orientation is not None and orientation not in panes_lib.ORIENTATIONS:
+            return ["orientation must be tall or wide"], None
+        if orientation is not None and copy_from is not None:
+            return ["a copy keeps the shape of the pane it copies: leave orientation out"], None
         if dashboard is not None:
-            problems, pane = panes_lib.dashboard_pane(dashboard, dashboard_options)
+            problems, pane = panes_lib.dashboard_pane(dashboard, dashboard_options, orientation or "tall")
             if problems:
                 return problems, None
         elif copy_from is not None:
@@ -310,7 +432,7 @@ class Manager:
                 return [f"there is no pane '{copy_from}' to copy"], None
             pane = json.loads(json.dumps(source[0]))      # a deep copy, so the original is never touched
         else:
-            pane = {"schema_version": 1, "id": "", "name": "", "canvas": {"width": panes_lib.CANVAS_WIDTH, "height": panes_lib.CANVAS_HEIGHT},
+            pane = {"schema_version": 1, "id": "", "name": "", "canvas": panes_lib.canvas_for(orientation or "tall"),
                     "background": "#000000", "motion": {"widgets": "fade"}, "widgets": []}
         async with self._lock:
             pane["id"] = displays_lib.unique_id(name, set(self.pane_ids()), "pane")
@@ -804,13 +926,15 @@ class Manager:
         "update_style": ("select", "update_style"), "fade_in": ("select", "fade_in"),
         "screen_follows_presence": ("switch", "screen_follows_presence"), "away_brightness": ("number", "away_brightness"),
         "swipe_between_panes": ("switch", "swipe_between_panes"),
-        "startup_logo": ("switch", "startup_logo"),
+        "startup_logo": ("switch", "startup_logo"), "orientation": ("select", "orientation"),
+        "button_tap": ("select", "button_tap"), "button_double": ("select", "button_double"), "button_hold": ("select", "button_hold"),
         "walk_up_pane": ("select", "walk_up_pane"), "walk_up_after": ("select", "walk_up_after"),
         "screen_player": ("media_player", "screen"), "speaker": ("media_player", "audio"), "app_update": ("update", "app_update"),
         "brightness_now": ("sensor", "brightness_now"), "voice": ("switch", "voice"), "bluetooth_proxy": ("switch", "bluetooth_proxy"),
-        "wake_word": ("switch", "wake_word"), "page_loaded": ("binary_sensor", "page_loaded"),
+        "wake_word": ("switch", "wake_word"), "wake_chime": ("switch", "wake_chime"), "music_player": ("switch", "music_player"), "page_loaded": ("binary_sensor", "page_loaded"),
         "memory_available": ("sensor", "memory_available"), "app_memory": ("sensor", "app_memory"),
         "app_uptime": ("sensor", "app_uptime"), "app_version": ("sensor", "app_version"),
+        "reload_page": ("button", "reload_page"),
     }
 
     def list_displays(self) -> list[dict[str, Any]]:
@@ -1122,11 +1246,51 @@ class Manager:
             return {"ok": True, "cast": mirror_lib.shape_cast(data)}         # None when it was only an acknowledgement
         return await self._mirror_run(display_id, work)
 
+    async def mirror_music(self, display_id: Any, on: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Switch the mirror's Music Assistant player (Sendspin) on or off; kept on the mirror, which reports it back in /status
+        `music`. On sends the display's name, which is what Music Assistant lists the player as. Pairing then happens between Home
+        Assistant's ESPHome integration and Music Assistant: no token passes through Lemon Glass Panes."""
+        if not isinstance(on, bool):
+            return "on must be true or false", None
+
+        async def work(endpoint, key):
+            if on:
+                name = str(self.display_store.displays[display_id].get("name") or display_id)
+                data = await mirror.call(self.hass, endpoint, key, "/music/on", {"name": name})
+            else:
+                data = await mirror.call(self.hass, endpoint, key, "/music/off")
+            return {"ok": True, "music": mirror_lib.shape_music((data or {}).get("music"))}
+        return await self._mirror_run(display_id, work)
+
     async def mirror_boot_logo(self, display_id: Any, on: bool) -> tuple[str | None, dict[str, Any] | None]:
         """Show or hide the logo on the mirror's start-up screen (the loading bar stays). Kept on the mirror, which reports it back."""
         async def work(endpoint, key):
             data = await mirror.call(self.hass, endpoint, key, "/boot/screen", {"logo": 1 if on else 0})
             return {"ok": True, "logo": bool((data or {}).get("logo"))}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_button(self, display_id: Any, press: Any, action: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """What one press of the mirror's bottom button (tap, double, hold) does on the mirror itself: none, screen, reload, next or
+        back. Kept on the mirror, which reports it back. Presses fire the Gesture event whatever the action."""
+        if press not in mirror_lib.BUTTON_PRESSES:
+            return "press must be one of " + ", ".join(mirror_lib.BUTTON_PRESSES), None
+        if action not in mirror_lib.BUTTON_ACTIONS:
+            return "action must be one of " + ", ".join(mirror_lib.BUTTON_ACTIONS), None
+
+        async def work(endpoint, key):
+            data = await mirror.call(self.hass, endpoint, key, "/button", {press: action})
+            return {"ok": True, "button": mirror_lib.shape_button((data or {}).get("button"))}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_set_orientation(self, display_id: Any, orientation: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Turn the mirror's picture (capability `rotation`): portrait stands the landscape panel up, landscape lays it down. The
+        mirror applies it at once and keeps it for its next start."""
+        if orientation not in mirror_lib.ORIENTATIONS:
+            return "orientation must be one of " + ", ".join(mirror_lib.ORIENTATIONS), None
+
+        async def work(endpoint, key):
+            await mirror.call(self.hass, endpoint, key, "/rotation/" + orientation)
+            return {"ok": True, "orientation": orientation}
         return await self._mirror_run(display_id, work)
 
     async def mirror_rollback(self, display_id: Any) -> tuple[str | None, dict[str, Any] | None]:
@@ -1248,7 +1412,7 @@ class Manager:
             return {"ok": True, "screen": "on" if on else "off"}
         return await self._mirror_run(display_id, work)
 
-    ESPHOME_FEATURES = {"bluetooth_proxy": "bt", "voice": "voice", "wake_word": "wake"}
+    ESPHOME_FEATURES = {"bluetooth_proxy": "bt", "voice": "voice", "wake_word": "wake", "wake_chime": "chime"}
 
     async def mirror_set_esphome(self, display_id: Any, feature: Any, on: Any) -> tuple[str | None, dict[str, Any] | None]:
         """Switch a mirror's Bluetooth proxy, voice or wake word on or off (app 0.13.0+; switch.py). All three start off, and the
@@ -1406,6 +1570,48 @@ class Manager:
             return {"ok": True, "action": action, "setup": gesture.get("setup") if gesture else None}
         return await self._mirror_run(display_id, work)
 
+    async def mirror_custom_wake(self, display_id: Any, action: Any, values: dict[str, Any] | None = None) -> tuple[str | None, dict[str, Any] | None]:
+        """The mirror's custom wake word (kiosk capability custom_wake_word): "status" reads it, "forget" removes it, and "upload" sends
+        a microWakeWord model that was uploaded through Home Assistant's upload endpoint (values: file_id, phrase, cutoff, window, and
+        optionally language). The mirror checks the model runs, keeps it, and lists it to its wake word select; the ESPHome connection
+        then drops and comes back, so the select shows the new phrase. The uploaded file is never kept in Home Assistant."""
+        if action not in ("status", "forget", "upload"):
+            return "action must be status, forget or upload", None
+        if action != "upload":
+            path = "/wakeword" if action == "status" else "/wakeword/custom/forget"
+
+            async def read(endpoint, key):
+                return {"ok": True, **(mirror_lib.shape_custom_wake(await mirror.call(self.hass, endpoint, key, path)) or {"custom": None})}
+            return await self._mirror_run(display_id, read)
+        values = values or {}
+        query, problems = mirror_lib.validate_custom_wake(values.get("phrase"), values.get("cutoff"), values.get("window"), values.get("language"))
+        file_id = values.get("file_id")
+        if not isinstance(file_id, str) or not file_id:
+            problems.append("no model file was given")
+        if problems:
+            return "; ".join(problems), None
+
+        def take() -> bytes:
+            from homeassistant.components.file_upload import process_uploaded_file
+
+            with process_uploaded_file(self.hass, file_id) as path:        # removes the temporary upload afterwards
+                if path.stat().st_size > mirror_lib.CUSTOM_WAKE_MAX_BYTES:
+                    raise ValueError(f"the model is too big (at most {mirror_lib.CUSTOM_WAKE_MAX_BYTES // 1024} KB)")
+                return path.read_bytes()
+        try:
+            data = await self.hass.async_add_executor_job(take)
+        except ValueError as err:
+            return str(err), None
+        problem = mirror_lib.custom_wake_file_problem(data)
+        if problem:
+            return problem, None
+        query["sha256"] = hashlib.sha256(data).hexdigest()
+
+        async def send(endpoint, key):
+            answer = await mirror.upload(self.hass, endpoint, key, "/wakeword/custom", None, query, content=data, what="the wake word", verb="keep")
+            return {"ok": True, **(mirror_lib.shape_custom_wake(answer) or {"custom": None})}
+        return await self._mirror_run(display_id, send)
+
     async def mirror_engine_tune(self, display_id: Any, values: Any) -> tuple[str | None, dict[str, Any] | None]:
         """Change the mirror's browser-engine memory settings (they apply when the app starts again; restart=True does that now)."""
         clean, problems = mirror_lib.validate_engine_tune(values)
@@ -1456,6 +1662,14 @@ class Manager:
         async def work(endpoint, key):
             answer = await mirror.call(self.hass, endpoint, key, "/engine/minimize")
             return {"ok": True, "started": bool(answer.get("started")), "times": answer.get("times")}
+        return await self._mirror_run(display_id, work)
+
+    async def mirror_reload(self, display_id: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Load the player page on the mirror again (/reload, which every kiosk has: the app reloads its page, the Linux kiosk restarts
+        its browser). For a page that looks stuck or out of date; nothing is lost, the mirror shows its current pane again."""
+        async def work(endpoint, key):
+            await mirror.call(self.hass, endpoint, key, "/reload")
+            return {"ok": True}
         return await self._mirror_run(display_id, work)
 
     async def mirror_set_brightness(self, display_id: Any, level: Any) -> tuple[str | None, dict[str, Any] | None]:

@@ -5,7 +5,7 @@
 # Lemon Glass Panes
 
 [![CI](https://github.com/git-nimrod/glass-panes/actions/workflows/ci.yml/badge.svg)](https://github.com/git-nimrod/glass-panes/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-1.1.0-a3df90)
+[![Version](https://img.shields.io/github/v/release/git-nimrod/glass-panes?label=version&color=a3df90)](https://github.com/git-nimrod/glass-panes/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/ueUDvpYGU)
 
 Lemon Glass Panes is a Home Assistant integration for taking over a Lululemon Studio mirror and turning it into something you actually want on your wall. I wanted the mirror to be fun, not just smart, so you design every screen yourself. Each screen is a **pane**, you build it in a drag-and-drop builder right in the Home Assistant sidebar, and your automations decide which pane the mirror shows and when.
@@ -34,6 +34,10 @@ Any web browser can show a pane too, so you can play with the builder before you
 
 ## Install the integration (HACS)
 
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=git-nimrod&repository=glass-panes&category=integration)
+
+The button above does steps 1 and 2 for you.
+
 1. In HACS, open the three-dot menu (top right) and choose **Custom repositories**.
 2. Paste `https://github.com/git-nimrod/glass-panes`, set the type to **Integration**, and click **Add**.
 3. Find **Lemon Glass Panes** in HACS, click **Download**, then restart Home Assistant.
@@ -49,7 +53,7 @@ Flashing an image replaces Lululemon's software, and there's no self-serve way b
 Flashing also ends Lululemon Studio on that mirror. Lululemon's terms don't allow other software on it, so they can close your Studio account, and it almost certainly voids any warranty you have left. You're changing hardware you own, at your own risk.
 
 1. Install the mirror software:
-   - Lululemon Studio mirror (2AO): follow [part 1 of the mirror guide](docs/mirror-app/install-android-lululemon-studio.md). The installer flashes the **lemon glass panes 2AO** image, which already has the mirror app on it. (Earlier versions of this image were called `mirror-android-1` to `mirror-android-3`.)
+   - Lululemon Studio mirror (2AO): follow [part 1 of the mirror guide](docs/mirror-app/install-android-lululemon-studio.md). The installer (Windows, Mac or Linux) flashes the **lemon glass panes 2AO** image, which already has the mirror app on it. (Earlier versions of this image were called `mirror-android-1` to `mirror-android-3`.)
    - Mirror 1.1 (VPY): follow [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). Its flasher writes the **lemon glass VPY** image, which already has the Lemon Glass Panes kiosk on it. If your mirror already runs LemonadeMirror, one command over SSH adds Lemon Glass Panes instead.
 
    When it's done, the mirror shows a six-digit code and its address.
@@ -65,27 +69,28 @@ The full walkthrough is in [Getting started](docs/getting-started.md).
 ## What the integration does
 
 **Builder and panes**
-- A drag-and-drop builder on a 1080 x 1920 portrait canvas: pick entities, place and resize widgets on a 40 px grid, line them up, undo, and save.
+- A drag-and-drop builder on a portrait (1080 x 1920) or wide (1920 x 1080) canvas, on a computer or a phone: pick entities, place and resize widgets on a 40 px grid, line them up, undo, and save.
 - Named looks for each widget, 6 colour themes (one made for two-way mirror glass) and 57 fonts under open licences. You can edit text right on the canvas.
 - Pictures and looping videos uploaded from your computer or phone, and photo slideshows from a Home Assistant media folder.
 - Home Assistant dashboard views and live cameras inside a pane.
 - Rules that change a widget's colour, size or icon when a value goes above, below or between numbers.
 - Rules that show or hide a widget, so a warning only shows while a door is open, or you get a different layout at night.
-- Saved widget groups you can drop into any pane.
+- Saved sets of widgets you can drop into any pane, share as a file, or pick from the **Shared sets** other people made.
+- Single Lovelace cards (built-in or HACS) as widgets, and your own widgets from `config/glass_panes/widgets/` ([custom widgets](docs/custom-widgets.md)).
 - Pane export to a file. The file only has the layout, never your entities or uploads.
 - Heads-ups while you build: the builder tells you when a pane has a lot of moving parts that might lag on the mirror, and when a dashboard is too tall for its box.
 
 **Home Assistant entities and services**
 - One `select` entity per display, plus one button per pane, so your automations decide what each screen shows.
-- For each mirror: a **Brightness** number, a **Presence detection** switch, a **Screen** switch with quiet hours (the panel goes fully dark), a **Someone there** sensor, and blueprints that brighten the screen when someone walks up or follow a light sensor.
+- For each mirror: a **Screen orientation** select, a **Brightness** number, a **Presence detection** switch, a **Screen** switch with quiet hours (the panel goes fully dark), a **Someone there** sensor, and blueprints that brighten the screen when someone walks up or follow a light sensor.
 - A **Mirror app** update entity. On the lemon glass panes 2AO image (and `mirror-android-3`) it installs new app versions with no cable, and a Mirror 1.1 updates its kiosk the same way.
 - Services for AI agents and automations. An agent connected through Home Assistant's MCP Server can build a pane in a private draft with the same checks as the builder ([docs/agents.md](docs/agents.md)).
 
 **On the mirror** (each of these stays off until you switch it on)
-- A Home Assistant voice assistant with a wake word ("Okay Nabu", "Hey Jarvis" or "Hey Mycroft").
+- A Home Assistant voice assistant with a wake word ("Okay Nabu", "Hey Jarvis", "Hey Mycroft" or one you trained yourself), and a chime when the Mirror 1.1 hears it.
 - A Bluetooth proxy for nearby sensors and trackers.
 - Camera presence, which only ever sends numbers, never pictures. See [The mirror's camera](docs/camera.md).
-- Swipe between panes with a sideways wave of your hand (Mirror app 1.0.0).
+- Swipe between panes with a sideways wave of your hand (Mirror app 1.0.0), and on a Mirror 1.1, the bottom button as tap, double press and hold.
 - The mirror's speaker as a media player that Music Assistant can play to.
 
 ## Widgets
@@ -129,6 +134,8 @@ None of the widgets need setup before you place them. The ones that show your da
 
 **Pictures and layout:** image (an upload or a camera entity), photo slideshow, looping video, icon (7,400+ Material Design Icons), text and divider lines.
 
+A widget that needs data you don't have yet links to an integration that gives it, built in or from HACS. The whole list: [Integrations that work with Lemon Glass Panes](docs/works-with.md).
+
 <table>
   <tr>
     <td align="center"><img src="docs/images/pane-showcase.png" alt="Showcase pane: a clock face, an alarm clock and a sci-fi clock, a US radar map, a photo of the moon, temperature and humidity tiles, progress rings, a football score, ASCII weather and a line in an alien alphabet" width="200"><br><sub>Lots of widget types</sub></td>
@@ -155,7 +162,7 @@ Update the integration through HACS. Updating keeps your panes, uploads and logi
 
 - Found a problem? Press **Report an issue** in the builder's top bar. It opens [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose), and the form asks for your version numbers.
 - Please don't paste tokens, webhook addresses or other private details into an issue.
-- Questions, ideas, or just want to show off a pane? Come hang out on the [lemon.glass Discord](https://discord.gg/ueUDvpYGU).
+- Questions, ideas, or just want to show off a pane? Come hang out on the [lemon.glass Discord](https://discord.gg/ueUDvpYGU). Lenny, the help bot there, answers Mirror and Lemon Glass Panes questions from these docs and the lemon.glass guides: mention @Lenny or use `/ask` in the help channel. If Lenny can't sort it out, it tags a maintainer.
 
 ## Documentation
 
@@ -178,6 +185,7 @@ Update the integration through HACS. Updating keeps your panes, uploads and logi
 | Know what the mirror sees, hears and sends | [Privacy](docs/privacy.md) |
 | Run commands on an Android mirror | [adb command glossary](docs/mirror-app/adb-commands.md) |
 | Automate it or talk to it from code | [Services, web and websocket API](docs/api.md), [Mirror app API and presence webhook](docs/mirror-app/api.md) |
+| Write my own widget | [Custom widgets](docs/custom-widgets.md) |
 | Have an AI agent build panes | [Agents and automations](docs/agents.md) |
 | Understand how it all fits together | [How Lemon Glass Panes works](docs/how-it-works.md), [Player and sign-in](docs/player.md), [Pane format](docs/pane-schema.md) |
 | Learn about the mirror itself: boards, hardware, firmware, safety, going back to stock | The [lemon.glass guides](https://lemon.glass/guides/) |
@@ -205,6 +213,9 @@ Lemon Glass Panes is here because of the help and research of others. The docume
 - jmurzy, for [jmurzy/mirror1.1](https://github.com/jmurzy/mirror1.1), the notes on booting, backing up, the camera and running a kiosk on the Mirror 1.1.
 - @aguilaair, for Vitro, the renderer behind native panes on the Android mirror, from the [Glassworks](https://github.com/GlassworksHQ/glassworks) project.
 - @finnaGIT, for issues #13 to #16, which brought voice timers and follow-up questions to the mirror.
+- @zarif98, for the phone-friendly builder, calendar grid fixes, the custom widgets folder idea and your own wake word.
+- @tonyvan222, for screen orientation, wide panes, the OV5645 camera fix and the Mirror 1.1 field reports.
+- @wlai-lp, for the wake chime and the wake word loop test on the Mirror 1.1.
 - Everyone on the [Discord](https://discord.gg/ueUDvpYGU) who tested on their own mirrors, including the first Mirror 1.1 tester, and the community contributor who sent the gapless video change (#8, #9).
 
 Built in:

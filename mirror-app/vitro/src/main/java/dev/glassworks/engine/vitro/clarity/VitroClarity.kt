@@ -168,6 +168,7 @@ class VitroClarity internal constructor(
         main.removeCallbacks(holdWatch)
         main.post {
             ticking = false
+            view.buildSplit = null
             steps.clear()
             live.watch.clear()
             scrollWatch?.let { view.viewTreeObserver.removeOnScrollChangedListener(it) }
@@ -449,9 +450,12 @@ class VitroClarity internal constructor(
         // view's measurement.
         val over = java.util.concurrent.atomic.AtomicBoolean(false)
         lateinit var probe: (Double) -> Unit
+        // Each probe waits PROBE_DELAY_MS before it runs, as harness.js's setTimeout(0) does once Gecko clamps a nested
+        // timer to 4 ms, and its wait counts that delay as the page's does. Posted back to back with no delay, the probes
+        // kept the main thread spinning through the window they measure (6.5% of its samples on the S1's heavy view).
         probe = { posted ->
-            main.post {
-                if (stopped || over.get()) return@post
+            main.postDelayed(probeDelay@{
+                if (stopped || over.get()) return@probeDelay
                 val ran = now()
                 val k = ((posted - t0) / 1000).toInt()
                 if (k < 600) {
@@ -466,7 +470,7 @@ class VitroClarity internal constructor(
                 } else {
                     probe(now())
                 }
-            }
+            }, PROBE_DELAY_MS)
         }
         probe(now())
         val ok = try {
@@ -517,6 +521,18 @@ class VitroClarity internal constructor(
             .put("nav_ms", ClarityStats.round1(nav)).put("usable", u).put("video_caps", JSONObject.NULL)
             .put("dialogs_before", if (first) JSONObject.NULL else before ?: JSONObject.NULL)))
         return u
+    }
+
+    /**
+     * The view's build split as one `vitro-build` line (perfrun.py keeps it on the view; detail, never graded), once the
+     * view has settled: VitroView stops timing, and `build_done` says whether its chunks were all in by then.
+     */
+    private fun reportBuild(split: BuildSplit) {
+        val (fields, done) = onMain {
+            if (view.buildSplit === split) view.buildSplit = null
+            split.toJson() to !view.buildInProgress
+        }
+        line(fields.put("t", "vitro-build").put("tier", v.tier).put("build_done", done))
     }
 
     private fun countViews(v: View): Int {
@@ -1040,12 +1056,17 @@ class VitroClarity internal constructor(
         startTicks()
         val path = c.optString("DASHBOARD", DASHBOARD)
         val nav = now()
+        // Where the view's build goes ([BuildSplit], detail), from the tab's switch until the view has settled below.
+        val split = BuildSplit()
         // A view tab's switch (VitroView's tab), with the page's history and location as a tap on the tab keeps them.
-        if (!onMain { view.openViewAsTab(v.tier) }) throw IllegalStateException("no dashboard to open /$path/${v.tier} in")
+        if (!onMain { view.buildSplit = split; view.openViewAsTab(v.tier) }) {
+            throw IllegalStateException("no dashboard to open /$path/${v.tier} in")
+        }
         val u = reportUsable(nav, false, shownBefore)
         // In the still time after usable, before anything is timed: the view's own subscription replaced the last's.
         followDialogs()
         sleep(u.getDouble("interactive_ms") + ph.getDouble("stillAfterUsableMs") - now())
+        reportBuild(split)
         roomToFlick()
         syncClock()
         val h = c.getJSONObject("HEAD_ENTITIES")
@@ -1207,6 +1228,7 @@ class VitroClarity internal constructor(
                 }
                 unwatch()
                 stopTicks()
+                onMain { view.buildSplit = null }
             }
         }
     }
@@ -1231,6 +1253,9 @@ class VitroClarity internal constructor(
 
         /** The runner's deadline for a view that never becomes usable (perfrun.py VIEW_DEADLINE_S). */
         private const val VIEW_DEADLINE_MS = 300_000.0
+
+        /** [freeFrom]'s probe delay: Gecko's clamp on a nested setTimeout(0), which harness.js's probes wait. */
+        private const val PROBE_DELAY_MS = 4L
         private const val FRAME_WAIT_MS = 2_000.0
         private const val MAIN_WAIT_S = 60L
         private const val NEXT_TIMEOUT_MS = 30_000

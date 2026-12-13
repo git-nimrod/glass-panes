@@ -36,6 +36,63 @@ class PaneFunTest {
         }
     }
 
+    @Test fun whereTheWeatherFalls() {
+        c["fx_layout"].list().map { it.obj() }.forEachIndexed { i, k ->
+            val got = PaneFun.fxLayout(k["o"].obj(), k.str("effect"), k.num("w")!!, k.num("h")!!, k.num("slant")!!, k.str("seed")!!, k.num("max")!!.toInt()).map {
+                mapOf("kind" to it.kind, "x" to it.x.toDouble(), "s" to it.s.toDouble(), "len" to it.len.toDouble(), "dur" to it.dur, "delay" to it.delay + 0.0,
+                    "dx" to it.dx.toDouble() + 0.0, "sway" to it.sway.toDouble(), "swayDur" to it.swayDur, "op" to it.op)
+            }
+            assertEquals("fx layout $i", want["fx_layout"].list()[i], got)
+        }
+        c["fx_blow"].list().forEachIndexed { i, b ->
+            val (kind, band, w, h, seed) = b.list()
+            val got = PaneFun.blowLayout(kind as String, (band as Double).toInt(), w as Double, h as Double, seed as String).map {
+                mapOf("x0" to it.x0.toDouble(), "y" to it.y.toDouble(), "dy" to it.dy.toDouble() + 0.0, "s" to it.s.toDouble(), "dur" to it.dur, "delay" to it.delay + 0.0,
+                    "spin" to it.spin.toDouble(), "color" to it.color, "w" to it.w.toDouble())
+            }
+            assertEquals("blow $i", want["fx_blow"].list()[i], got)
+        }
+        c["fx_pile"].list().forEachIndexed { i, p ->
+            val (w, ph, seed) = p.list()
+            val got = PaneFun.pileProfile(w as Double, (ph as Double).toInt(), seed as String).map { listOf(it.first.toDouble(), it.second.toDouble()) }
+            assertEquals("pile $i", want["fx_pile"].list()[i], got)
+        }
+        val pts = PaneFun.pileProfile(1080.0, 96, "fxp1w1pile")
+        c["fx_surface"].list().forEachIndexed { i, x -> assertEquals("surface $i", want["fx_surface"].list()[i], PaneFun.pileSurface(pts, x as Double).toDouble()) }
+        listOf(0.0, 0.05, 0.5, 1.0).forEachIndexed { i, l ->
+            assertEquals("pile height $i", want["fx_height"].list()[i], listOf(PaneFun.pileHeight(l, 1920.0).toDouble(), PaneFun.pileHeight(l, 600.0).toDouble()))
+        }
+    }
+
+    @Test fun theWeatherAndTheGround() {
+        c["fx_ground"].list().forEachIndexed { i, g ->
+            val (sw, w, min) = g.list()
+            val (snow, water) = sw.list().map { it as Double }
+            val (s2, w2) = PaneFun.groundStep(snow, water, w.obj().str("cond"), w.obj().num("tempC"), min as Double)
+            assertEquals("ground $i", want["fx_ground"].list()[i], mapOf("snow" to s2, "water" to w2))
+        }
+        c["fx_depth"].list().forEachIndexed { i, d -> assertEquals("depth $i", want["fx_depth"].list()[i], PaneFun.depthLevel(d.obj())) }
+        c["fx_effect"].list().forEachIndexed { i, e ->
+            val (o, cond) = e.list()
+            assertEquals("effect $i", want["fx_effect"].list()[i], PaneFun.fxEffect(o.obj(), cond as String?))
+        }
+        val attrs = c["fx_attrs"].list().map { it.obj() }
+        attrs.forEachIndexed { i, a ->
+            val mph = PaneFun.fxWindMph(a)
+            assertEquals("wind $i", want["fx_wind"].list()[i], listOf(mph, PaneFun.fxTempC(a), PaneFun.fxWindBand(mph).toDouble()))
+        }
+        val slants = c["fx_slant_opts"].list().flatMap { o -> attrs.map { a -> PaneFun.fxSlant(o.obj(), a) + 0.0 } }
+        assertEquals("slants", want["fx_slant"].list(), slants)
+        c["fx_blowing"].list().forEachIndexed { i, b ->
+            val (o, season, snowy) = b.list()
+            assertEquals("blowing $i", want["fx_blowing"].list()[i], PaneFun.fxBlowing(o.obj(), season as String, snowy as Boolean))
+        }
+        c["fx_season"].list().forEachIndexed { i, m ->
+            val (month, hemi) = m.list()
+            assertEquals("season $i", want["fx_season"].list()[i], PaneFun.fxSeason((month as Double).toInt(), hemi as String?))
+        }
+    }
+
     @Test fun asciiArtWords() {
         c["digits"].list().forEachIndexed { i, t -> assertEquals("digits $i", want["digits"].list()[i], PaneAscii.bigDigits(t as String)) }
         c["weather"].list().forEachIndexed { i, w ->

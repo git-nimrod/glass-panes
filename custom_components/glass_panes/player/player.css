@@ -11,22 +11,30 @@
 }
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
 
-/* the 1080x1920 canvas: the player centres it in the window (#stage), the builder places it inside its preview */
+/* the canvas, 1080x1920 (or 1920x1080 for a wide pane: the engine sets the size): the player centres it in the window (#stage),
+   the builder places it inside its preview */
 .gp-stage {
   width: 1080px; height: 1920px; overflow: hidden; background: #000;
   transform-origin: center center; color: var(--gp-fg); font-variant-numeric: tabular-nums;
   font-family: system-ui, sans-serif; font-size: 32px;
 }
 #stage { position: absolute; left: 50%; top: 50%; }
-.gp-backdrop { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; pointer-events: none; z-index: 0; }   /* pane.photo_background */
+.gp-backdrop { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 0; }   /* pane.photo_background */
 .gp-backdrop-veil { position: absolute; inset: 0; z-index: 1; }
 .gp-widget { position: absolute; box-sizing: border-box; display: flow-root; overflow: visible; overflow-wrap: break-word; }
 .gp-widget.gp-hidden { visibility: hidden; pointer-events: none; }   /* switched off (by a rule, or a divider with nothing around it): keeps its box so it can still be measured */
 .gp-widget.gp-overflow { outline: 2px dashed #ff3b30; }
 
 /* the boot splash: the animated wordmark on black while the player starts (kiosk app only) */
-#boot { display: none; position: fixed; inset: 0; background: #000; align-items: center; justify-content: center; z-index: 50; }
-#boot img { width: min(78vmin, 1000px); height: auto; }
+/* the kiosk's start-up screen, the same picture as the mirror's own (the tree, a loading bar; Android MainActivity, Linux bootpage.py) */
+#boot { display: none; position: fixed; inset: 0; background: #000; flex-direction: column; align-items: center; justify-content: center; z-index: 50; }
+#bootlogo { width: min(49vw, 504px); height: auto; transform-origin: 50% 100%; animation: gp-rustle 2.4s ease-in-out infinite alternate; }
+#bootlogo.off { visibility: hidden; }
+@keyframes gp-rustle { from { transform: rotate(-1.2deg); } to { transform: rotate(1.2deg); } }
+#bootbar { width: min(42vw, 432px); height: 6px; margin-top: 22px; background: rgba(255, 255, 255, .24); }
+#bootbar div { height: 100%; width: 60%; background: #6bc370; animation: gp-creep 20s cubic-bezier(.1, .6, .3, 1) forwards; }
+@keyframes gp-creep { to { width: 95%; } }
+@media (prefers-reduced-motion: reduce) { #bootlogo { animation: none; } }
 
 /* the microphone sign on a Linux kiosk (the Android app draws its own): a dot while listening for the wake word, a label in a turn */
 #mic-sign { position: fixed; z-index: 60; pointer-events: none; font: 600 34px/1 system-ui, sans-serif; color: #fff; }
@@ -34,6 +42,10 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor
 .gp-swipe { position: fixed; top: 50%; z-index: 61; transform: translateY(-50%); font: 140px/1 system-ui, sans-serif; color: rgba(255,255,255,.86);
   pointer-events: none; animation: gp-swipe .9s ease-out forwards; }
 .gp-swipe.next { right: 40px; } .gp-swipe.prev { left: 40px; }
+#gp-setup { position: fixed; inset: 0; z-index: 62; background: rgba(0,0,0,.88); color: #aaa; display: flex; flex-direction: column;
+  justify-content: center; align-items: center; gap: 28px; text-align: center; padding: 60px; font: 400 30px/1.3 system-ui, sans-serif; pointer-events: none; }
+#gp-setup .h { color: #969696; } #gp-setup .t { color: #fff; font-size: 64px; font-weight: 600; } #gp-setup .d { color: #5dcaa5; letter-spacing: 10px; }
+#gp-setup .n { color: #c8c8c8; font-size: 56px; } #gp-setup .n.go { color: #5dcaa5; } #gp-setup .n.caught { color: #fff; }
 @keyframes gp-swipe { 0% { opacity: 0; } 15% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; } }
 #mic-sign.mic_open { top: 28px; right: 28px; width: 18px; height: 18px; border-radius: 50%; background: rgba(255, 255, 255, 0.55); }
 #mic-sign.listening, #mic-sign.thinking { top: 40px; left: 50%; transform: translateX(-50%); padding: 16px 34px; border-radius: 40px;

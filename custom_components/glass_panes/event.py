@@ -1,8 +1,9 @@
 """The Gesture event of every display that has a mirror.
 
-A mirror that takes a swipe (left, right, up or down) says so to Lemon Glass Panes (api.DisplayGestureView), and this entity fires with
-that event type, so an automation can act on it: a swipe up for the lights, a swipe down for the music. Only the word arrives; the
-camera's numbers and pictures never leave the mirror. Sideways swipes still change the pane by themselves on the mirror.
+A mirror that takes a swipe (left, right, up or down), or a press of a Gen 2 mirror's bottom button (button_tap, button_double,
+button_hold), says so to Lemon Glass Panes (api.DisplayGestureView), and this entity fires with that event type, so an automation can
+act on it: a swipe up for the lights, a button hold for the music. Only the word arrives; the camera's numbers and pictures never leave
+the mirror. Sideways swipes, and a button set to next or back, still change the pane by themselves on the mirror.
 """
 
 from __future__ import annotations

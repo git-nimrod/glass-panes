@@ -4,6 +4,13 @@ import java.net.URI
 
 /** Pure Kotlin (no Android), so it is tested on its own in src/test. */
 object Origins {
+    private val HOST_DOTS = Regex("^([A-Za-z][A-Za-z0-9+.-]*://)([^/?#:\\[\\]@]*?)\\.+(?=[:/?#]|$)")
+
+    /** The same address with any dot at the end of its host taken off ("http://10.0.0.5.:8123/x" -> "http://10.0.0.5:8123/x").
+     *  An IP with a dot after it is no longer an IP to Android: it goes to DNS, which can't find it, and the mirror never loads
+     *  its page (Discord, Dec 11: a Gen 1 stuck on the logo with "Unable to resolve host "<ip>."" in its log). */
+    fun withoutHostDot(url: String): String = HOST_DOTS.replace(url) { it.groupValues[1] + it.groupValues[2] }
+
     /** "http://host:port" (lower case, the scheme's usual port filled in), or null for anything that is not http(s) or does not parse. */
     fun of(url: String): String? = try {
         val u = URI(url)

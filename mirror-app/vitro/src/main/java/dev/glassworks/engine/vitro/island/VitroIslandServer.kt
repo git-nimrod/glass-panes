@@ -28,6 +28,8 @@ import java.util.concurrent.CopyOnWriteArraySet
  * and 15 while bypassing Home Assistant's 10+ MB frontend SPA:
  * - `GET /__vitro/island/<id>` serves the ~5 KB Micro-Host HTML (theme CSS vars + custom card JS).
  * - `GET /__vitro/strings/<hash>.json` serves HA's strings for the islands' `hass.localize` ([IslandStrings]).
+ * - `GET /__vitro/font/inter.ttf` serves the Inter Vitro bundles ([fonts]), which the island page declares
+ *   (`@font-face`), so a theme that names Inter draws it in an island as Vitro's own cards do.
  * - `GET /__vitro/ws/<id>` upgrades to a loopback WebSocket bridging `hass.states` (Proxy-filtered),
  *   `hass.callWS`, `hass.callService`, `hass-more-info`, and auto-resize straight to Kotlin.
  * - Every other path the islands load (`/local/...`, `/hacsfiles/...`, `/api/...`, the dashboard's own Lovelace
@@ -92,6 +94,11 @@ class VitroIslandServer(
     private val renewSession: ((done: (Pair<String?, String?>) -> Unit) -> Unit)? = null,
     /** How long a proxied request waits for [renewSession] before it answers with the 401 it got. */
     private val renewTimeoutMs: Long = RENEW_TIMEOUT_MS,
+    /**
+     * The bytes of a font Vitro bundles, by file name (`inter.ttf`), or null when it has none by that name: what the
+     * island page's `@font-face` asks for at `/__vitro/font/<name>`. Read once per name. Null (tests) serves none.
+     */
+    private val fonts: ((String) -> ByteArray?)? = null,
 ) {
     constructor(haBase: () -> String?, accessToken: () -> String?, log: (String) -> Unit = {}) :
         this({ haBase() to accessToken() }, log)
@@ -114,6 +121,13 @@ class VitroIslandServer(
     }
 
     private val slots = ConcurrentHashMap<String, SlotHandler>()
+
+    /**
+     * The island cards (their config's JSON) whose page walked `hass.states` (`watchAll`) since this server started:
+     * a later page of the same card is seeded with every state from the start, as a card that walks them once and keeps
+     * what it found needs (WebIslandBridge). Capped at [MAX_WALKED_CARDS]: past it, a card walks and asks again.
+     */
+    val walkedCards: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val activeSockets = ConcurrentHashMap<String, CopyOnWriteArraySet<WebSocketStreams>>()
     private val random = SecureRandom()
 
@@ -130,8 +144,28 @@ class VitroIslandServer(
      */
     private val proxyBudget = java.util.concurrent.Semaphore(PROXY_BUDGET_KIB, true)
 
+    /** HA's ingress, on its own origin (#1923). */
+    private val ingress = IslandIngressServer({ origin }, { runCatching { session().first }.getOrNull() }, log)
+
+    /** [IslandIngressServer]'s origin, once an ingress path started it. */
+    internal val ingressOrigin: String? get() = ingress.origin
+
+    /** Starts the ingress origin, for an island page to name ([IslandIngressServer]); null when it can't listen. */
+    internal fun startIngress(): String? = runCatching { ingress.ensureStarted() }.getOrNull()
+
     /** Guards a slot's removal against a socket of that slot registering at the same time. */
     private val slotLock = Any()
+
+    /** The bundled fonts read so far ([fonts]), by name: each file is read once. */
+    private val fontCache = ConcurrentHashMap<String, ByteArray>()
+
+    /** [name]'s bytes, read once from [fonts]; null when there is none (or it couldn't be read). */
+    private fun fontBytes(name: String): ByteArray? {
+        fontCache[name]?.let { return it }
+        val read = fonts ?: return null
+        val bytes = runCatching { read(name) }.getOrNull() ?: return null
+        return fontCache.putIfAbsent(name, bytes) ?: bytes
+    }
     private var server: HttpServer? = null
 
     val port: Int get() = server?.localPort ?: -1
@@ -162,6 +196,8 @@ class VitroIslandServer(
                 continue
             }
             server = s
+            // Started again after a stop: so may its ingress origin be (a request in flight during the stop couldn't).
+            ingress.reopen()
             if (memory != null && s.localPort != remembered) {
                 if (remembered != null) log("port $remembered is taken: the islands move to ${s.localPort}, where their storage starts over")
                 runCatching { memory.save(s.localPort) }
@@ -194,6 +230,7 @@ class VitroIslandServer(
     fun stop() {
         for (set in activeSockets.values) set.forEach { runCatching { it.abort() } }
         activeSockets.clear()
+        ingress.stop()
         slots.clear()
         server?.stop()
         server = null
@@ -275,6 +312,15 @@ class VitroIslandServer(
             val svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="$d"/></svg>"""
             return HttpResponse(200, mapOf("Content-Type" to "image/svg+xml; charset=utf-8", "Cache-Control" to "max-age=86400"), svg.toByteArray(Charsets.UTF_8))
         }
+        if (path.startsWith(FONT_PREFIX)) {
+            // A font Vitro bundles (nothing secret, as the icons): the island page's `@font-face` for Inter, so a theme
+            // that names it (Vitro Glass: "Google Sans", "Product Sans", Inter) draws the island's text in the face
+            // Vitro's own cards draw, and HA's page in the parity run (the same file), not Android's Roboto.
+            val name = path.removePrefix(FONT_PREFIX)
+            if (name !in FONT_NAMES) return HttpResponse.text(404, "Not found")
+            val bytes = fontBytes(name) ?: return HttpResponse.text(404, "Not found")
+            return HttpResponse(200, mapOf("Content-Type" to "font/ttf", "Cache-Control" to "max-age=86400"), bytes)
+        }
         if (path.startsWith(IslandStrings.PREFIX)) {
             // HA's strings for the islands' `hass.localize` (nothing secret: HA serves them to anyone). The address
             // names their content, so the browser keeps them.
@@ -297,6 +343,14 @@ class VitroIslandServer(
                 runSlotSocket(id, slot, ws)
             }
         }
+        // An add-on's pages never load on this origin, with the capability and the token: on their own (decoded, as HA routes).
+        if (IslandIngressServer.ingressPath(path)) {
+            // The target as the client wrote it (its query as sent), when it is a path: the ingress origin checks it.
+            val target = req.rawTarget?.takeIf { it.startsWith("/") } ?: req.target
+            return ingress.redirect(if (inside) target.removePrefix(capPath) else target)
+        }
+        // No other WebSocket than the bridge's here: none goes to Home Assistant from this origin, with its token.
+        if (WebSocketStreams.key(req) != null) return HttpResponse.text(404, "Not found")
         if (!inside) {
             // Another app on the device must not borrow the panel's Home Assistant session.
             if (!referredFromInside(req)) return refused(req, path)
@@ -329,10 +383,11 @@ class VitroIslandServer(
         // Sending only queues: the card's store observer calls this on HA's event thread, under the store's write
         // lock, and a socket write has no deadline. One writer thread per bridge drains the queue. A browser that
         // stops reading fills it; then the bridge is dropped (the island reconnects and gets a fresh snapshot) rather
-        // than queueing without bound or blocking Home Assistant's events.
-        val outbox = java.util.concurrent.ArrayBlockingQueue<ByteArray>(MAX_QUEUED_MESSAGES)
+        // than queueing without bound or blocking Home Assistant's events. A spill (a PNG, up to megabytes) is kept
+        // once, its newest only ([Outbox]).
+        val outbox = Outbox(MAX_QUEUED_MESSAGES)
         val send: (JSONObject) -> Unit = { obj ->
-            if (!outbox.offer((obj.toString() + "\n").toByteArray(Charsets.UTF_8))) {
+            if (!outbox.offer(obj)) {
                 log("island bridge not reading: dropped")
                 runCatching { ws.abort() }
             }
@@ -343,7 +398,7 @@ class VitroIslandServer(
         val writer = Thread({
             try {
                 while (true) {
-                    val bytes = outbox.poll(keepAlive.waitMs(), java.util.concurrent.TimeUnit.MILLISECONDS)
+                    val bytes = outbox.poll(keepAlive.waitMs())
                     if (bytes != null) {
                         ws.output.write(bytes)
                         ws.output.flush()
@@ -536,7 +591,71 @@ class VitroIslandServer(
         }
     }
 
+    /**
+     * A bridge message already written as its line ([bytes], UTF-8 JSON ending in `\n`), for one too big to go through
+     * [JSONObject.toString] on its way (a spill's PNG). Its [type] is readable as any message's. With [coalesce], a
+     * bridge keeps only the newest one of its type that it hasn't written yet ([Outbox]).
+     */
+    class Line(val type: String, val bytes: ByteArray, val coalesce: Boolean = false) : JSONObject() {
+        init {
+            put("type", type)
+        }
+
+        /** The message as the page reads it: tests. */
+        internal fun parsed(): JSONObject = JSONObject(String(bytes, 0, bytes.size - 1, Charsets.UTF_8))
+    }
+
+    /**
+     * One bridge's queue, [capacity] messages long: what the writer thread drains. A [Line] that [Line.coalesce]s takes
+     * the place of the one of its type still waiting, so a page that reads slowly never has more than one of each kind
+     * held for it (a spill is up to a few megabytes); it is written where the first of them was queued. Any thread.
+     */
+    internal class Outbox(capacity: Int) {
+        private val queue = java.util.concurrent.ArrayBlockingQueue<Any>(capacity)
+
+        /** The newest line of each coalescing type not written yet; its type's name is in [queue] where it goes out. */
+        private val latest = ConcurrentHashMap<String, ByteArray>()
+
+        /** False when it is full: the page isn't reading. */
+        fun offer(obj: JSONObject): Boolean {
+            if (obj is Line && obj.coalesce) {
+                // Queued only when none of its type waits: the waiting one's place writes this line instead.
+                if (latest.put(obj.type, obj.bytes) != null) return true
+                return queue.offer(Slot(obj.type))
+            }
+            return queue.offer(if (obj is Line) obj.bytes else (obj.toString() + "\n").toByteArray(Charsets.UTF_8))
+        }
+
+        /** The next line to write, waiting up to [waitMs]; null when none came. */
+        fun poll(waitMs: Long): ByteArray? {
+            val deadline = System.nanoTime() + waitMs * 1_000_000
+            while (true) {
+                val left = (deadline - System.nanoTime()).coerceAtLeast(0L)
+                return when (val next = queue.poll(left, java.util.concurrent.TimeUnit.NANOSECONDS) ?: return null) {
+                    is ByteArray -> next
+                    // Its line went out already (a newer one put after the take): the next message.
+                    is Slot -> latest.remove(next.type) ?: continue
+                    else -> continue
+                }
+            }
+        }
+
+        /** Messages waiting, a coalesced type counting once: tests. */
+        fun size(): Int = queue.size
+
+        private class Slot(val type: String)
+    }
+
     companion object {
+        /** The most cards [walkedCards] remembers. */
+        const val MAX_WALKED_CARDS = 256
+
+        /** Where the island page asks for a font Vitro bundles ([fonts]). */
+        const val FONT_PREFIX = "/__vitro/font/"
+
+        /** The fonts that path serves: Vitro bundles Inter (core's `res/font/inter.ttf`). */
+        private val FONT_NAMES = setOf("inter.ttf")
+
         /** A bridge's read deadline: a page that sends nothing for this long, not even a pong, has gone. */
         internal const val BRIDGE_IDLE_MS = 120_000
 

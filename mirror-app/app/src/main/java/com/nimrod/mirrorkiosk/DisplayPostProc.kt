@@ -72,6 +72,11 @@ object DisplayPostProc {
     }
 
     private fun run(ctx: Context) {
+        if (Board.mirror11) {
+            state = "absent"
+            detail = "not a Qualcomm board"
+            return
+        }
         val hasCabl = hasService(ctx, CABL_PKG, CABL_CLS)
         val hasPp = hasService(ctx, PP_PKG, PP_CLS)
         if (!hasCabl && !hasPp) {

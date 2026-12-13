@@ -45,10 +45,16 @@ object EspProto {
     const val VOICE_ASSISTANT_SET_CONFIG = 123
     const val NOISE_SET_KEY_REQUEST = 124
     const val NOISE_SET_KEY_RESPONSE = 125
+    const val DEVICE_CAPABILITIES_REQUEST = 149          // API 1.15: Home Assistant reads the feature flags here instead of DeviceInfo
+    const val DEVICE_CAPABILITIES_RESPONSE = 150
+    const val SENDSPIN_PAIRING_TOKEN_REQUEST = 159       // Home Assistant asks for the Music Assistant player's pairing token
+    const val SENDSPIN_PAIRING_TOKEN_RESPONSE = 160
 
     /** We answer API 1.14: below 1.15 Home Assistant reads the feature flags from DeviceInfoResponse itself. */
     const val API_MAJOR = 1
-    const val API_MINOR = 14
+    // 1.15 (Dec 11, 2026): DeviceCapabilities, which Home Assistant 2026.11+ reads the Bluetooth, voice and Sendspin flags from
+    // (aioesphomeapi device_capabilities_compat). Older Home Assistant reads DeviceInfo's flags, which are still filled in.
+    const val API_MINOR = 15
 
     // ---- feature flags (aioesphomeapi model.py) ----
     const val BT_PASSIVE_SCAN = 1
@@ -249,6 +255,23 @@ object EspProto {
         w.bool(19, d.encryptionSupported).bool(26, d.provisionable)
         return w.bytes()
     }
+
+    /**
+     * DeviceCapabilitiesResponse (aioesphomeapi api.proto): bluetooth_proxy = 1 {feature_flags = 1, mac_address = 2},
+     * voice_assistant = 2 {feature_flags = 1}, sendspin = 6 {feature_flags = 1, client_id = 2}. The same flags as DeviceInfo's for
+     * the same connection; a feature that is off is left out.
+     */
+    fun capabilitiesResponse(d: DeviceInfo, sendspinFlags: Int, sendspinClientId: String): ByteArray {
+        val w = Writer()
+        if (d.btFlags != 0) w.message(1, Writer().uint(1, d.btFlags).string(2, d.btMac).bytes())
+        if (d.voiceFlags != 0) w.message(2, Writer().uint(1, d.voiceFlags).bytes())
+        if (sendspinFlags != 0) w.message(6, Writer().uint(1, sendspinFlags).string(2, sendspinClientId).bytes())
+        return w.bytes()
+    }
+
+    /** SendspinPairingTokenResponse: status = 1 (MusicLogic.TOKEN_*), token = 2 (only with TOKEN_OK). The token is never logged. */
+    fun pairingTokenResponse(status: Int, token: String?): ByteArray =
+        Writer().uint(1, status).string(2, if (status == MusicLogic.TOKEN_OK) token ?: "" else "").bytes()
 
     /** One advertisement for BluetoothLERawAdvertisementsResponse: address uint64, rssi sint32, address_type, data (<= 62 bytes). */
     class Adv(val address: Long, val rssi: Int, val data: ByteArray)

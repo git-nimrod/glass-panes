@@ -10,6 +10,8 @@
 // Entity conditions name a slot (when_1, when_2 ...); the entity itself goes in the BINDINGS, never in the pane.
 
 import { iconField } from './icon-picker.js';
+import { h, icon } from './dom.js';
+import * as ops from './ops.js';                     // the canvas of the pane being edited (tall or wide)
 import { DAYS, MAX_CONDITIONS, MAX_STYLE_RULES, conditionsOf, newCondition, describeCondition, findRuleLoops } from '../player/conditions.js';
 
 export const RULES_CSS = `
@@ -45,13 +47,12 @@ export function statusLine(status) {
 }
 
 /** One three-way control: Follow rules | Show | Hide. */
-export function forceControl(h, current, onPick) {
+export function forceControl(current, onPick) {
   return h('div', { class: 'seg' }, ['auto', 'show', 'hide'].map((m) => h('button', { class: (current || 'auto') === m ? 'on' : '', 'data-force': m, onClick: () => onPick(m), text: FORCE_LABELS[m] })));
 }
 
 /**
  * Build the section. ctx = {
- *   h, icon                      the panel's element builder and icon maker
  *   w                            the selected widget
  *   widgets                      every widget of the pane (to pick "another widget" from)
  *   rect                         where the widget is shown now {x, y, w, h}
@@ -63,7 +64,7 @@ export function forceControl(h, current, onPick) {
  * }
  */
 export function ruleSection(ctx) {
-  const { h, icon, w, widgets } = ctx;
+  const { w, widgets } = ctx;
   const conditions = conditionsOf(w);
   const others = widgets.filter((x) => x.id !== w.id);
   const label = ctx.label || ((x) => x.name || x.type);
@@ -124,14 +125,14 @@ export function ruleSection(ctx) {
 
   // preview only
   root.append(h('label', { class: 'lbl', text: 'Preview (never saved)' }),
-    forceControl(h, ctx.force, ctx.setForce),
+    forceControl(ctx.force, ctx.setForce),
     h('div', { class: 'hint', 'data-role': 'status', text: statusLine(ctx.status) }));
   return root;
 }
 
 // one condition, with the controls for its kind
 function conditionCard(ctx, c, index, others, nameOf) {
-  const { h, icon, w } = ctx;
+  const { w } = ctx;
   const set = (patch) => ctx.edit((x) => { Object.assign(x.show_when.conditions[index], patch); });
   const card = h('div', { class: 'rulecard', 'data-kind': c.kind });
   const remove = h('button', { class: 'btn sm ghost danger', title: 'Remove this condition', onClick: () => ctx.edit((x, b) => {
@@ -207,7 +208,7 @@ function conditionCard(ctx, c, index, others, nameOf) {
 
 // "Place below": flow after another widget, so it follows wherever that one ends up
 function placeBelow(ctx, others, nameOf) {
-  const { h, w } = ctx;
+  const { w } = ctx;
   const after = w.flow ? [].concat(w.flow.after) : [];
   // a widget that already flows after this one (even through others) cannot be what this one flows after: that would be a loop
   const followers = new Set([w.id]);
@@ -217,7 +218,7 @@ function placeBelow(ctx, others, nameOf) {
   }
   const choices = others.filter((o) => !followers.has(o.id));
   // unlinking pins the widget where it is shown now
-  const unlink = (x) => { delete x.flow; x.y = Math.max(0, Math.min(Math.round(ctx.rect.y), 1920 - x.h)); };
+  const unlink = (x) => { delete x.flow; x.y = Math.max(0, Math.min(Math.round(ctx.rect.y), ops.CANVAS_H - x.h)); };
   const wrap = h('div', {}, h('label', { class: 'lbl', text: 'Place below' }),
     h('select', { class: 'field', 'data-field': 'flow-after', onChange: (ev) => {
       const id = ev.target.value;
@@ -253,11 +254,11 @@ export function newStyleRule(existing = []) {
 }
 
 /**
- * ctx = { h, icon, w, entityName(slot), edit(fn) }  (the same ctx as ruleSection; `edit` receives the widget)
+ * ctx = { w, entityName(slot), edit(fn) }  (the same ctx as ruleSection; `edit` receives the widget)
  * Returns the section, or null for a widget with no `entity` slot (nothing for a rule to look at).
  */
 export function styleRulesSection(ctx, hasEntitySlot) {
-  const { h, icon, w } = ctx;
+  const { w } = ctx;
   if (!hasEntitySlot) return null;
   const own = ctx.owner || ((x) => x);                    // where the rules live: the widget, or a table column
   const rules = own(w).style_rules || [];
@@ -307,7 +308,7 @@ export function styleRulesSection(ctx, hasEntitySlot) {
         h('input', { class: 'field', type: 'number', min: 8, max: 400, 'data-field': 'size', title: 'Size (px)', placeholder: 'Size', value: st.size || '', onChange: (ev) => { const n = parseInt(ev.target.value, 10); setStyle('size', Number.isFinite(n) ? Math.max(8, Math.min(400, n)) : null); } }),
         h('input', { class: 'field', type: 'number', min: 0, max: 100, step: 10, 'data-field': 'opacity', title: 'Opacity (%)', placeholder: 'Opacity %', value: st.opacity != null ? Math.round(st.opacity * 100) : '',
           onChange: (ev) => { const n = parseFloat(ev.target.value); setStyle('opacity', Number.isFinite(n) ? Math.max(0, Math.min(100, n)) / 100 : null); } })));
-    card.append(h('div', { class: 'hint', style: 'margin-top:6px', text: 'Icon' }), iconField(h, { value: st.icon || '', emptyLabel: 'Keep the widget’s icon', onPick: (name) => setStyle('icon', name || null) }));
+    card.append(h('div', { class: 'hint', style: 'margin-top:6px', text: 'Icon' }), iconField({ value: st.icon || '', emptyLabel: 'Keep the widget’s icon', onPick: (name) => setStyle('icon', name || null) }));
     if (!Object.keys(st).length) card.append(h('div', { class: 'warnbox poor', text: 'This rule changes nothing yet. Pick a color, weight, size or opacity.' }));
     root.append(card);
   });

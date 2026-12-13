@@ -1,6 +1,6 @@
 # Board page: `MIR63A0-00-P1` RevP21 (Qualcomm MSM8916)
 
-One page per board revision: how to recognise it, what works on it with Lemon Glass Panes, and the exact commands. This is the board the lemon glass panes 2AO image and the Mirror Kiosk app are tested on (one unit, stock software 1.25.0). Other revisions and what people reported for them are in [Which mirrors work](../compatibility.md#which-mirrors-work).
+One page per board revision: how to recognise it, what works on it with Lemon Glass Panes, and the exact commands. This is the board the lemon glass panes 2AO image and the Mirror Kiosk app are tested on (one unit, stock software 1.25.0). Other revisions and what people reported for them are on [the board pages for other revisions](board-revisions.md) and in [Which mirrors work](../compatibility.md#which-mirrors-work).
 
 ## Recognise it
 
@@ -69,7 +69,7 @@ fastboot getvar partition-size:system
 fastboot getvar partition-size:userdata
 ```
 
-**2. Check the image files** (`system.img`, `userdata.sparse` and `SHA256SUMS` from the [lemon glass panes 2AO release](https://github.com/git-nimrod/glass-panes/releases/tag/lemonglass-panes-2ao-v1.0.1226)). Both must match `SHA256SUMS`. The [installer](install-android-lululemon-studio.md#4-run-the-installer) checks this for you, puts in your own adb key and does steps 3 to 5 below by itself.
+**2. Check the image files** (`system.img`, `userdata.sparse` and `SHA256SUMS` from the [lemon glass panes 2AO release](https://github.com/git-nimrod/glass-panes/releases/tag/lemonglass-panes-2ao-v1.2.1209)). Both must match `SHA256SUMS`. The [installer](install-android-lululemon-studio.md#4-run-the-installer) checks this for you, puts in your own adb key and does steps 3 to 5 below by itself.
 
 **3. By hand only: use the project ADB key** ([Install by hand](install-android-lululemon-studio.md#install-by-hand)).
 

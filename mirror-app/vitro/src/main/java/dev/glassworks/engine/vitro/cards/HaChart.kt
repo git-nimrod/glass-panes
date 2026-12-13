@@ -241,17 +241,29 @@ object ECharts {
     }
 
     /**
-     * How much the browser stretches an ECharts canvas along one side of [cssSize] CSS px at [dpr]. zrender sizes the
-     * canvas' bitmap `cssSize * dpr` (`dom.height = height * dpr`), which the canvas truncates to whole pixels, and
-     * draws into it at `dpr`; the browser then scales that bitmap over the box's `cssSize * dpr` device pixels. A
-     * 233 px tall history graph at 1.5x is a 349-row bitmap shown 349.5 rows tall, so everything ECharts draws sits
-     * lower in proportion to its height, half a device pixel at the bottom. 1 where the size is whole pixels.
+     * zrender's `getSize` (zrender 6.1.0 `src/canvas/helper.ts`, which `echarts.init` sizes its canvas by): the chart's
+     * container's `clientWidth` or `clientHeight`, its box rounded to whole CSS px, round half up as GeckoView rounds
+     * them. A history graph on a 672 px card sits in a box 638.67 px wide (GeckoView draws the card's 1 px border one
+     * device px wide at 1.5x, as `CardSurface.borderPx` does) and 319.33 tall (`_getDefaultHeight`, half the width),
+     * and ECharts lays it out 639 x 319.
+     */
+    fun clientSize(cssBox: Float): Float = floor(cssBox.toDouble() + 0.5 + 1e-3).toFloat()
+
+    /**
+     * How much GeckoView stretches an ECharts canvas along one side of [cssSize] CSS px ([clientSize]) at [dpr]. zrender
+     * sizes the canvas' bitmap `cssSize * dpr` (`dom.width = width * dpr`, `Layer.ts`), which the canvas truncates to
+     * whole pixels, and draws into it at `dpr`; GeckoView then shows that bitmap over the canvas' box snapped to whole
+     * device pixels. A 639 px wide chart at 1.5x is a 958 px bitmap shown 959 px wide, and a 319 px tall one a 478-row
+     * bitmap shown 479 rows tall (the device run's history graphs: HA's grid lines drift 0.9 px right and 0.9 px down
+     * across the plot, a stretch of 1.001 and 1.002). Vitro's chart starts at a whole pixel, so the box's end rounds
+     * half up. 1 where the size is whole pixels.
      */
     fun canvasStretch(cssSize: Float, dpr: Float): Float {
         val box = cssSize.toDouble() * dpr
         // Within a thousandth of a pixel is whole: a Float size times the density may land a hair under it.
         val bitmap = floor(box + 1e-3)
-        return if (bitmap <= 0.0) 1f else (box / bitmap).toFloat()
+        val shown = floor(box + 0.5 + 1e-3)
+        return if (bitmap <= 0.0) 1f else (shown / bitmap).toFloat()
     }
 
     /** `turnPointsIntoStep(…, 'end')`: each point holds until the next one's x, where the line steps. */
@@ -499,17 +511,52 @@ class ChartView(context: Context, private val density: Float) : View(context) {
 
     private var build: ((Float, Float) -> ChartScene)? = null
     private var scene: ChartScene? = null
-    private var builtWidth = -1
+
+    /** The scene last built for this chart's size, or null before its first layout (tests). */
+    internal val builtScene: ChartScene? get() = scene
+    private var builtWidth = -1f
     private var builtHeight = Float.NaN
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /**
+     * Each label of [labelsFor] drawn on the bitmap's grid at the stretch [labelsSx] by [labelsSy] ([rasterize]), with
+     * where it goes: built together once per scene ([prepareLabels]), drawn as they are after.
+     */
+    private val labels = java.util.IdentityHashMap<ChartScene.Text, StretchedLabel>()
+    private var labelsFor: ChartScene? = null
+    private var labelsSx = 0f
+    private var labelsSy = 0f
+
+    /**
+     * [labelsFor]'s labels by what they're made of ([LabelKey]), null for one that draws nothing: a new scene (new
+     * data, the same axes) takes the labels it shares with the last one as they are, and rasterizes only the others.
+     */
+    private var labelsByValue = HashMap<LabelKey, StretchedLabel?>()
+
+    /** What a stretched label's pixels follow from: the label as the scene gives it, and the stretch. */
+    private data class LabelKey(
+        val text: String, val x: Float, val cy: Float, val align: Paint.Align, val color: Int, val bold: Boolean,
+        val size: Float, val maxWidth: Float, val sx: Float, val sy: Float,
+    ) {
+        constructor(t: ChartScene.Text, sx: Float, sy: Float) : this(t.text, t.x, t.cy, t.align, t.color, t.bold, t.size, t.maxWidth, sx, sy)
+    }
+
+    /** How many labels [rasterize] drew (tests). */
+    internal var labelsRasterized = 0
+        private set
+
+    /** Filtered: a label lands on whole device px at the identity, but a matrix a float off it shouldn't snap it sharp. */
+    private val labelPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    private class StretchedLabel(val bitmap: android.graphics.Bitmap, val x: Int, val y: Int)
 
     fun setScene(builder: (widthCss: Float) -> ChartScene) = setSizedScene { w, _ -> builder(w) }
 
     /** A scene drawn for the chart's width and height (CSS px). */
     fun setSizedScene(builder: (widthCss: Float, heightCss: Float) -> ChartScene) {
         build = builder
-        builtWidth = -1
+        builtWidth = -1f
         ensureScene()
         invalidate()
     }
@@ -526,24 +573,130 @@ class ChartView(context: Context, private val density: Float) : View(context) {
      */
     private fun ensureScene() {
         val b = build ?: return
-        if (width <= 0 || (builtWidth == width && builtHeight == hCss)) return
-        val sc = b(width / density, hCss)
+        if (width <= 0) return
+        // ECharts lays the chart out at its container's clientWidth and clientHeight, whole CSS px.
+        val w = ECharts.clientSize(boxWidthCss())
+        if (builtWidth == w && builtHeight == hCss) return
+        val sc = b(w, ECharts.clientSize(hCss))
         scene = sc
-        builtWidth = width
+        builtWidth = w
         builtHeight = hCss
         contentDescription = sc.texts.joinToString(", ") { it.text }.takeIf { it.isNotEmpty() }
+        // The stretched labels wait for the scene's first draw ([onDraw]): a chart in a card the viewport leaves out
+        // ([dev.glassworks.engine.vitro.ui.ViewportCull]) is laid out with the page but not drawn, and rasterizes its
+        // labels only once it comes into the band.
+    }
+
+    /**
+     * Rasterizes every label of [s] for the stretch [sx] by [sy] ([rasterize]), once: again only for another scene or
+     * stretch, and then only the labels the last scene didn't have ([labelsByValue]), since a label's pixels follow
+     * from its text, place, font and color and the stretch alone. Nothing on a canvas that isn't stretched, whose
+     * labels are drawn straight. The source pixels and the stretched ones go through scratch arrays the labels share.
+     */
+    private fun prepareLabels(s: ChartScene, sx: Float, sy: Float) {
+        if (labelsFor === s && labelsSx == sx && labelsSy == sy) return
+        val previous = labelsByValue.takeIf { labelsSx == sx && labelsSy == sy }
+        clearLabels()
+        if (sx == 1f && sy == 1f) return
+        labelsFor = s
+        labelsSx = sx
+        labelsSy = sy
+        var scratch: LabelScratch? = null
+        val next = HashMap<LabelKey, StretchedLabel?>()
+        for (item in s.order) {
+            if (item !is ChartScene.Text) continue
+            val key = LabelKey(item, sx, sy)
+            val label = when {
+                key in next -> next[key]
+                previous != null && key in previous -> previous[key]
+                else -> rasterize(item, sx, sy, scratch ?: LabelScratch().also { scratch = it })
+            }
+            next[key] = label
+            if (label != null) labels[item] = label
+        }
+        labelsByValue = next
+        scratch?.source?.recycle()
+    }
+
+    /** What [rasterize] draws a label into and reads it back from, grown to the largest label of a scene. */
+    private class LabelScratch {
+        var source: android.graphics.Bitmap? = null
+        var src = IntArray(0)
+        var out = IntArray(0)
+
+        /** Each stretched column's sample: the bitmap column at or left of it, and how far past that ([rasterize]). */
+        var columns = IntArray(0)
+        var columnFractions = FloatArray(0)
+
+        fun source(w: Int, h: Int): android.graphics.Bitmap {
+            val b = source
+            if (b != null && b.width >= w && b.height >= h) return b.also { it.eraseColor(0) }
+            b?.recycle()
+            return android.graphics.Bitmap.createBitmap(maxOf(w, b?.width ?: 0), maxOf(h, b?.height ?: 0), android.graphics.Bitmap.Config.ARGB_8888)
+                .also { source = it }
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), Math.round(hCss * density))
     }
 
+    /**
+     * The chart's box as HA's page lays it out (CSS px): its whole device px, unless the grid cell it sits in has an
+     * exact width ([HaGridLayout.LayoutParams.exactWidthCss]), less what sits around the chart in that cell. A
+     * 497.8 px card's chart is 464.47 px, where its 747 device px make 464.67, and ECharts takes 464, not 465.
+     */
+    private fun boxWidthCss(): Float {
+        val own = width / density
+        var v: View = this
+        while (true) {
+            val p = v.parent as? View ?: return own
+            val lp = v.layoutParams
+            if (lp is dev.glassworks.engine.vitro.ui.HaGridLayout.LayoutParams && !lp.exactWidthCss.isNaN()) {
+                val exact = lp.exactWidthCss - (v.width - width) / density
+                // The cell's own rounding, never another layout: within a device px of the view's.
+                return if (kotlin.math.abs(exact - own) * density < 1f) exact else own
+            }
+            v = p
+        }
+    }
+
+    /**
+     * HA's canvas is its container's clientWidth wide ([ECharts.clientSize]), which rounds up past the container by up
+     * to half a CSS px, and the chart's parents show it there (`overflow: visible`): a 638.67 px box holds a 639 px
+     * canvas whose last device px column draws the plot's right edge. The parents up to the first with room in its
+     * padding for it (a card's content, `overflow: visible` in HA too) let this view draw there; [onDraw] clips to the
+     * canvas itself. A scroller or the card itself is never one of them.
+     */
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        var p = parent as? android.view.ViewGroup
+        var depth = 0
+        while (p != null && depth++ < 8) {
+            if (p is android.widget.ScrollView || p is android.widget.HorizontalScrollView || p is dev.glassworks.engine.vitro.ui.CardSurface) break
+            // Neither the children's boxes nor the padding box (which a ViewGroup clips to even with no padding).
+            p.clipChildren = false
+            p.clipToPadding = false
+            if (p.paddingRight > 0) break
+            p = p.parent as? android.view.ViewGroup
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         ensureScene()
         val s = scene ?: return
         canvas.save()
-        // The bitmap HA's canvas draws into is whole pixels, stretched over the chart's box (#1038).
-        canvas.scale(density * ECharts.canvasStretch(width / density, density), density * ECharts.canvasStretch(hCss, density))
+        // The bitmap HA's canvas draws into is whole pixels, stretched over the canvas' box snapped to the device's.
+        val w = ECharts.clientSize(boxWidthCss())
+        val h = ECharts.clientSize(hCss)
+        // The canvas' own edge: its bitmap, shown over its box snapped to whole device px.
+        canvas.clipRect(0f, 0f, floor(w * density + 0.5f + 1e-3f), floor(h * density + 0.5f + 1e-3f))
+        val sx = ECharts.canvasStretch(w, density)
+        val sy = ECharts.canvasStretch(h, density)
+        canvas.scale(density * sx, density * sy)
+        val stretched = sx != 1f || sy != 1f
+        // Once a scene and stretch, at the scene's first draw ([prepareLabels]); again after a detach dropped them.
+        if (stretched) prepareLabels(s, sx, sy)
         for (item in s.order) when (item) {
             is ChartScene.Fill -> {
                 paint.style = Paint.Style.FILL
@@ -563,9 +716,124 @@ class ChartView(context: Context, private val density: Float) : View(context) {
                 paint.color = item.color
                 clipped(canvas, item.clip) { canvas.drawPath(item.path, paint) }
             }
-            is ChartScene.Text -> drawText(canvas, item)
+            is ChartScene.Text -> if (stretched) drawStretchedText(canvas, item, sx, sy) else drawText(canvas, item)
         }
         canvas.restore()
+    }
+
+    override fun onDetachedFromWindow() {
+        clearLabels()
+        super.onDetachedFromWindow()
+    }
+
+    /** Dropped, not recycled: a display list drawn before may still hold a label's pixels. */
+    private fun clearLabels() {
+        labels.clear()
+        labelsByValue = HashMap()
+        labelsFor = null
+        labelsSx = 0f
+        labelsSy = 0f
+    }
+
+    /**
+     * A label on a stretched canvas ([ECharts.canvasStretch]), as GeckoView shows it: zrender draws its glyphs into the
+     * canvas' whole-px bitmap, and the bitmap is then shown, filtered, over the canvas' box snapped to device px, a px or
+     * so wider and taller. So a label's glyphs land a fraction of a device px from their own raster, the more toward the
+     * canvas' far side (`x * (959/958 - 1)`: 0.5 px in a 958 px bitmap's middle), and bilinear filtering spreads them over
+     * the neighboring columns there. Drawn straight under the stretch, Android put each glyph on a whole device px, sharp,
+     * and the shape gate read HA's blurred "8:00 PM" in the middle of a w672 timeline against it (SSIM 0.47, #1306), where
+     * its labels near either edge matched.
+     *
+     * So the label is drawn as zrender draws it, into a bitmap of its own on the chart bitmap's grid (the canvas' scale is
+     * the density alone there, and the origin a whole bitmap px), and that bitmap is stretched with bilinear filtering
+     * ([rasterize]), as the canvas' whole bitmap is, and drawn on whole device px. Glyphs, rows and filtering are then the
+     * ones GeckoView's composite gives: a whole bitmap row is the row [baselineY] picks. Built once per scene, at its
+     * first draw, keeping the last scene's labels it shares ([prepareLabels]).
+     */
+    private fun drawStretchedText(canvas: Canvas, t: ChartScene.Text, sx: Float, sy: Float) {
+        val label = labels[t] ?: return
+        canvas.save()
+        // Back to device px: the label is already stretched, and lands on whole px.
+        canvas.scale(1f / (density * sx), 1f / (density * sy))
+        canvas.drawBitmap(label.bitmap, label.x.toFloat(), label.y.toFloat(), labelPaint)
+        canvas.restore()
+    }
+
+    /**
+     * [t] drawn on the chart bitmap's grid, then stretched by [sx] and [sy] with bilinear filtering, as GeckoView shows
+     * the canvas' bitmap: each device px samples the bitmap at its center, `(i + 0.5) / s - 0.5` bitmap px. Done here,
+     * not by drawing the bitmap scaled with a filtering paint, because Skia draws a scaled bitmap whose bounds round to
+     * its own size unfiltered, as a sprite (`SkTreatAsSprite`): a label 80 px wide near the canvas' start moves 0.004 px
+     * and would stay sharp where GeckoView's whole 958 px bitmap is filtered. A label is one color, so only its coverage
+     * (alpha) is resampled. Device px, from the chart's origin.
+     */
+    private fun rasterize(t: ChartScene.Text, sx: Float, sy: Float, scratch: LabelScratch): StretchedLabel? {
+        textPaint.cssTypeface = VitroFonts.system(if (t.bold) 700 else 400)
+        textPaint.textSize = t.size
+        textPaint.color = t.color
+        textPaint.textAlign = t.align
+        var text = t.text
+        if (t.maxWidth > 0 && textPaint.measureText(text) > t.maxWidth) text = truncate(text, t.maxWidth)
+        if (text.isEmpty()) return null
+        val by = baselineY(t.cy, t.size, density)
+        val width = textPaint.measureText(text)
+        val start = when (t.align) { Paint.Align.CENTER -> t.x - width / 2f; Paint.Align.RIGHT -> t.x - width; else -> t.x }
+        val fm = textPaint.fontMetrics
+        // Room for overhangs past the advances (an italic or a "j"'s hook) and for the filter's neighbor on each side.
+        val pad = 2 + ceil(t.size * density * 0.25f).toInt()
+        val x0 = floor(start * density).toInt() - pad
+        val y0 = floor((by + fm.top) * density).toInt() - pad
+        val x1 = ceil((start + width) * density).toInt() + pad
+        val y1 = ceil((by + fm.bottom) * density).toInt() + pad
+        if (x1 <= x0 || y1 <= y0) return null
+        val sw = x1 - x0
+        val sh = y1 - y0
+        // Drawn into the scratch bitmap's top-left corner (cleared), and read back from there.
+        val c = Canvas(scratch.source(sw, sh))
+        // The same transform as the unstretched path's, moved by whole px: the same glyphs on the same grid.
+        c.translate(-x0.toFloat(), -y0.toFloat())
+        c.scale(density, density)
+        c.drawText(text, t.x, by, textPaint)
+        if (scratch.src.size < sw * sh) scratch.src = IntArray(sw * sh)
+        val px = scratch.src
+        scratch.source!!.getPixels(px, 0, sw, 0, 0, sw, sh)
+        val dx0 = floor(x0 * sx).toInt()
+        val dy0 = floor(y0 * sy).toInt()
+        val dw = ceil((x0 + sw) * sx).toInt() - dx0
+        val dh = ceil((y0 + sh) * sy).toInt() - dy0
+        if (scratch.out.size < dw * dh) scratch.out = IntArray(dw * dh)
+        val out = scratch.out
+        val rgb = t.color and 0xFFFFFF
+        fun alpha(x: Int, y: Int): Float = if (x < 0 || y < 0 || x >= sw || y >= sh) 0f else (px[y * sw + x] ushr 24).toFloat()
+        // A column's sample is the same on every row: worked out once a column, by the same arithmetic.
+        if (scratch.columns.size < dw) {
+            scratch.columns = IntArray(dw)
+            scratch.columnFractions = FloatArray(dw)
+        }
+        val cols = scratch.columns
+        val colFractions = scratch.columnFractions
+        for (i in 0 until dw) {
+            val u = (dx0 + i + 0.5f) / sx - 0.5f - x0
+            val iu = floor(u).toInt()
+            cols[i] = iu
+            colFractions[i] = u - iu
+        }
+        labelsRasterized++
+        for (j in 0 until dh) {
+            val v = (dy0 + j + 0.5f) / sy - 0.5f - y0
+            val iv = floor(v).toInt()
+            val fv = v - iv
+            for (i in 0 until dw) {
+                val iu = cols[i]
+                val fu = colFractions[i]
+                val a = (alpha(iu, iv) * (1 - fu) + alpha(iu + 1, iv) * fu) * (1 - fv) +
+                    (alpha(iu, iv + 1) * (1 - fu) + alpha(iu + 1, iv + 1) * fu) * fv
+                val ai = Math.round(a).coerceIn(0, 255)
+                out[j * dw + i] = if (ai == 0) 0 else (ai shl 24) or rgb
+            }
+        }
+        val bitmap = android.graphics.Bitmap.createBitmap(out, dw, dh, android.graphics.Bitmap.Config.ARGB_8888)
+        return StretchedLabel(bitmap, dx0, dy0)
     }
 
     private inline fun clipped(canvas: Canvas, clip: RectF?, draw: () -> Unit) {
@@ -583,7 +851,7 @@ class ChartView(context: Context, private val density: Float) : View(context) {
         textPaint.textAlign = t.align
         var text = t.text
         if (t.maxWidth > 0 && textPaint.measureText(text) > t.maxWidth) text = truncate(text, t.maxWidth)
-        canvas.drawText(text, t.x, t.cy + middleBaseline(textPaint), textPaint)
+        canvas.drawText(text, t.x, baselineY(t.cy, t.size, density), textPaint)
     }
 
     /** ECharts' `overflow: 'truncate'`: cut to fit with an ellipsis. */
@@ -597,18 +865,26 @@ class ChartView(context: Context, private val density: Float) : View(context) {
         private val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         /**
-         * How far below a label's center its baseline sits: where GeckoView's canvas puts `textBaseline: 'middle'`,
-         * which zrender draws every label with. Gecko takes the middle of the em box, split as the font's ascent and
-         * descent split its height (`emAscent = emHeight * ascent / (ascent + descent)`), so Roboto's baseline sits
-         * size * (A - D) / (2 * (A + D)) under the center, 3.5 px at 12 px. Chrome's middle, (A - D) / 2 = 4.1 px,
-         * put Vitro's labels 1 device px under HA's on the device.
+         * How far below a label's center its baseline sits, in em: where GeckoView's software canvas puts a
+         * `textBaseline: 'middle'` label in Roboto, which is how HA's chart draws every label. That is Android's Roboto
+         * file (HA's `@font-face` rules resolve to it by `local()`), whose OS/2 typo metrics, 2146 up and 555 down, put
+         * the middle 1591 / 5402 em above the baseline: 5.30 device px for a 12 px label at 1.5x before Gecko rounds
+         * the baseline, so a label whose center sits .1986 of a device row past a whole row or more steps down a row.
+         * Every y label of the 70 history and statistics graph cases on the emulator took that row (2026-12-02,
+         * `debug/chart_labels.py`). GeckoView's accelerated canvas, which the device run left on until then, drew some
+         * labels a row off from either rule; the .0025 step Vitro had here (0.305417 em) was read from runs with it on.
+         * docs/research/vitro-device-parity.md, "Chart labels on GeckoView's accelerated canvas".
          */
-        fun middleBaseline(paint: Paint): Float {
-            val fm = paint.fontMetrics
-            val a = -fm.ascent
-            val d = fm.descent
-            return if (a + d <= 0f) 0f else paint.textSize * (a - d) / (2f * (a + d))
-        }
+        const val MIDDLE_EM = 1591f / 5402f
+
+        /**
+         * Where a label's baseline sits (CSS px) when its center is at [cy]: GeckoView draws the glyphs on the bitmap
+         * row nearest the center's, [MIDDLE_EM] under it, in the canvas' own device pixels (zrender's bitmap is whole
+         * pixels), and the bitmap is stretched over the canvas' box afterwards, so the row is found before the
+         * stretch and drawn as that row.
+         */
+        fun baselineY(cy: Float, size: Float, density: Float): Float =
+            floor((cy + size * MIDDLE_EM).toDouble() * density + 0.5).toFloat() / density
 
         /** HA's `measureTextWidth(text, size)`: the width of [text] in its chart font, rounded up (CSS px). */
         fun measure(text: String, size: Float = 12f, bold: Boolean = false): Float =

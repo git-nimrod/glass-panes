@@ -31,9 +31,6 @@ object Gestures {
     @Volatile var lastMs = 0L; private set
     /** The last swipe as the person made it: "left", "right", "up" or "down" ("" = none yet). The pane change it causes slides that way. */
     @Volatile var lastDir = ""; private set
-    /** Always 0 now, kept so "too_early" stays in the JSON Home Assistant reads: swipes used to wait until presence had seen
-     *  someone for 1.5 s, which never stopped one (walking is what presence sees). Walkers are SwipeLogic's job since Dec 2. */
-    @Volatile var early = 0; private set
     private var prev: IntArray? = null
     private var detector = listen(SwipeLogic.Swipes())
     private var maskKey = ""; private var mask: BooleanArray? = null
@@ -342,7 +339,7 @@ object Gestures {
             "\"seconds_since_swipe\":${if (lastMs == 0L) -1 else (Kiosk.mono() - lastMs) / 1000}," +
             "\"panes\":[${ids(list)}]," +
             "\"hand_swipes\":${detector.hands},\"up_down_swipes\":${detector.upDowns},\"noise\":$noise,\"looks_recorded\":$looksSeen,\"body_peak\":${maxOf(detector.arm.bodyPeak, detector.vert.bodyPeak)}," +
-            "\"near_misses\":{${counts(detector.arm.misses)},\"too_early\":$early," +
+            "\"near_misses\":{${counts(detector.arm.misses)}," +
             "\"hand\":{${counts(detector.hand.misses)}},\"up_down\":{${counts(detector.vert.misses)}}}," +
             (ctx?.let { c -> tuning(c).let { t ->
                 "\"tuning\":{\"arms\":${t.arms},\"hands\":${t.hands},\"sensitivity\":\"${t.sensitivity}\"," +

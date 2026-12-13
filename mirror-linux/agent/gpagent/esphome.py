@@ -329,6 +329,7 @@ class EspServer:
             caps.append("voice")
         if self.can_wake():
             caps.append("wake_word")
+            caps.append("wake_chime")
         return caps
 
     # ---- switches ----
@@ -338,7 +339,7 @@ class EspServer:
                         bool(g("esp_wake")) and self.can_wake(), self.key is not None)
 
     def set(self, what: str, on: bool) -> None:
-        name = {"bt": "esp_bt", "voice": "esp_voice", "wake": "esp_wake", "lock": "esp_lock"}[what]
+        name = {"bt": "esp_bt", "voice": "esp_voice", "wake": "esp_wake", "lock": "esp_lock", "chime": "esp_chime"}[what]
         before = self.switches()
         self.settings.update(**{name: on})
         self.apply(before)
@@ -559,7 +560,7 @@ class EspServer:
                 "voice_state": voice_state(s, bool(c and c.hello), bool(c and c.voice_subscribed)),
                 "running": self.listener is not None, "port": self.port, "name": self.device_name(),
                 "ha_connected": bool(c and c.hello), "link": c.link if c else "none", **self.counts,
-                "lock_to_ha": bool(self.settings.get("esp_lock")), "mdns": self.mdns is not None,
+                "lock_to_ha": bool(self.settings.get("esp_lock")), "wake_chime": bool(self.settings.get("esp_chime")), "mdns": self.mdns is not None,
                 "ble_subscribed": self.ble.owner is not None, "ble_scanning": self.ble.scanning,
                 "voice_subscribed": bool(c and c.voice_subscribed), "mic_open": self.mic.open, "turn_active": self.turn.active,
                 "last_turn": self.last_turn, "wake": self.mic.json(), "sign": self.sign(), "error": self.last_error or self.timers.error,
@@ -661,6 +662,7 @@ class Mic:
         self._worker: threading.Thread | None = None
         self._lock = threading.Lock()
         self._detector: Any = None
+        self._turn_was_on = False
 
     def set_model(self, model_id: str) -> None:
         if model_id != self.model:
@@ -695,6 +697,44 @@ class Mic:
                 return None
         return self._detector
 
+    def _reset_wake(self) -> None:
+        """Clear the detector's streaming memory (its audio buffer and recent scores).
+
+        Without this the detector still holds the "wake word just heard" scores from before a turn, and the first
+        chunk after the turn ends fires again: an endless chain of turns with nobody talking (public issue #40).
+        """
+        self._turn_was_on = False
+        det = self._detector
+        if det is not None:
+            model, features = det
+            model.reset()
+            features.reset()
+
+    def _hear(self, pcm: bytes) -> None:
+        """Handle one chunk from the mic: feed it to the running turn, or to the wake word detector."""
+        if self.server.turn.active:
+            self.server.turn.audio(pcm)
+            self._turn_was_on = True
+            return
+        if self._turn_was_on:                      # a turn has just ended
+            self._reset_wake()
+        if not self.wants_wake() or self.server.turn.speaking():
+            return
+        det = self._wake_detector()
+        if det is None:
+            return
+        model, features = det
+        if any(model.process_streaming(f) for f in features.process_streaming(pcm)):
+            self.wakes += 1
+            self.server.agent.log("voice", "wake word heard")
+            self._reset_wake()                     # one phrase is one wake, whatever happens next
+            phrase = next((m.phrase for m in WAKE_MODELS if m.id == self.model), "")
+            if self.server.timers.dismiss("wake word"):          # while a timer rings, the wake word only stops it
+                return
+            why = self.server.turn.start("wake word", phrase)
+            if why:
+                self.server.last_turn = "not started: " + why
+
     def _loop(self) -> None:
         proc = None
         try:
@@ -702,30 +742,14 @@ class Mic:
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             self.open = True
             self.server.agent.log("voice", "mic opened")
+            self._reset_wake()                     # a new mic session starts with a clean detector
             while self.wanted():
                 pcm = proc.stdout.read(self.CHUNK) if proc.stdout else b""
                 if not pcm:
                     self.server.last_error = "reading the microphone failed"
                     self.server.turn.stop("microphone error")
                     break
-                if self.server.turn.active:
-                    self.server.turn.audio(pcm)
-                    continue
-                if not self.wants_wake() or self.server.turn.speaking():
-                    continue
-                det = self._wake_detector()
-                if det is None:
-                    continue
-                model, features = det
-                if any(model.process_streaming(f) for f in features.process_streaming(pcm)):
-                    self.wakes += 1
-                    self.server.agent.log("voice", "wake word heard")
-                    phrase = next((m.phrase for m in WAKE_MODELS if m.id == self.model), "")
-                    if self.server.timers.dismiss("wake word"):          # while a timer rings, the wake word only stops it
-                        continue
-                    why = self.server.turn.start("wake word", phrase)
-                    if why:
-                        self.server.last_turn = "not started: " + why
+                self._hear(pcm)
         except OSError as e:
             self.server.last_error = f"microphone error ({type(e).__name__})"
         finally:
@@ -745,6 +769,42 @@ class Mic:
                 "loaded": self._detector is not None, "wakes": self.wakes, "error": self.error}
 
 
+# A short two-tone chime, played on the mirror the moment the wake word is heard, so you know it is listening before Home Assistant has
+# even been told. It is made here (no sound file to ship), like the timer beeps, and goes straight to the speaker through aplay.
+CHIME_MS = 260
+_WAKE_CHIME: bytes | None = None
+
+
+def _chime_wav() -> bytes:
+    import io
+    import math
+    import struct
+    import wave
+    rate, frames = 16000, bytearray()
+    for freq, ms in ((660, 110), (990, 150)):
+        n = rate * ms // 1000
+        for i in range(n):
+            env = min(1.0, i / 160, (n - i) / 400)                      # short fade in and out, so no clicks
+            frames += struct.pack("<h", int(7000 * env * math.sin(2 * math.pi * freq * i / rate)))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+    return out.getvalue()
+
+
+def _wake_chime() -> None:
+    global _WAKE_CHIME
+    try:
+        if _WAKE_CHIME is None:
+            _WAKE_CHIME = _chime_wav()
+        subprocess.run(["aplay", "-q", "-"], input=_WAKE_CHIME, timeout=5, check=False)
+    except Exception:                                                   # noqa: BLE001  a missing chime must never break a turn
+        pass
+
+
 # ------------------------------------------------------------------ one voice turn
 class Turn:
     def __init__(self, server: EspServer):
@@ -759,6 +819,7 @@ class Turn:
         self._chunks = 0
         self._peak = -120.0
         self._tts_until = 0.0
+        self._mute_until = 0.0                                          # mic audio is dropped until then, so the chime is not heard
         self._lock = threading.Lock()
 
     def speaking(self) -> bool:
@@ -798,6 +859,10 @@ class Turn:
         srv.last_turn = f"started ({source})"
         srv.agent.log("voice", f"turn started ({source})")             # never what was said
         srv.mic.update()
+        if source == "wake word" and srv.settings.get("esp_chime"):    # not for a follow-up, which has no wake word to confirm
+            self._mute_until = time.monotonic() + CHIME_MS / 1000 + 0.25
+            srv.agent.log("voice", "wake chime")
+            threading.Thread(target=_wake_chime, name="esphome-chime", daemon=True).start()
         try:
             c.send(P.VOICE_ASSISTANT_REQUEST, P.voice_assistant_request(True, conversation_id=conversation_id, wake_word_phrase=wake_phrase))
         except OSError:
@@ -834,6 +899,8 @@ class Turn:
     def audio(self, pcm: bytes) -> None:
         c = self.owner
         if c is None or not self.active or self.thinking:
+            return
+        if time.monotonic() < self._mute_until:                         # the chime is playing: do not send it to speech-to-text
             return
         self._peak = max(self._peak, P.rms_db(pcm))
         if not self._streaming:

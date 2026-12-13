@@ -12,6 +12,7 @@ const CSS = `.gp-cal{display:flex;flex-direction:column;overflow:hidden;line-hei
 .gp-cal-wd{color:var(--gp-dim);font-size:.55em;line-height:1.3;height:1.3em;padding-bottom:.3em;letter-spacing:.1em;text-transform:uppercase;text-align:center;white-space:nowrap;overflow:hidden}
 .gp-cal-day{min-width:0;min-height:0;overflow:hidden;text-align:center;padding-top:.12em;box-sizing:border-box}
 .gp-cal-titles .gp-cal-day{text-align:left;border-top:1px solid var(--gp-line2)}
+.gp-cal-titles .gp-cal-num{display:table;margin-bottom:.14em}
 .gp-cal-num{font-size:.8em;line-height:1.5;height:1.5em;display:inline-block;min-width:1.5em;padding:0 .2em;box-sizing:border-box;text-align:center;border-radius:.75em;white-space:nowrap}
 .gp-cal-today .gp-cal-num{background:var(--gp-fg);font-weight:600}
 .gp-cal-past{opacity:.5}
@@ -75,11 +76,14 @@ const WD_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const WD_THREE = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 // The days a grid view covers, as midnights in the display's zone (one more than the cells, so the last cell has an end).
-// month: whole weeks around this month. two_weeks / week: from the start of this week. Exported for the tests.
+// month: whole weeks around this month. two_weeks / week: from the start of this week, or, with a rolling start
+// (weekStart 'today', 'yesterday' or 'two_days_ago'), from that day, so the grid always looks ahead. Exported for the tests.
+export const ROLLING_BACK = { today: 0, yesterday: 1, two_days_ago: 2 };
 export function gridDays(time, view, weekStart, now = new Date()) {
   const p = time.parts(now), wd = WD_INDEX[p.wd] || 0, ws = weekStart === 'mon' ? 1 : 0;
   const intoWeek = (wd - ws + 7) % 7;
-  let back = intoWeek, cells = view === 'week' ? 7 : 14;
+  const rolling = view !== 'month' && weekStart in ROLLING_BACK;
+  let back = rolling ? ROLLING_BACK[weekStart] : intoWeek, cells = view === 'week' ? 7 : 14;
   if (view === 'month') {
     const firstWd = ((wd - (p.d - 1)) % 7 + 7) % 7, lead = (firstWd - ws + 7) % 7;
     const inMonth = new Date(Date.UTC(p.y, p.mo, 0)).getUTCDate();
@@ -217,7 +221,8 @@ export function calendarGrid(ctx, cals) {
     for (let pct = o.agenda_width || 38; ; pct -= 5) {
       A = agendaLayout(ctx.w, ctx.h, ctx.style.size || 32, o.agenda_side, pct);
       // week numbers take a narrow first column (7% of the grid's width); the seven days share the rest
-      wk = o.week_numbers ? Math.round((A ? A.gridW : ctx.w) * 0.07) : 0;
+      // a rolling start (today / yesterday / two_days_ago) has no fixed first weekday, so a row is not one numbered week: no column
+      wk = o.week_numbers && !(view !== 'month' && o.week_start in ROLLING_BACK) ? Math.round((A ? A.gridW : ctx.w) * 0.07) : 0;
       L = gridLayout((A ? A.gridW : ctx.w) - wk, ctx.h, size, view, rows, titles, Math.min(2, cap), E);
       if (!A || L.font >= A.font * 0.9 || pct <= 25) break;
     }
@@ -284,8 +289,10 @@ export function calendarGrid(ctx, cals) {
     grid.style.gridTemplateRows = (poster && !L.useTitles) || grow ? 'auto repeat(' + rows + ', auto)' : 'auto repeat(' + rows + ', minmax(0, 1fr))';
     if (poster && !L.useTitles) grid.style.alignContent = 'start';
     const ws = o.week_start === 'mon' ? 1 : 0;
+    // a rolling start (o.week_start today / yesterday / two_days_ago) begins on any weekday: the headings follow the first day
+    const firstWd = view !== 'month' && o.week_start in ROLLING_BACK ? WD_INDEX[t.parts(new Date(days[0].getTime() + 3600000)).wd] || 0 : ws;
     if (wk) { grid.style.gridTemplateColumns = wk + 'px repeat(7, minmax(0, 1fr))'; wrap.classList.add('gp-cal-wn'); grid.appendChild(el('div', 'gp-cal-wd gp-cal-wkh', '')); }
-    for (let i = 0; i < 7; i++) grid.appendChild(el('div', 'gp-cal-wd', (L.wdLong ? WD_THREE : WD_LETTERS)[(i + ws) % 7]));
+    for (let i = 0; i < 7; i++) grid.appendChild(el('div', 'gp-cal-wd', (L.wdLong ? WD_THREE : WD_LETTERS)[(i + firstWd) % 7]));
     const invert = lightText ? '#000' : '#fff';
     byDay.forEach((evs, i) => {
       if (wk && i % 7 === 0) {

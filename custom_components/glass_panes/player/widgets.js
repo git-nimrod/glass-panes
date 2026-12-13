@@ -9,7 +9,7 @@
 // Nothing here knows any entity ID. Everything comes from ctx.slots.
 
 import { checkInWindow, checkProblem, checkWindow, clockOf, pickStyleRule } from './conditions.js';
-import { COND, clear, colorCss, dividerCss, tileCss, el, FULL_MONTHS, isBad, makeTime, MONTHS, num, okState, seeded, strictNumber, unitOf } from './util.js';
+import { COND, clear, colorCss, mediaImage, dividerCss, tileCss, el, FULL_MONTHS, isBad, makeTime, MONTHS, num, okState, seeded, strictNumber, unitOf } from './util.js';
 import { describe, tableCell } from './format.js';
 import { chosenIcon, iconNode, loadIcon } from './icons.js';
 
@@ -59,7 +59,7 @@ const fun = (name) => (ctx) => ctx.refresh(() => (funModule = funModule || impor
 const stackedClock = fun('stackedClock'), sidewaysClock = fun('sidewaysClock'), twoLineClock = fun('twoLineClock');
 const roundClock = (ctx) => ctx.refresh(() => import('./clockface.js').then((m) => { if (ctx.root.parentNode) m.roundClock(ctx, { zoneTime, clockAngles }); }), [], 0);   // analog, alarm, bars
 export const FUN = ['sparkles', 'radar', 'ascii_art', 'petals', 'art_pond', 'weather_particles'];   // widget types drawn by fun.js
-export const LAZY = { moon: './sky.js', flights: './flights.js', countdown: './timebits.js', ha_dashboard: './dashboard.js', camera: './camera.js', todo_list: './notes.js' };   // widget types drawn by their own module, loaded when used
+export const LAZY = { moon: './sky.js', flights: './flights.js', countdown: './timebits.js', ha_dashboard: './dashboard.js', ha_card: './dashboard.js', camera: './camera.js', todo_list: './notes.js' };   // types with their own module, loaded when used
 const lazyMods = {};
 
 const timebits = () => import('./timebits.js');
@@ -123,18 +123,7 @@ function image(ctx) {
   img.style.cssText = 'width:100%;height:100%;object-fit:' + (o.fit || 'contain');
   const show = (src) => { if (src && ctx.root.isConnected) { img.src = src; ctx.root.appendChild(img); } };
   if (!o.media) { img.onerror = () => { img.style.visibility = 'hidden'; }; show(ctx.assetBase + o.asset); return; }
-  // An uploaded picture's signed link dies when Home Assistant restarts (new signing key) and after 7 days. Ask for a fresh one when
-  // it fails (at most once a minute), when the connection to Home Assistant is re-made, and every 6 hours.
-  const load = (fresh) => Promise.resolve(ctx.data.mediaUrl && ctx.data.mediaUrl(o.media, fresh)).then(show).catch(() => {});
-  let lastTry = 0, gen = ctx.data.generation;
-  img.onerror = () => {
-    img.style.visibility = 'hidden';
-    if (Date.now() - lastTry > 60000) { lastTry = Date.now(); load(true); }
-  };
-  img.onload = () => { img.style.visibility = ''; };
-  load(false);
-  ctx.every(30000, () => { if (ctx.data.generation !== gen) { gen = ctx.data.generation; load(true); } });
-  ctx.every(6 * 3600000, () => load(true));
+  mediaImage(ctx, img, o.media, show);
 }
 
 // The picture of an image or camera entity (a Local File camera that an automation points at different files, a doorbell snapshot, a
@@ -151,7 +140,7 @@ function entityPicture(ctx) {
   ctx.onDestroy(() => forget(current));
   const render = async () => {
     const src = await ctx.data.picture(entity, w, h);
-    if (!src || !ctx.root.isConnected) return;
+    if (!src || !ctx.root.isConnected) return forget(src);
     const old = current;
     current = src;
     img.src = src;
@@ -652,6 +641,7 @@ function nowPlaying(ctx) {
     const size = Math.max(128, Math.round(ctx.h || 480));
     const ask = (px) => (ctx.data.picture && p.entity_id ? ctx.data.picture(p.entity_id, px, px).catch(() => null) : null);
     const [big, glow] = await Promise.all([ask(size), wantsGlow ? ask(128) : null]);
+    if (!ctx.alive()) { letGo(big); letGo(glow); return covers; }
     letGo(covers.big); letGo(covers.glow);
     covers = { src, big: big || src, glow: wantsGlow ? (glow || big || src) : '', wantsGlow };
     return covers;
@@ -928,7 +918,7 @@ function parseGame(s, time, dayOnly) {
 export { parseGame, finalKept, preLineText, todayWord, periodText, liveText, quick, cleanTitle };   // exported so the game-picking rules can be tested on their own
 
 // "3rd", "OT", "Halftime"... from the period number if the sensor gives one, else out of the clock text. Never the running clock.
-// A break comes first: Team Tracker keeps the period number through it ("End of 2nd", "Halftime"), public issue #26.
+// A break comes first: Team Tracker keeps the period number through it ("End of 2nd", "Halftime"), #26.
 const BREAK = /^\s*(end of \w+|half ?time|(?:\d+(?:st|nd|rd|th) )?intermission)/i;
 function periodText(g) {
   const b = BREAK.exec(g.clock || '');

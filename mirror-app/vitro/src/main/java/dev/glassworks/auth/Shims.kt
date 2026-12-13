@@ -4,6 +4,7 @@
 package dev.glassworks.auth
 
 import java.net.URI
+import java.util.Locale
 
 /** One websocket connection to Home Assistant, read on its own thread. */
 interface HaSocket {
@@ -14,12 +15,17 @@ interface HaSocket {
 }
 
 object OAuth {
-    /** "http://host:port" for a web address, or null for anything that is not http(s). */
+    /** "scheme://host[:port]" for a web address (the default port left out, the host lower-cased), or null for anything not http(s). */
     fun origin(url: String): String? = try {
         val u = URI(url.trim())
-        val scheme = u.scheme?.lowercase()
-        if ((scheme != "http" && scheme != "https") || u.host.isNullOrEmpty()) null
-        else scheme + "://" + u.rawAuthority.substringAfterLast('@').lowercase()
+        val scheme = u.scheme?.lowercase(Locale.ROOT)
+        val host = u.host?.lowercase(Locale.ROOT)
+        if ((scheme != "http" && scheme != "https") || host.isNullOrEmpty()) null
+        else {
+            val defaultPort = if (scheme == "http") 80 else 443
+            val port = u.port
+            if (port == -1 || port == defaultPort) "$scheme://$host" else "$scheme://$host:$port"
+        }
     } catch (_: Exception) {
         null
     }
@@ -34,5 +40,21 @@ object HaThreadClient {
     }
 }
 
-/** Named in Vitro's imports; the one-shot connection it stands for is not used by the engine. */
-object WsHaSocket
+/**
+ * Glassworks' own panel sign-in, which Vitro's `HaToken.panel()` reads for Glassworks' engine switching (`VitroEngine`, not built here).
+ * The Mirror Kiosk app hands Vitro the mirror's own login itself (`PaneDashboard`), so nothing here asks this for a token; if
+ * something ever did, it gets a plain "not signed in" instead of a token from somewhere else.
+ */
+object HaAuth {
+    sealed class Access {
+        data class Ok(val accessToken: String, val expiresIn: Long, val signIn: Long = 0L) : Access() {
+            override fun toString() = "Ok(expiresIn=$expiresIn, signIn=$signIn)"
+        }
+        data class Failed(val reason: String, val signedOut: Boolean) : Access()
+    }
+
+    /** The Home Assistant a panel sign-in is for: none in this app. */
+    val signedInBase: String? get() = null
+
+    fun accessToken(force: Boolean, done: (Access) -> Unit) = done(Access.Failed(reason = "no panel sign-in in the Mirror Kiosk app", signedOut = true))
+}

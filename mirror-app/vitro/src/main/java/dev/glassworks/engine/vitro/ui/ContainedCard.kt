@@ -10,11 +10,9 @@ import android.graphics.Rect
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import android.view.ViewParent
 import android.widget.FrameLayout
 import dev.glassworks.engine.vitro.VitroFailures
-import dev.glassworks.engine.vitro.cards.IslandCard
 import dev.glassworks.platform.Platform
 
 /**
@@ -66,26 +64,60 @@ class ContainedCard(
     val content: View? get() = if (childCount > 0) getChildAt(0) else null
 
     /** A throw at [where]: the card's ([fail]), or, past the swap, the error card's own (logged; never the app's). */
-    private fun caught(where: String, error: Exception) {
+    private fun caught(where: String, error: Throwable) {
         if (swapped) VitroFailures.report(where, ErrorCardView.TYPE, error) else fail(where, error)
     }
 
-    private fun fail(where: String, error: Exception) {
+    private fun fail(where: String, error: Throwable) {
         if (failure != null) return
         failure = error
+        // The swap first: in a real overflow little stack is left here, and the report may overflow again (#1829 review).
+        ctx.main.post { if (!swapped) showErrorCardContained() }
         VitroFailures.report(where, cardType, error)
-        ctx.main.post { if (!swapped) runCatching { showErrorCard() } }
+    }
+
+    /** Runs [block], a callback one of the card's views runs on its own ([runGuarded]): false once the card has failed. */
+    @Suppress("TooGenericExceptionCaught") // contains StackOverflowError only: VitroFailures.containOrThrow rethrows any other Error
+    internal fun guardedCallback(where: String, block: () -> Unit): Boolean {
+        if (failure != null) return false
+        try {
+            block()
+        } catch (e: Throwable) {
+            VitroFailures.containOrThrow(e)
+            caught(where, e)
+        }
+        return failure == null
+    }
+
+    /**
+     * [showErrorCard], its own failure logged rather than the app's (#1829 review): only what a guard contains
+     * ([VitroFailures.containable]); the app's out of memory goes on, not left as a blank card.
+     */
+    @Suppress("TooGenericExceptionCaught") // contains StackOverflowError only: VitroFailures.containOrThrow rethrows any other Error
+    private fun showErrorCardContained() {
+        try {
+            showErrorCard()
+        } catch (e: Throwable) {
+            VitroFailures.containOrThrow(e)
+            VitroFailures.report("build", ErrorCardView.TYPE, e)
+        }
     }
 
     /** Puts HA's error card in place of the card. The card leaves the window, and its islands close with it. */
+    @Suppress("TooGenericExceptionCaught") // contains StackOverflowError only: VitroFailures.containOrThrow rethrows any other Error
     internal fun showErrorCard() {
         swapped = true
         val old = content
         removeAllViews()
-        old?.let { releaseIslands(it) }
+        old?.let {
+            releaseIslandsIn(it)
+            // A card never attached is never detached: what it listens to from its build ends here.
+            releaseBuildListeners(it)
+        }
         val error = try {
             errorCard()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            VitroFailures.containOrThrow(e)
             VitroFailures.report("build", ErrorCardView.TYPE, e)
             View(context)
         }
@@ -96,17 +128,10 @@ class ContainedCard(
         invalidate()
     }
 
-    private fun releaseIslands(v: View) {
-        if (v is IslandCard) {
-            runCatching { v.release() }
-        } else if (v is ViewGroup) {
-            for (i in 0 until v.childCount) releaseIslands(v.getChildAt(i))
-        }
-    }
-
     /** The card is failing and the error card isn't in yet: nothing of the card's runs. */
     private val waiting: Boolean get() = failure != null && !swapped
 
+    @Suppress("TooGenericExceptionCaught") // contains StackOverflowError only: VitroFailures.containOrThrow rethrows any other Error
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val child = content
         if (!waiting && child != null) {
@@ -114,19 +139,22 @@ class ContainedCard(
                 child.measure(widthMeasureSpec, heightMeasureSpec)
                 setMeasuredDimension(child.measuredWidthAndState, child.measuredHeightAndState)
                 return
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                VitroFailures.containOrThrow(e)
                 caught("measure", e)
             }
         }
         setMeasuredDimension(resolveSize(suggestedMinimumWidth, widthMeasureSpec), resolveSize(ctx.px(CardSurface.ERROR_CARD_MIN_DP), heightMeasureSpec))
     }
 
+    @Suppress("TooGenericExceptionCaught") // contains StackOverflowError only: VitroFailures.containOrThrow rethrows any other Error
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val child = content ?: return
         if (waiting) return
         try {
             child.layout(0, 0, right - left, bottom - top)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            VitroFailures.containOrThrow(e)
             caught("layout", e)
         }
     }
@@ -160,35 +188,41 @@ class ContainedCard(
 
     private fun redrawThroughGuard() = invalidate()
 
+    @Suppress("TooGenericExceptionCaught") // contains StackOverflowError only: VitroFailures.containOrThrow rethrows any other Error
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
         if (waiting) return false
         val saved = canvas.saveCount
         return try {
             super.drawChild(canvas, child, drawingTime)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            VitroFailures.containOrThrow(e)
             canvas.restoreToCount(saved)
             caught("draw", e)
             false
         }
     }
 
+    @Suppress("TooGenericExceptionCaught") // contains StackOverflowError only: VitroFailures.containOrThrow rethrows any other Error
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (waiting) return true
         return try {
             super.dispatchTouchEvent(ev)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            VitroFailures.containOrThrow(e)
             caught("touch", e)
             true
         }
     }
 
     /** The card's baseline, so a stack that aligns its cards' baselines places this one as it did unguarded. */
+    @Suppress("TooGenericExceptionCaught") // contains StackOverflowError only: VitroFailures.containOrThrow rethrows any other Error
     override fun getBaseline(): Int {
         val child = content ?: return -1
         if (waiting) return -1
         val b = try {
             child.baseline
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            VitroFailures.containOrThrow(e)
             caught("measure", e)
             -1
         }

@@ -76,8 +76,8 @@ export class MockClient {
 
   onChange(fn) { this.listeners.push(fn); }
 
-  set(id, state) {
-    this.over[id] = state;
+  set(id, state, attributes = {}) {
+    this.over[id] = { state, attributes };
     this.listeners.forEach((fn) => fn(id, this._state(id)));
   }
 
@@ -96,7 +96,7 @@ export class MockClient {
   }
 
   _state(id) {
-    if (id in this.over) return { entity_id: id, state: this.over[id], attributes: {}, last_changed: new Date().toISOString() };
+    if (id in this.over) return { entity_id: id, state: this.over[id].state, attributes: this.over[id].attributes, last_changed: new Date().toISOString() };
     const domain = slugDomain(id), name = String(id).split('.')[1] || '', now = Date.now(), iso = (t) => new Date(t).toISOString();
     // a made-up home for the live radar map (Kansas City, the middle of the US radar network)
     if (domain === 'zone') return { entity_id: id, state: '0', attributes: { latitude: 39.1, longitude: -94.6, friendly_name: 'Home' }, last_changed: iso(now) };

@@ -1,6 +1,6 @@
 # Roadmap
 
-This page lists planned work. It has no dates, the order can change, and an item can be dropped if the mirror hardware cannot do it. Last updated for v1.1.1 (December 2026).
+This page lists planned work. It has no dates, the order can change, and an item can be dropped if the mirror hardware cannot do it. Last updated December 13, 2026 (v1.3.0).
 
 ## Done in earlier releases
 
@@ -22,6 +22,13 @@ These items were on earlier versions of this page and have shipped:
 | Brightness that follows a light sensor | v0.13.0 (blueprint) | [Getting started: Recipe](getting-started.md#recipe-show-the-pane-when-someone-walks-up) |
 | Lemon Glass Panes on the Mirror 1.1 (NXP board) | v1.0.0, Linux kiosk 0.1.0 | [Installing Lemon Glass Panes on a Mirror 1.1](mirror-linux/install.md) |
 | Fastboot on Linux | Guide | [fastboot-linux.md](mirror-app/fastboot-linux.md) |
+| Weather particles: rain, snow and wind drawn over a pane, following the weather | v1.2.0 | [v1.2.0 release notes](release-notes/v1.2.0.md) |
+| A page per board revision: what each one reported and what worked | Guide | [Board pages](mirror-app/board-revisions.md) |
+| Which integrations feed each widget, built in or from HACS | Guide | [Integrations that work with Lemon Glass Panes](works-with.md) |
+| A camera in a corner over any pane (picture in picture) | v1.3.0, Mirror app 1.3.0 | [Live cameras on a pane](cameras.md#show-a-camera-in-a-corner-over-any-pane) |
+| Your own widgets, and saved sets you can share | v1.3.0 | [Custom widgets](custom-widgets.md) |
+| Music Assistant plays straight to the mirror (Sendspin) | Mirror app 1.3.0, Linux kiosk 0.1.4 | [Audio](mirror-app/audio.md) |
+| Wide (landscape) panes and screen orientation | v1.3.0 | [v1.3.0 release notes](release-notes/v1.3.0.md) |
 
 The full lists are in the [release notes](release-notes/).
 
@@ -33,11 +40,8 @@ Each item has a status:
 
 | Item | Status | Notes |
 |---|---|---|
-| Weather particles: rain, snow and wind drawn over a pane, following the weather | In progress | Requested in issue #24. |
-| Custom widgets, and a shared place to find widgets other people make | Not started | |
-| A widget catalogue inside the edit area: every widget type with a preview and what to bind to it | Not started | A first version shipped in v0.12.0 as a separate screen and was removed in v0.12.1 until it is rebuilt. |
-| A direct music player in the app (DLNA or Sendspin), so Music Assistant reaches the mirror without Home Assistant in between | Not started | |
-| A page per board revision: what works, with the exact files and commands | Not started | |
+| A shared place to find custom widgets other people make | Not started | Your own widgets (`config/glass_panes/widgets/`) and shared saved sets shipped in v1.3.0. |
+| A widget catalogue inside the edit area: every widget type with a preview and what to bind to it | In progress | Add > Widgets shows every widget with a live preview, what it needs and where to get it, with a search box. |
 | Casting from phones and computers, iPhones included | Not started | The mirror app already has an FCast receiver (the open protocol Grayjay uses), switched off: FCast works only from Android and desktop apps, so it waits until iPhones can cast too (AirPlay or Google Cast). |
 | Lower memory use on the mirror | In progress | The mirror has under 1 GB of memory. App 1.0.0 draws most widgets with Android's own views to save memory. What you can do today: [Keep the mirror running smoothly](performance.md). |
 

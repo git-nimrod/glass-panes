@@ -2,7 +2,6 @@ package com.nimrod.mirrorkiosk.pane
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
@@ -19,8 +18,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import dev.glassworks.engine.vitro.ui.MdiIcons
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlin.concurrent.thread
 
 /**
@@ -49,6 +46,8 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
         fun cameraLogin(): Pair<String, String>? = null      // Home Assistant's address and the display's login, for a live camera
         fun haLogin(): Pair<String, String>? = cameraLogin() // the same, for a native dashboard's own connection
         fun islandUrl(paneId: String, widgetId: String): String? = null   // the player in island mode for one widget (PaneIsland); null: no islands here
+        /** A camera is up in a corner (CornerCamera): the pane's own cameras wait, as the app plays one camera at a time. */
+        val cornerCamera: Boolean get() = false
     }
 
     /** A widget slot's binding as bound: an entity id, a list, or rule objects (warnings checks). */
@@ -163,6 +162,12 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
         main.removeCallbacks(drift); drift.run()
     }
 
+    /** Draw only the corner camera (CornerCamera), see-through, so the pane underneath shows around it. */
+    fun showCorner(overlay: Map<String, Any?>) {
+        show(CornerCamera.pane(overlay), CornerCamera.bindings(overlay))
+        setBackgroundColor(0); stage.setBackgroundColor(0)
+    }
+
     /** Hidden in the keep-alive cache (NativePaneHost.kept): the clock and the drift stop; the views and their pictures stay. */
     fun pause() { main.removeCallbacks(clockTick); main.removeCallbacks(drift) }
 
@@ -189,6 +194,9 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
         widgets.forEach { it.view.invalidate() }      // a paused decoration starts drawing frames again
     }
     internal val isStill: Boolean get() = stillMode
+
+    /** The views of this pane's widgets that [which] picks, in the pane's order (weather particles sway the others in the wind). */
+    internal fun widgetViews(which: (Native) -> Boolean): List<View> = widgets.filter(which).map { it.view }
 
     /** Entities changed (null = everything may have): redraw what depends on them and lay out again. */
     fun entitiesChanged() {
@@ -317,7 +325,7 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
                 "progress_ring" -> PaneWidgets.Ring(w, ctx, host)
                 "video" -> PaneWidgets.Video(w, ctx, host)
                 "camera" -> PaneCamera.Camera(w, ctx, host)
-                "ha_dashboard" -> PaneDashboard.Dashboard(w, ctx, host)
+                "ha_dashboard", "ha_card" -> PaneDashboard.Dashboard(w, ctx, host)
                 "weather" -> PaneData.Weather(w, ctx, host)
                 "calendar_agenda" -> if ((w["options"].obj().str("view") ?: "list") != "list") PaneCalGrid.Grid(w, ctx, host) else PaneData.Agenda(w, ctx, host)
                 "todo_list" -> PaneData.Todo(w, ctx, host)
@@ -331,6 +339,7 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
                 "flights" -> PaneFlights.Flights(w, ctx, host)
                 "sparkles" -> PaneFun.Sparkles(w, ctx, host)
                 "petals" -> PaneFun.Petals(w, ctx, host)
+                "weather_particles" -> PaneFun.Weather(w, ctx, host)
                 "ascii_art" -> PaneAscii.AsciiArt(w, ctx, host)
                 "moon" -> PaneSky.MoonWidget(w, ctx, host)
                 // the live map (radarmap.js) when the radar asks for it and no radar picture entity is bound (a bound entity always wins)
@@ -568,19 +577,10 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
                 // (the player has no web address for a picture: `url` is ignored, as it is there)
                 val url = opts.str("media")?.let { io.mediaUrl(it) }
                     ?: opts.str("asset")?.let { io.absolute("/glass_panes/assets/$it") }
-                val bmp = url?.let { load(it, w, h) }
+                val bmp = url?.let { PaneMedia.loadBitmap(it, w, h) }
                 if (bmp != null) iv.post { iv.setImageBitmap(bmp) }
             }
         }
-
-        private fun load(url: String, w: Int, h: Int): Bitmap? = try {
-            val bytes = (URL(url).openConnection() as HttpURLConnection).run { connectTimeout = 10_000; readTimeout = 20_000; inputStream.use { it.readBytes() } }
-            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-            var sample = 1
-            while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2       // never decode far bigger than shown
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-        } catch (e: Exception) { null }
     }
 }
 

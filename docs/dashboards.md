@@ -17,6 +17,21 @@ A pane can show one of your Home Assistant dashboards: a whole dashboard view wi
 3. In the panel on the right, pick the **Dashboard** and **View**, or type the end of the dashboard's address (the part after the host, such as `lovelace/0` or `dashboard-mirror/kitchen`).
 4. Size the box and press **Save**.
 
+## Show one card
+
+To show a single card (a Mushroom chip, a mini-graph, a button-card, a power flow) instead of a whole view:
+
+1. Open the pane and press **Edit**.
+2. Press **Add**, and on the **Widgets** tab add **Home Assistant card**.
+3. The first time, press **Set up cards**. This makes a dashboard called **Lemon Glass Panes cards** in **Settings > Dashboards**, hidden from the sidebar. Every card widget is one view in it, so Home Assistant draws the card with your HACS cards, theme and card-mod. Lemon Glass Panes keeps that dashboard up to date: change the cards in the builder, not there.
+4. Under **Pick from a dashboard**, choose the dashboard, the view and the card, then press **Use this card**. A button-card or decluttering-card brings the templates it uses along.
+   Or open **Or paste a card** and paste the card's code (in Home Assistant, open the card's editor and choose **Show code editor**).
+5. Size the box and press **Save**. The card fits itself to the box. A card that keeps its own shape (a square button-card) gets narrower, centred in the box, when the box is too short for it.
+
+card-mod styles show only when card-mod is installed the way its README says (as a frontend extra module in `configuration.yaml`); loaded only as a dashboard resource, it often misses the card. That is the same on your own dashboards.
+
+On a 2AO mirror the app draws many cards itself (built-in cards, Mushroom, mini-graph-card, button-card without JavaScript, bubble-card basics and more); the builder says when a card will show in a browser box instead.
+
 ## Options
 
 | Option | What it does |

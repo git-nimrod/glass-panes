@@ -1,6 +1,6 @@
 """Widget-level editing of a pane, for agents: add, change, place, remove and align widgets.
 
-These are the same rules the sidebar builder uses (panel/ops.js): a 40 px grid, everything stays on the 1080x1920 canvas, widget ids
+These are the same rules the sidebar builder uses (panel/ops.js): a 40 px grid, everything stays on the pane's canvas (1080x1920 tall or 1920x1080 wide), widget ids
 are unique, and deleting a widget closes up whatever flowed after it. No Home Assistant imports, so all of it is testable on its own.
 
 Every function takes a pane and returns a changed COPY; the original is never touched. A request that cannot be done raises
@@ -19,7 +19,7 @@ import math
 import re
 from typing import Any
 
-CANVAS_W = 1080
+CANVAS_W = 1080             # a tall pane; a wide pane is 1920 x 1080 (canvas_size)
 CANVAS_H = 1920
 GRID = 40
 MIN_SIZE = 40
@@ -58,6 +58,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "weather_particles": {"w": 1080, "h": 1920, "options": {"effect": "auto"}},
     "rss": {"w": 760, "h": 200, "auto_height": True, "style": {"size": 26}, "options": {"max_stories": 3}},
     "ha_dashboard": {"w": 1000, "h": 1000, "options": {"hide_header": True, "transparent": True, "dark": True}},
+    "ha_card": {"w": 520, "h": 360, "options": {"fit": True, "transparent": True, "dark": True}},
     "camera": {"w": 640, "h": 360, "options": {"look": "rounded"}},
 }
 FALLBACK_DEFAULT = {"w": 560, "h": 120}                     # a widget type the builder's palette does not offer (for example status_summary)
@@ -107,11 +108,19 @@ def unique_widget_id(base: str, widgets: list[dict[str, Any]]) -> str:
     return candidate
 
 
-def free_spot(widgets: list[dict[str, Any]], w: int, h: int) -> tuple[int, int]:
+def canvas_size(pane: Any) -> tuple[int, int]:
+    """(width, height) of the pane's canvas: 1080 x 1920 tall, or 1920 x 1080 for a wide pane."""
+    canvas = pane.get("canvas") if isinstance(pane, dict) else None
+    if isinstance(canvas, dict) and canvas.get("width") == CANVAS_H and canvas.get("height") == CANVAS_W:
+        return CANVAS_H, CANVAS_W
+    return CANVAS_W, CANVAS_H
+
+
+def free_spot(widgets: list[dict[str, Any]], w: int, h: int, size: tuple[int, int] = (CANVAS_W, CANVAS_H)) -> tuple[int, int]:
     """The first free grid spot from the top, so a new widget never lands exactly on another one."""
     boxes = [(o["x"], o["y"], o["w"], o["h"]) for o in widgets]
-    for y in range(80, CANVAS_H - h + 1, GRID):
-        for x in range(40, CANVAS_W - w + 1, GRID):
+    for y in range(80, size[1] - h + 1, GRID):
+        for x in range(40, size[0] - w + 1, GRID):
             if not any(x < bx + bw and x + w > bx and y < by + bh and y + h > by for bx, by, bw, bh in boxes):
                 return x, y
     return 40, 80
@@ -150,12 +159,13 @@ def _pinned(widget: dict[str, Any]) -> dict[str, Any]:
     return pinned
 
 
-def _fit(widget: dict[str, Any]) -> dict[str, Any]:
-    """Keep a widget inside the canvas."""
-    widget["w"] = int(_clamp(widget["w"], MIN_SIZE, CANVAS_W))
-    widget["h"] = int(_clamp(widget["h"], MIN_SIZE, CANVAS_H))
-    widget["x"] = int(_clamp(widget["x"], 0, CANVAS_W - widget["w"]))
-    widget["y"] = int(_clamp(widget["y"], 0, CANVAS_H - widget["h"]))
+def _fit(widget: dict[str, Any], size: tuple[int, int] = (CANVAS_W, CANVAS_H)) -> dict[str, Any]:
+    """Keep a widget inside the canvas (size: the pane's (width, height))."""
+    width, height = size
+    widget["w"] = int(_clamp(widget["w"], MIN_SIZE, width))
+    widget["h"] = int(_clamp(widget["h"], MIN_SIZE, height))
+    widget["x"] = int(_clamp(widget["x"], 0, width - widget["w"]))
+    widget["y"] = int(_clamp(widget["y"], 0, height - widget["h"]))
     return widget
 
 
@@ -183,13 +193,16 @@ def add_group(pane: dict[str, Any], bindings: dict[str, Any], group: dict[str, A
         new_id = unique_widget_id(item["id"], taken)
         mapping[item["id"]] = new_id
         taken.append({"id": new_id})
-    width = min(CANVAS_W, max(i["x"] + i["w"] for i in items))
-    height = min(CANVAS_H, max(i["y"] + i["h"] for i in items))
-    left, top = free_spot(widgets, width, height)
+    size = canvas_size(out)
+    for item in items:                 # a group saved from a wide pane can be wider than a tall one: shrink to fit before placing
+        item["w"], item["h"] = min(item["w"], size[0]), min(item["h"], size[1])
+    width = min(size[0], max(i["x"] + i["w"] for i in items))
+    height = min(size[1], max(i["y"] + i["h"] for i in items))
+    left, top = free_spot(widgets, width, height, size)
     for original, item in zip(group["widgets"], items):
         item["id"] = mapping[original["id"]]
-        item["x"] = int(_clamp(item["x"] + left, 0, CANVAS_W - item["w"]))
-        item["y"] = int(_clamp(item["y"] + top, 0, CANVAS_H - item["h"]))
+        item["x"] = int(_clamp(item["x"] + left, 0, size[0] - item["w"]))
+        item["y"] = int(_clamp(item["y"] + top, 0, size[1] - item["h"]))
         flow = item.get("flow")
         if isinstance(flow, dict):
             after = flow.get("after")
@@ -233,12 +246,15 @@ def add_widget(
     widgets = out.setdefault("widgets", [])
     if len(widgets) >= MAX_WIDGETS:
         raise OpError(f"a pane can hold at most {MAX_WIDGETS} widgets")
-    start = DEFAULTS.get(widget_type, FALLBACK_DEFAULT)
+    start = DEFAULTS.get(widget_type) or registry[widget_type].get("defaults") or FALLBACK_DEFAULT   # a custom widget brings its own (custom_widgets.py)
+    size = canvas_size(out)
+    if (start["w"], start["h"]) == (CANVAS_W, CANVAS_H):      # a widget that starts filling the pane fills a wide one too
+        start = {**start, "w": size[0], "h": size[1]}
     width = _whole("w", w) if w is not None else start["w"]
     height = _whole("h", h) if h is not None else start["h"]
     label = name if isinstance(name, str) and name.strip() else registry[widget_type].get("label", widget_type)
     if x is None and y is None and below is None:
-        px, py = free_spot(widgets, min(width, CANVAS_W), min(height, CANVAS_H))
+        px, py = free_spot(widgets, min(width, size[0]), min(height, size[1]), size)
     elif below is not None:
         px, py = _below(out, below, gap)
         px = _whole("x", x) if x is not None else px
@@ -255,7 +271,7 @@ def add_widget(
         widget["options"] = _merge(copy.deepcopy(start.get("options")), options, "options")
     if style_rules is not None:
         widget["style_rules"] = _rules_list(style_rules)
-    widgets.append(_fit(widget))
+    widgets.append(_fit(widget, size))
     return out, widget
 
 
@@ -352,7 +368,7 @@ def place_widget(
     if snap_to_grid:
         for key in ("x", "y", "w", "h"):
             widget[key] = snap(widget[key])
-    out["widgets"][index] = _fit(widget)
+    out["widgets"][index] = _fit(widget, canvas_size(out))
     return out, out["widgets"][index]
 
 
@@ -446,7 +462,7 @@ def align_widgets(pane: dict[str, Any], widget_ids: Any, mode: Any) -> dict[str,
             pinned.update(new[widget["id"]])
             if by_hand:
                 pinned.pop("auto_height", None)
-            out["widgets"][position] = _fit(pinned)
+            out["widgets"][position] = _fit(pinned, canvas_size(out))
     return out
 
 

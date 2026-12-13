@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Lemon Glass Panes pane",
-  "description": "One pane: a fixed 1080x1920 portrait canvas of positioned widgets. Layout only. No entity IDs here; those live in a bindings file.",
+  "description": "One pane: a 1080x1920 portrait (tall) or 1920x1080 landscape (wide) canvas of positioned widgets. Layout only. No entity IDs here; those live in a bindings file.",
   "type": "object",
   "required": ["schema_version", "id", "name", "canvas", "widgets"],
   "additionalProperties": false,
@@ -11,13 +11,18 @@
     "name": { "type": "string", "minLength": 1, "maxLength": 80 },
     "description": { "type": "string", "maxLength": 400 },
     "canvas": {
+      "description": "Tall (1080 x 1920, a mirror standing up) or wide (1920 x 1080, a mirror on its side). Widgets must stay inside it.",
       "type": "object",
       "required": ["width", "height"],
       "additionalProperties": false,
       "properties": {
-        "width": { "const": 1080 },
-        "height": { "const": 1920 }
-      }
+        "width": { "enum": [1080, 1920] },
+        "height": { "enum": [1080, 1920] }
+      },
+      "oneOf": [
+        { "properties": { "width": { "const": 1080 }, "height": { "const": 1920 } } },
+        { "properties": { "width": { "const": 1920 }, "height": { "const": 1080 } } }
+      ]
     },
     "background": {
       "description": "Pure black (#000000) is see-through on a two-way mirror.",
@@ -162,15 +167,19 @@
         "id": { "$ref": "#/$defs/slug" },
         "name": { "type": "string", "maxLength": 80, "description": "Label shown in the builder." },
         "type": {
-          "enum": [
+          "description": "A built-in widget type, or custom:<folder> for a widget someone added in config/glass_panes/widgets/<folder>/ (docs/custom-widgets.md). A custom widget's options are not checked here: its own widget.json describes them, and a pane keeps working if the folder is later removed (the player shows an empty box).",
+          "oneOf": [
+            { "enum": [
             "clock", "date", "text", "image", "slideshow", "video", "divider", "icon", "table", "message", "entity_value", "weather",
             "calendar_agenda", "todo_list", "now_playing", "people", "lights_summary", "status_summary",
-            "progress_ring", "sports", "news", "sparkles", "radar", "ascii_art", "petals", "art_pond", "weather_particles", "moon", "flights", "rss", "countdown", "ha_dashboard", "camera"
+            "progress_ring", "sports", "news", "sparkles", "radar", "ascii_art", "petals", "art_pond", "weather_particles", "moon", "flights", "rss", "countdown", "ha_dashboard", "ha_card", "camera"
+            ] },
+            { "type": "string", "pattern": "^custom:[a-z][a-z0-9_]{0,39}$" }
           ]
         },
-        "x": { "type": "integer", "minimum": 0, "maximum": 1080 },
+        "x": { "type": "integer", "minimum": 0, "maximum": 1920 },
         "y": { "type": "integer", "minimum": 0, "maximum": 1920 },
-        "w": { "type": "integer", "minimum": 1, "maximum": 1080 },
+        "w": { "type": "integer", "minimum": 1, "maximum": 1920 },
         "h": { "type": "integer", "minimum": 1, "maximum": 1920 },
         "z": { "type": "integer", "minimum": 0, "maximum": 99 },
         "auto_height": {
@@ -241,6 +250,7 @@
         { "if": { "properties": { "type": { "const": "flights" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_flights" } } } },
         { "if": { "properties": { "type": { "const": "rss" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_rss" } } } },
         { "if": { "properties": { "type": { "const": "ha_dashboard" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_ha_dashboard" } } } },
+        { "if": { "properties": { "type": { "const": "ha_card" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_ha_card" } } } },
         { "if": { "properties": { "type": { "const": "camera" } } }, "then": { "properties": { "options": { "$ref": "#/$defs/opt_camera" } } } }
       ]
     },
@@ -426,7 +436,7 @@
         "view": { "enum": ["list", "month", "two_weeks", "week"], "default": "list", "description": "list: the next events, one per line (the original look). month: this month as a grid. two_weeks: this week and next as a grid. week: this week, seven columns. The grid views ignore days, day_offset, skip and max_items, and always fill the widget's box exactly (no growing to fit): the text shrinks if the box is small, and each day shows what fits." },
         "cell": { "enum": ["dots", "titles"], "default": "dots", "description": "Grid views: what a day shows for its events. dots: a row of dots, one per event, + when more. titles: event names (all-day events on a shaded chip), then +N; private events show as Busy." },
         "cell_items": { "type": "integer", "minimum": 1, "maximum": 6, "default": 3, "description": "Grid views with titles: the most event names a day shows before +N (fewer when the day has no room). Names shrink to at most 60% of the text size to fit; below that the grid shows dots." },
-        "week_start": { "enum": ["sun", "mon"], "default": "sun", "description": "Grid views: the first column of the week." },
+        "week_start": { "enum": ["sun", "mon", "today", "yesterday", "two_days_ago"], "default": "sun", "description": "Grid views: the first column of the week. today, yesterday and two_days_ago start a week or two-week grid on that day instead, so it always looks ahead (a month grid keeps Sunday)." },
         "color_mode": { "enum": ["single", "per_calendar"], "default": "single", "description": "single: every event in the text colour. per_calendar: each calendar gets its own colour (calendar_colors, in the order the calendars are listed)." },
         "calendar_colors": { "type": "array", "maxItems": 12, "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }, "description": "Your colours (#rrggbb), one per calendar in order, used when color_mode is per_calendar. Missing ones use a built-in set." },
         "agenda_side": { "enum": ["none", "left", "right"], "default": "none", "description": "Grid views: a column beside the grid listing today's events (with times, all-day first, finished ones dimmed), then tomorrow's when there is room." },
@@ -700,6 +710,20 @@
         "hide_header": { "type": "boolean", "default": true, "description": "Hide Home Assistant's top bar and sidebar so only the cards show. Uses Home Assistant's own page internals, so after a Home Assistant update the bar may show again until Glass Panes catches up." },
         "transparent": { "type": "boolean", "default": true, "description": "See-through page background, so the mirror shows through between cards. The cards keep their own background (set by your Home Assistant theme)." },
         "dark": { "type": "boolean", "default": true, "description": "On a display: show the cards in Home Assistant's dark mode. Off follows the display's own setting." }
+      }
+    },
+    "opt_ha_card": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "card": { "type": ["object", "null"], "required": ["type"], "properties": { "type": { "type": "string", "minLength": 1, "maxLength": 120 } }, "description": "The Lovelace card, exactly as in a dashboard (Home Assistant's card editor shows it as YAML; here it is the same thing as JSON): built-in (type: entities) or HACS (type: custom:mushroom-entity-card). Kept in the dashboard Lemon Glass Panes cards (one view per widget) so Home Assistant draws it. null = no card yet." },
+        "templates": { "type": "object", "additionalProperties": false, "properties": { "button_card_templates": { "type": "object" }, "decluttering_templates": { "type": "object" } }, "description": "button-card and decluttering-card templates the card uses, copied from the dashboard it was picked from (those cards read templates from the dashboard they are on)." },
+        "theme": { "type": "string", "maxLength": 100, "description": "A Home Assistant theme for this card's view, by name (as in your themes). Empty = the display's theme." },
+        "source": { "type": "string", "maxLength": 200, "description": "Where the card was picked from (dashboard/view), for the builder to show. Not used to draw it." },
+        "zoom": { "type": "number", "minimum": 0.5, "maximum": 2, "default": 1, "description": "Draw the card bigger (above 1) or smaller (below 1) inside the widget's box. With fit on, the biggest it may get (2 when not set)." },
+        "fit": { "type": "boolean", "default": true, "description": "Fit the whole card in the box: the biggest zoom (up to zoom, or 2) at which nothing is cut off, never below 0.75." },
+        "transparent": { "type": "boolean", "default": true, "description": "See-through page around the card, so the mirror shows through. The card keeps its own background (your theme, or card-mod)." },
+        "dark": { "type": "boolean", "default": true, "description": "On a display: Home Assistant's dark mode. Off follows the display's own setting." }
       }
     },
     "opt_rss": {

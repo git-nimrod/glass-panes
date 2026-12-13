@@ -37,6 +37,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     await async_setup_controls(hass, entry, async_add_entities, "button", ForgetEsphomeKey.suffix, ForgetEsphomeKey)
+    await async_setup_controls(hass, entry, async_add_entities, "button", ReloadPage.suffix, ReloadPage)
     manager: Manager = hass.data[DOMAIN]["manager"]
     made: set[str] = set()                        # unique ids of the buttons added so far
 
@@ -148,4 +149,17 @@ class ForgetEsphomeKey(MirrorControl, ButtonEntity):
         await self._command(lambda: self._manager.mirror_esphome_forget_key(self._display_id))
 
 
-MIRROR_BUTTON_SUFFIXES = (ForgetEsphomeKey.suffix,)
+class ReloadPage(MirrorControl, ButtonEntity):
+    """Load the mirror's page again, the same as the Reload choice of the Gen 2 bottom button. For a page that looks stuck or shows
+    something old. Every kiosk answers /reload, so it is there whenever the mirror can be reached."""
+
+    suffix = "reload_page"
+    _attr_name = "Reload page"
+    _attr_icon = "mdi:refresh"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    async def async_press(self) -> None:
+        await self._command(lambda: self._manager.mirror_reload(self._display_id))
+
+
+MIRROR_BUTTON_SUFFIXES = (ForgetEsphomeKey.suffix, ReloadPage.suffix)

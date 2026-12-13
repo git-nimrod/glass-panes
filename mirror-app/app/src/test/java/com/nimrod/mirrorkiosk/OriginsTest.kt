@@ -44,4 +44,14 @@ class OriginsTest {
         assertFalse(Origins.localNeedsKey("/brightness/40", "", page))
         assertFalse(Origins.localNeedsKey("/video/stop", "", page))
     }
+
+    @Test fun aDotAfterTheHostIsTakenOff() {
+        // "10.0.0.5." is a name to Android, not an IP: it goes to DNS and the page never loads (Discord, Dec 11)
+        assertEquals("http://10.0.0.5:8123/glass_panes/player/index.html?display=m&kiosk=1",
+            Origins.withoutHostDot("http://10.0.0.5.:8123/glass_panes/player/index.html?display=m&kiosk=1"))
+        assertEquals("https://ha.example.com/x", Origins.withoutHostDot("https://ha.example.com./x"))
+        assertEquals("http://h", Origins.withoutHostDot("http://h."))
+        for (same in listOf("http://10.0.0.5:8123/x?a=b.c", "http://[::1]:8123/", "http://homeassistant.local:8123/x", ""))
+            assertEquals(same, Origins.withoutHostDot(same))
+    }
 }

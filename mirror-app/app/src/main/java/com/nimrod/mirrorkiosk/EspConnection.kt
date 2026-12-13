@@ -23,6 +23,8 @@ class EspConnection(private val sock: Socket, private val host: Host) {
         /** "AA:BB:CC:DD:EE:FF". */
         fun mac(): String
         fun deviceInfo(link: EspLogic.Link): EspProto.DeviceInfo
+        /** DeviceCapabilitiesResponse for [link] (API 1.15): by default the same flags as [deviceInfo], with no music player. */
+        fun capabilities(link: EspLogic.Link): ByteArray = EspProto.capabilitiesResponse(deviceInfo(link), 0, "")
         /** A full (not handover) connection is ready: the host makes it THE connection, replacing any older one. */
         fun opened(c: EspConnection)
         fun closed(c: EspConnection)
@@ -114,6 +116,7 @@ class EspConnection(private val sock: Socket, private val host: Host) {
         when (f.type) {
             EspProto.HELLO_REQUEST -> { hello = true; send(EspProto.HELLO_RESPONSE, EspProto.helloResponse(host.deviceName())) }
             EspProto.DEVICE_INFO_REQUEST -> send(EspProto.DEVICE_INFO_RESPONSE, EspProto.deviceInfoResponse(host.deviceInfo(kind)))
+            EspProto.DEVICE_CAPABILITIES_REQUEST -> send(EspProto.DEVICE_CAPABILITIES_RESPONSE, host.capabilities(kind))
             EspProto.PING_REQUEST -> send(EspProto.PING_RESPONSE, ByteArray(0))
             EspProto.DISCONNECT_REQUEST -> { try { send(EspProto.DISCONNECT_RESPONSE, ByteArray(0)) } catch (e: Exception) { }; close() }
             EspProto.DISCONNECT_RESPONSE -> close()

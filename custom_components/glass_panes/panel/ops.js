@@ -1,17 +1,29 @@
 // The editing rules for the builder: moving, resizing, aligning, adding. Plain functions on plain data (no page needed), so they can
 // be tested on their own.
 //
-// A "rect" is where a widget really is on the 1080x1920 canvas: {x, y, w, h}. It can differ from the saved numbers because widgets that
+// A "rect" is where a widget really is on the canvas (1080x1920, or 1920x1080 for a wide pane): {x, y, w, h}. It can differ from the saved numbers because widgets that
 // flow or size themselves are placed by the engine. Whenever you move or resize a widget it is pinned to where it is shown plus your
 // change, and nothing else on the pane is touched. Its `flow` goes away, except for a widget placed below another one: that link stays
 // (see `placed`).
 
 import { themeColors } from '../player/themes.js';
-import { foldShowIf, withoutReferences } from '../player/conditions.js';       // "show when" rules: pure helpers shared with the player
+import { foldShowIf, withoutReferences } from '../player/conditions.js';
+import { cardName } from '../player/dashboard.js';                         // "Mushroom entity card": the player's own words for a card       // "show when" rules: pure helpers shared with the player
 
 export const GRID = 40;
-export const CANVAS_W = 1080;
-export const CANVAS_H = 1920;
+// The canvas of the pane being edited: 1080 x 1920 tall, or 1920 x 1080 wide (a mirror hung on its side). The builder calls setCanvas()
+// whenever it opens a pane, and every rule below keeps widgets inside whichever it is. Live bindings: ops.CANVAS_W always reads the current one.
+export let CANVAS_W = 1080;
+export let CANVAS_H = 1920;
+export const TALL = { width: 1080, height: 1920 };
+export const WIDE = { width: 1920, height: 1080 };
+/** Is this pane wide (1920 x 1080)? Anything else is the usual tall pane. */
+export const isWide = (pane) => !!(pane && pane.canvas && pane.canvas.width === WIDE.width && pane.canvas.height === WIDE.height);
+/** Edit `pane` from now on: the rules use its canvas. */
+export function setCanvas(pane) {
+  const c = isWide(pane) ? WIDE : TALL;
+  CANVAS_W = c.width; CANVAS_H = c.height;
+}
 const MIN_W = 40;
 const MIN_H = 40;
 
@@ -239,6 +251,7 @@ export const DEFAULTS = {
   weather_particles: { w: 1080, h: 1920, options: { effect: 'auto' } },
   rss: { w: 760, h: 200, auto_height: true, style: { size: 26 }, options: { max_stories: 3 } },
   ha_dashboard: { w: 1000, h: 1000, options: { hide_header: true, transparent: true, dark: true } },
+  ha_card: { w: 520, h: 360, options: { fit: true, transparent: true, dark: true } },
   camera: { w: 640, h: 360, options: { look: 'rounded' } },
 };
 
@@ -259,9 +272,12 @@ export function freeSpot(widgets, w, h, grid = GRID) {
  * Returns { widget, binding } without changing `widgets`.
  */
 export function newWidget(type, label, widgets, entityId = null, slotName = null, slotKind = null, grid = GRID) {
-  const d = DEFAULTS[type];
+  let d = DEFAULTS[type];
   if (!d) throw new Error('no such widget type ' + type);
-  const spot = freeSpot(widgets, d.w, d.h, grid);
+  if (d.w === TALL.width && d.h === TALL.height) d = { ...d, w: CANVAS_W, h: CANVAS_H };      // one that fills the pane fills a wide one too
+  else if (d.w > CANVAS_W || d.h > CANVAS_H) d = { ...d, w: Math.min(d.w, CANVAS_W), h: Math.min(d.h, CANVAS_H) };
+  // a widget filling the pane starts at the top left: no free spot fits it, and the fallback spot (40, 80) would push it off the edge
+  const spot = d.w >= CANVAS_W && d.h >= CANVAS_H ? { x: 0, y: 0 } : freeSpot(widgets, d.w, d.h, grid);
   const widget = { id: uniqueWidgetId(label || type, widgets), name: label || type, type, x: spot.x, y: spot.y, w: d.w, h: d.h };
   if (d.auto_height) widget.auto_height = true;
   if (d.style) widget.style = copy(d.style);
@@ -612,19 +628,32 @@ const NO_PREVIEW = new Set(['video']);                      // played by the dis
  * The cards to draw, in alphabetical order. Pure. `defaults` is ops.DEFAULTS (the size and look a new widget starts with); a widget with
  * no defaults (status_summary, which has its own rule editor coming) is listed without a preview.
  */
+/** Custom widgets (config/glass_panes/widgets/, custom_components/glass_panes/custom_widgets.py) bring their starting box in the registry's
+ *  `defaults`; this puts them in DEFAULTS next to the built-ins (and drops ones that are gone), so adding one works the same way. */
+export function addCustomDefaults(registry) {
+  Object.keys(DEFAULTS).filter((t) => t.startsWith('custom:')).forEach((t) => { delete DEFAULTS[t]; });
+  Object.entries(registry || {}).forEach(([t, spec]) => { if (t.startsWith('custom:') && spec && spec.defaults) DEFAULTS[t] = spec.defaults; });
+}
+
 export function catalogueEntries(registry, defaults = DEFAULTS) {
   return Object.entries(registry).map(([type, spec]) => {
     const d = defaults[type] || null;
     const slots = Object.entries(spec.slots || {}).map(([name, s]) => ({ name, label: s.label || name, required: s.required !== false }));
     const widget = d ? { id: 'demo', type, x: 0, y: 0, w: d.w, h: d.h, ...(d.auto_height ? { auto_height: true } : {}), ...(d.style ? { style: d.style } : {}), options: d.options || {} } : null;
     return {
-      type, label: spec.label || type, description: spec.description || '', needs: spec.needs || '', slots,
+      type, label: spec.label || type, description: spec.description || '', needs: spec.needs || '', slots, custom: !!spec.custom,
       pane: widget && !NO_PREVIEW.has(type) ? { id: 'catalogue_' + type, name: type, widgets: [widget] } : null,
       box: d ? { w: d.w, h: d.h, auto: !!d.auto_height } : null,
     };
   }).sort((a, b) => a.label.localeCompare(b.label));
 }
 
+
+/** Does a widget's catalogue card match what someone typed? Every word must appear in its name, description, what it needs or its type. */
+export function widgetMatches(entry, query, extra = '') {
+  const hay = [entry.label, entry.description, entry.needs, entry.type.replace(/_/g, ' '), extra].join(' ').toLowerCase();
+  return String(query).toLowerCase().split(/\s+/).filter(Boolean).every((word) => hay.includes(word));
+}
 
 /**
  * "needs: ..." for a widget whose required slots have nothing bound yet, else ''. `bound` is that widget's bindings ({slot: entity | [..]}).
@@ -641,6 +670,34 @@ export function missingBinding(widget, bound, registry) {
 
 // ---------------------------------------------------------------- reusable widget groups
 // A group is a set of widgets saved by name (with what they are bound to) to drop into any pane. Both directions are pure.
+
+
+// ---- sharing: what goes in a shared file. Uploaded pictures and an art pond's own cut-outs live on one Home Assistant, so they stay
+// home (the same list as groups.HOME_ONLY_OPTIONS on the integration's side; a test compares them).
+export const HOME_ONLY_OPTIONS = ['media', 'pieces'];
+
+/** The widgets without what only makes sense on this Home Assistant. The originals are not changed. */
+export function shareableWidgets(widgets) {
+  return widgets.map((w) => {
+    if (!w.options || !HOME_ONLY_OPTIONS.some((k) => k in w.options)) return w;
+    const options = { ...w.options };
+    HOME_ONLY_OPTIONS.forEach((k) => { delete options[k]; });
+    return { ...w, options };
+  });
+}
+
+/** A saved set as a file to share: its widgets and their looks, never what they are bound to. */
+export function setFile(group) {
+  return { glass_panes_set: 1, set: { name: group.name, description: group.description || '', widgets: shareableWidgets(group.widgets) } };
+}
+
+/** What a set file holds ({ name, widgets }), or { error } in plain words when it is not one. The integration checks the widgets. */
+export function readSetFile(doc) {
+  const s = doc && doc.glass_panes_set === 1 ? doc.set : null;
+  if (!s || typeof s !== 'object') return { error: doc && doc.glass_panes_pane === 1 ? 'That is a whole pane. Import it from the pane list instead.' : 'That file is not a shared Lemon Glass Panes set.' };
+  if (typeof s.name !== 'string' || !s.name.trim() || !Array.isArray(s.widgets) || !s.widgets.length) return { error: 'That set file has no name or no widgets.' };
+  return { name: s.name.trim().slice(0, 80), widgets: shareableWidgets(s.widgets) };
+}
 
 /**
  * The widgets chosen by `ids`, ready to save as a group: positions made relative to the group's top-left corner, links to widgets outside
@@ -893,4 +950,73 @@ export function logView(events, kind = '', limit = 100, when = null) {
   const time = when || ((e) => (Number(e.ms) > 0 ? new Date(Number(e.ms)).toLocaleTimeString() : Number.isFinite(Number(e.t)) ? Number(e.t) + ' s after start' : ''));
   const rows = shown.map((e) => ({ when: time(e), kind: String(e.kind || ''), detail: String(e.detail || '') }));
   return { kinds, rows, total: list.length, text: rows.map((r) => [r.when, r.kind, r.detail].filter(Boolean).join('  ')).join('\n') };
+}
+
+// ---------------------------------------------------------------- ha_card: one card picked from a dashboard
+
+/** The cards on a dashboard view a person can pick from (its own cards and those in its sections; a stack counts as one card). */
+export function viewCards(view) {
+  if (!view || typeof view !== 'object') return [];
+  const out = [];
+  (Array.isArray(view.cards) ? view.cards : []).forEach((c) => { if (c && typeof c.type === 'string') out.push(c); });
+  (Array.isArray(view.sections) ? view.sections : []).forEach((s) => ((s && Array.isArray(s.cards)) ? s.cards : []).forEach((c) => {
+    if (c && typeof c.type === 'string' && c.type !== 'heading') out.push(c);
+  }));
+  return out;
+}
+
+/** A card in a list: what it is and what it shows ("Mushroom entity card · sensor.outside"). */
+export function cardLabel(card) {
+  const kind = cardName(card);
+  const what = card && (card.title || card.name || card.heading || card.entity || (Array.isArray(card.entities) && card.entities.length
+    ? (typeof card.entities[0] === 'string' ? card.entities[0] : card.entities[0] && card.entities[0].entity) + (card.entities.length > 1 ? ' +' + (card.entities.length - 1) : '') : ''));
+  return what ? kind + ' · ' + what : kind;
+}
+
+/**
+ * The button-card and decluttering-card templates a card uses, taken from the dashboard it is on (those cards look their templates
+ * up on their own dashboard, so a card picked from one needs them along). Follows a template that uses another template. Returns
+ * { button_card_templates?, decluttering_templates? } with only what is used; {} when it uses none.
+ */
+export function usedTemplates(card, config) {
+  const out = {};
+  const want = (key, name) => {
+    const all = config && config[key];
+    if (typeof name !== 'string' || !all || typeof all[name] !== 'object' || (out[key] && out[key][name])) return;
+    (out[key] = out[key] || {})[name] = all[name];
+    if (key === 'button_card_templates') [].concat(all[name].template || []).forEach((n) => want(key, n));   // a template on a template
+    walk(all[name]);                                                                                           // cards inside a template
+  };
+  const walk = (node) => {
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'custom:button-card') [].concat(node.template || []).forEach((n) => want('button_card_templates', n));
+    if (node.type === 'custom:decluttering-card') want('decluttering_templates', node.template);
+    Object.values(node).forEach((v) => { if (v && typeof v === 'object') walk(v); });
+  };
+  walk(card);
+  return out;
+}
+
+/**
+ * The pane turned to the other shape (tall 1080 x 1920 <-> wide 1920 x 1080). Widgets keep their size, so text still fits its box, and
+ * their centre moves to the same share of the new canvas, and one flush with an edge stays flush: a corner widget stays in its corner. A widget that filled the width
+ * (or the height, or the whole pane: a background, a video, a dashboard) fills the new one; anything too big is cut to fit. Nothing
+ * else changes, and the original pane is not touched. Widgets can overlap afterwards: the person tidies the layout.
+ */
+export function reshapePane(pane, wide, grid = GRID) {
+  const out = copy(pane);
+  const from = isWide(pane) ? WIDE : TALL, to = wide ? WIDE : TALL;
+  out.canvas = { ...to };
+  if (from === to) return out;
+  const fits = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+  (out.widgets || []).forEach((w) => {
+    const cx = (w.x + w.w / 2) / from.width, cy = (w.y + w.h / 2) / from.height;
+    const right = w.x > 0 && w.x + w.w >= from.width, bottom = w.y > 0 && w.y + w.h >= from.height;   // flush with that edge
+    w.w = w.w >= from.width ? to.width : Math.min(w.w, to.width);
+    w.h = w.h >= from.height ? to.height : Math.min(w.h, to.height);
+    w.x = right ? to.width - w.w : w.x <= 0 ? 0 : fits(snap(cx * to.width - w.w / 2, grid), 0, to.width - w.w);
+    w.y = bottom ? to.height - w.h : w.y <= 0 ? 0 : fits(snap(cy * to.height - w.h / 2, grid), 0, to.height - w.h);
+  });
+  return out;
 }

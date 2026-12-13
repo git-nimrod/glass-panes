@@ -25,7 +25,7 @@ Placeholders used below:
 
 | Placeholder | What it is |
 |---|---|
-| `<HA address>` | Your Home Assistant address **as the mirror can reach it**, for example `http://homeassistant.local:8123` or its IP. Not `localhost` |
+| `<HA address>` | Your Home Assistant address **as the mirror can reach it**, its IP, for example `http://192.168.x.x:8123`. Not `localhost`, and not `homeassistant.local` (Android 6 can't look up `.local` names) |
 | `<display id>` | The id of your display: **lowercase** letters, digits and underscores only. In Home Assistant, open **Settings > Devices & services > Lemon Glass Panes** and the mirror's device: its pane select reads `select.glass_panes_hall_mirror`, and the id is what comes after `select.glass_panes_` (here `hall_mirror`). It is **not** the name you typed, and capital letters make the player say it can't find the display. Step 7 shows how to copy it exactly |
 | `<mirror address>` | The mirror's IP address on your network (see your router's device list) |
 
@@ -115,9 +115,9 @@ With app 0.12.0 or newer, skip this step and pair with a code in step 7.
 
 With app 0.12.0 or newer, use this method and skip steps 7a to 7c. You do not make a login or run a long command.
 
-1. Start the app on the mirror (restart the mirror, or run `adb shell am start -n com.nimrod.mirrorkiosk/.MainActivity`). A mirror that is not set up shows **a six-digit code and its own address** on the screen.
+1. Start the app on the mirror (restart the mirror, or run `adb shell am start -n com.nimrod.mirrorkiosk/.MainActivity`). A mirror that is not set up shows **a six-digit code and its own address** on the screen. The address appears once the mirror is on Wi-Fi, which can take a few minutes after the installer or a restart. If it is still missing, you don't need to restart: the installer window prints it ("the mirror is on Wi-Fi at ..."), and your router's device list has it too. App 1.2.2 and older never add it after the screen is drawn, so use one of those.
 2. In Home Assistant open **Lemon Glass Panes** and press **Add mirror** in the top bar (the first time, the form is already open). A mirror you already added has **Pair with a code…** under **Connection** on its page instead.
-3. Type the six digits and the mirror's address (shown under the code, with or without `:8099`), and give it a name. The Home Assistant address is under **Advanced** and is filled in for you. Change it only if it starts with `https`: type the local `http` address instead, such as `http://homeassistant.local:8123` (never `localhost`). Press **Add and pair**.
+3. Type the six digits and the mirror's address (shown under the code, with or without `:8099`), and give it a name. The Home Assistant address is under **Advanced** and is filled in for you, with Home Assistant's IP when it can be. Change it if it starts with `https` or ends in `.local`: type the local `http` address with Home Assistant's IP instead, such as `http://192.168.x.x:8123` (never `localhost` or `homeassistant.local`). Press **Add and pair**.
 4. **Expected:** "Paired. Waiting for it to load its page…", and within a minute the mirror's card says it loaded its page, and your pane is on the mirror. Home Assistant created the display's login and sent it to the mirror. If the card says it has its login but has not loaded its page, the mirror cannot reach the Home Assistant address: fix it under **Advanced** and press **Pair again**.
 
 If the code is refused, check the digits on the screen. After five wrong tries the mirror waits a minute and shows a new code. To pair a mirror that is already set up (for example after moving to a new Home Assistant), run `adb shell "am start -n com.nimrod.mirrorkiosk/.MainActivity --es pair 1"`, which shows a code again.
@@ -134,8 +134,8 @@ The address contains your display's id, and the id is **lowercase**. Copy it fro
 
 1. In Home Assistant, open **Lemon Glass Panes**, open the mirror's page (the gear on the mirror's chip in the top bar), and under **Connection** > **Fine-tune** press **Open this mirror’s page in a tab**.
 2. **Expected:** a new tab with a sign-in screen asking for a token (don't enter anything yet), or, if this browser has signed in before, your pane. An error page or a blank page means a problem with the display or with Home Assistant; fix that before you continue on the mirror.
-3. Copy the address from the browser's address bar. It looks like `http://homeassistant.local:8123/glass_panes/player/index.html?display=hall_mirror`. That whole address, up to and including `display=hall_mirror`, is your `<player address>` below.
-4. It has to be an address **the mirror** can reach, so it must not be `localhost`. If your browser shows a cloud or `https://` address, use your local `http://` address instead (the same address, with `http://`, your Home Assistant's IP or `homeassistant.local`, and port `8123`). Android 6 on the mirror does not trust many modern HTTPS certificates.
+3. Copy the address from the browser's address bar. It looks like `http://192.168.x.x:8123/glass_panes/player/index.html?display=hall_mirror`. That whole address, up to and including `display=hall_mirror`, is your `<player address>` below.
+4. It has to be an address **the mirror** can reach, so it must not be `localhost`. If your browser shows a cloud or `https://` address, use your local `http://` address instead (the same address, with `http://`, your Home Assistant's IP, and port `8123`; the mirror can't look up `homeassistant.local`). Android 6 on the mirror does not trust many modern HTTPS certificates.
 
 ### 7b. Send it to the mirror
 

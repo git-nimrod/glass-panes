@@ -36,6 +36,31 @@
    1773000000000,
    "two_weeks",
    null
+  ],
+  [
+   1797112800000,
+   "week",
+   "today"
+  ],
+  [
+   1797112800000,
+   "week",
+   "yesterday"
+  ],
+  [
+   1797112800000,
+   "two_weeks",
+   "two_days_ago"
+  ],
+  [
+   1797199200000,
+   "week",
+   "yesterday"
+  ],
+  [
+   1797199200000,
+   "month",
+   "yesterday"
   ]
  ],
  "events": [

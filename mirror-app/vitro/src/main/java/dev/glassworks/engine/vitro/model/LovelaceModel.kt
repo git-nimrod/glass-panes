@@ -4,6 +4,9 @@
 
 package dev.glassworks.engine.vitro.model
 
+import dev.glassworks.engine.vitro.VitroClock
+import dev.glassworks.engine.vitro.cards.CardSpecs
+import dev.glassworks.engine.vitro.cards.MasonrySize
 import dev.glassworks.engine.vitro.compat.CardCompat
 import dev.glassworks.engine.vitro.compat.CardRoute
 import dev.glassworks.engine.vitro.compat.CardVerdict
@@ -67,7 +70,15 @@ data class DashboardConfig(
     val source: String? = null,
     /** Saved as a `strategy:`: HA's frontend generates the views, so the config has none ([WebFallback]). */
     val strategy: Boolean = false,
+    /**
+     * The config's JSON text as Home Assistant sent it, when that differs from [source] (button-card templates merged
+     * in); null when it is [source]. What the warm start keeps on disk ([sentText]).
+     */
+    val asSent: String? = null,
 ) {
+    /** The config's JSON text as Home Assistant sent it, or null when it wasn't parsed from one. */
+    val sentText: String? get() = asSent ?: source
+
     /**
      * The view a path opens, as HA's router picks it: none (or blank) is the first view, then a view's own `path`,
      * then an index; anything else the first view. The renderer and the compat warm-up both read it.
@@ -110,7 +121,20 @@ data class ViewConfig(
     val strategy: Boolean = false,
     /** The view's config as HA stores it: a layout-card view's `layout:` and the like. */
     val raw: JSONObject = JSONObject(),
+    /** A sections view's `sidebar` ([ViewSidebar]), or null. */
+    val sidebar: ViewSidebar? = null,
+    /** A sections view's `header` ([ViewHeader]): its card, and how it and the badges are laid out. */
+    val header: ViewHeader = ViewHeader.NONE,
 ) {
+    /**
+     * Drawn as HA's sections view ([CardRouter.viewRoots], VitroView's `buildViewTree`): sections, a sidebar, a header
+     * card or badges (which HA's sections view draws in its header, laid out by `header` and checked against its columns).
+     */
+    val isSectionsLayout: Boolean get() = type == "sections" && (sections.isNotEmpty() || sidebar != null || header.card != null || badges.isNotEmpty())
+
+    /** The view's sections, then its sidebar's: every section it draws. */
+    val allSections: List<SectionConfig> get() = sections + sidebar?.sections.orEmpty()
+
     /** A layout-card view (`type: custom:masonry-layout`, ...): the layout's name without `custom:`, else null. */
     val layoutCardType: String? get() = type.takeIf { it in LAYOUT_CARD_VIEW_TYPES }?.removePrefix("custom:")
 
@@ -126,6 +150,17 @@ data class ViewConfig(
             c.type == "custom:auto-entities" || CardRouter.producedCards(c, perEntity = false).any { walk(it.value) }
         CardRouter.viewRoots(this).any { walk(it.card) }
     }
+
+    /**
+     * [CardRouter.referencedEntities] and [CardRouter.followsAllEntities], each worked out once: a view's config never
+     * changes (a new config is a new ViewConfig), and opening a view asks for both several times (its first build's
+     * wait, the page's subscription, the build's report), on the main thread and the socket's.
+     */
+    internal val referencedEntities: Set<String> by lazy { CardRouter.scanReferencedEntities(this) }
+    internal val followsAllEntities: Boolean by lazy { CardRouter.scanFollowsAllEntities(this) }
+
+    /** How many times this config has been walked for those two (tests): once each. */
+    internal val scans = java.util.concurrent.atomic.AtomicInteger()
 
     /**
      * What HA's `hui-root` puts in this view's tab (frontend 20261125.1): a view with an icon shows the icon alone, or
@@ -217,16 +252,16 @@ data class ActionConfig(
     val serviceData: JSONObject? = null,
     val target: JSONObject? = null,
     val urlPath: String? = null,
-    /** Text of HA's `confirmation:` prompt (`true` gives "Are you sure?"), or null when the action runs straight away. */
-    val confirmation: String? = null,
+    /** HA's `confirmation:` ([ActionConfirmation]), or null when the action runs straight away. */
+    val confirmation: ActionConfirmation? = null,
     /** A `more-info` action's own `entity`, which HA's `handleAction` opens before the card's. */
     val entity: String? = null,
     /** A `navigate` action's `navigation_replace`: HA's `navigate(path, {replace: true})`, no step in the history. */
     val replace: Boolean = false,
+    /** A `fire-dom-event`'s `home_panel.type`, the Home panel's own event ([HomeDashboardStrategy.eventPath]), or null. */
+    val homePanelEvent: String? = null,
 ) {
     companion object {
-        private const val DEFAULT_CONFIRMATION = "Are you sure?"
-
         /**
          * HA's `DOMAINS_TOGGLE` (`common/const.ts`): the domains a card's default tap toggles. Every other domain opens
          * More Info, a lock, a cover, a script or a siren included: HA never actuates them on a tap nobody configured.
@@ -241,17 +276,31 @@ data class ActionConfig(
         fun defaultTap(entityId: String?): String =
             if (entityId != null && entityId.substringBefore('.') in DOMAINS_TOGGLE) "toggle" else "more-info"
 
-        /** Reads HA's `confirmation`: `true`, `false`, or `{ text: "..." }`. */
-        fun parseConfirmation(raw: JSONObject): String? {
-            val c = raw.opt("confirmation")
-            return when {
-                c is Boolean -> if (c) DEFAULT_CONFIRMATION else null
-                c is JSONObject -> c.optString("text", "").ifEmpty { DEFAULT_CONFIRMATION }
-                c is String && c.lowercase() == "true" -> DEFAULT_CONFIRMATION
-                c is String && c.isNotEmpty() && c.lowercase() != "false" -> c
-                else -> null
+        /**
+         * Reads HA's `confirmation` as `handleAction` does: any truthy value asks (`true`, a non-empty string, a
+         * number but 0, an object or a list), and only an object carries its own words and exemptions.
+         */
+        fun parseConfirmation(raw: JSONObject): ActionConfirmation? {
+            return when (val c = raw.opt("confirmation")) {
+                null, JSONObject.NULL -> null
+                is Boolean -> if (c) ActionConfirmation() else null
+                is String -> if (c.isNotEmpty()) ActionConfirmation() else null
+                is Number -> if (c.toDouble() != 0.0 && !c.toDouble().isNaN()) ActionConfirmation() else null
+                is JSONObject -> ActionConfirmation(
+                    text = c.stringOrNull("text"),
+                    title = c.stringOrNull("title"),
+                    dismissText = c.stringOrNull("dismiss_text"),
+                    confirmText = c.stringOrNull("confirm_text"),
+                    exemptions = c.optJSONArray("exemptions")?.let { list ->
+                        (0 until list.length()).map { i -> (list.opt(i) as? JSONObject)?.stringOrNull("user") }
+                    },
+                )
+                else -> ActionConfirmation()
             }
         }
+
+        /** [key] as JS reads it for a truthy check: a non-empty string, else null. */
+        private fun JSONObject.stringOrNull(key: String): String? = (opt(key) as? String)?.takeIf { it.isNotEmpty() }
 
         /**
          * [raw]'s [key] as a double tap HA binds (`hasAction`): any config but `action: none`, one without an `action`
@@ -266,209 +315,43 @@ data class ActionConfig(
         fun parse(raw: JSONObject?, defaultAction: String = "more-info"): ActionConfig {
             if (raw == null) return ActionConfig(defaultAction)
             val action = raw.optString("action", defaultAction).ifEmpty { defaultAction }
-            val service = raw.optString("perform_action", "").ifEmpty { raw.optString("service", "") }.ifEmpty { null }
+            // `perform_action || service`, `if (navigation_path)`, `if (url_path)`: a key left empty (JSON null) is none,
+            // never the text "null" (#1659).
+            val service = raw.text("perform_action") ?: raw.text("service")
             val data = raw.optJSONObject("data") ?: raw.optJSONObject("service_data")
             return ActionConfig(
                 action = action,
-                navigationPath = raw.optString("navigation_path", "").ifEmpty { null },
+                navigationPath = raw.text("navigation_path"),
                 service = service,
                 serviceData = data,
                 target = raw.optJSONObject("target"),
-                urlPath = raw.optString("url_path", "").ifEmpty { null },
+                urlPath = raw.text("url_path"),
                 confirmation = parseConfirmation(raw),
                 entity = (raw.opt("entity") as? String)?.trim()?.ifEmpty { null },
                 replace = raw.optBoolean("navigation_replace", false),
+                homePanelEvent = raw.optJSONObject("home_panel")?.text("type"),
             )
         }
     }
 }
 
-data class EntityRowConfig(
-    val entity: String,
-    val name: String? = null,
-    val icon: String? = null,
-    val secondaryInfo: String? = null,
-    val tapAction: ActionConfig? = null,
-    val holdAction: ActionConfig? = null,
-    /** HA's `double_tap_action` on the row, or null with none ([ActionConfig.doubleTap]). */
-    val doubleTapAction: ActionConfig? = null,
-    /**
-     * `entity` for an entity row; HA's special rows by their `type` otherwise: `divider`, `section`, `button` (also
-     * `call-service` and `perform-action`, as HA builds them), `text`, `weblink`, `buttons` and `conditional`; and
-     * [ERROR_ROW] for a row HA can't make, its message in [name].
-     */
-    val rowType: String = "entity",
-    /** A special row's own config, as HA's `hui-*-row` reads it (null for entity rows). */
-    val raw: JSONObject? = null,
-    /** A `conditional` row's `conditions`. */
-    val conditions: List<VisibilityCondition> = emptyList(),
-    /** A `conditional` row's `row`, or null when it has none HA can build. */
-    val inner: EntityRowConfig? = null,
-    /** A `buttons` row's entities, as `processConfigEntities` reads them. */
-    val buttons: List<JSONObject> = emptyList(),
-    /**
-     * `name` in HA's name-picker form (a part or a list of parts), resolved when drawn ([nameFor]); [name] then holds
-     * its text parts alone.
-     */
-    val nameSpec: Any? = null,
-    /** An entity row's `action_name`: the label of a script's Run and a scene's Activate button. */
-    val actionName: String? = null,
+/**
+ * HA's `confirmation:` on an action (`ConfirmationRestrictionConfig`): the dialog's [text], [title] and button words
+ * ([dismissText], [confirmText]), each null for HA's own, and who is never asked ([exemptions], the users' ids; null
+ * with none, as HA's `exemptions` is absent).
+ */
+data class ActionConfirmation(
+    val text: String? = null,
+    val title: String? = null,
+    val dismissText: String? = null,
+    val confirmText: String? = null,
+    val exemptions: List<String?>? = null,
 ) {
-    val isEntity: Boolean get() = rowType == "entity"
-
     /**
-     * The row's name for its [entity], whose state is [s]: [name], or [nameSpec] as HA's `formatEntityName` joins it.
-     * Null when the row sets none.
+     * Whether [userId] (the signed-in user, null while unknown) is exempt: HA's `exemptions.some((e) => e.user ===
+     * hass.user?.id)`. An exemption without a user matches while no user is known, as it does in HA.
      */
-    fun nameFor(s: EntityState?): String? =
-        if (nameSpec != null) HaEntityName.format(nameSpec, entity.ifEmpty { null }, s?.friendlyName) else name
-
-    /** Every entity this row reads: its own, a conditional's conditions and row, a buttons row's buttons. */
-    fun referencedEntities(out: MutableSet<String>) {
-        if (entity.isNotEmpty()) out += entity
-        conditions.forEach { it.referencedEntities(out) }
-        inner?.referencedEntities(out)
-        buttons.forEach { b -> b.optString("entity", "").takeIf { it.isNotEmpty() }?.let { out += it } }
-    }
-
-    companion object {
-        /** [rowType] of a row HA can't make (`hui-error-card` as the row). */
-        const val ERROR_ROW = "error"
-
-        /** The special row types Vitro parses ([parse]); a row Vitro doesn't draw as HA does sends its view to HA's frontend ([WebFallback]). */
-        val SPECIAL_TYPES: Set<String> get() = VitroSupport.ENTITIES_ROW_TYPES
-
-        /**
-         * One `entities:` entry as HA's `createRowElement` builds it, or null for one Vitro can't build: a weblink or
-         * conditional row whose setConfig throws is an [ERROR_ROW] (HA's error card as the row); a string is an entity row, an object with a special [SPECIAL_TYPES] `type`
-         * that row, any other object with an `entity` an entity row.
-         */
-        fun parse(item: Any?): EntityRowConfig? = when (item) {
-            is String -> item.takeIf { it.isNotBlank() }?.let { EntityRowConfig(it) }
-            is JSONObject -> parseObject(item)
-            else -> null
-        }
-
-        private val NAME_SPEC_ROWS = setOf("call-service", "perform-action", "button")
-
-        private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key, "").ifEmpty { null }
-
-        /** `name: ""`, which a row that requires a name refuses (`!config.name`); `[]` and a part are truthy in JS. */
-        private fun JSONObject.emptyName(): Boolean = opt("name") == ""
-
-        private fun parseObject(item: JSONObject): EntityRowConfig? {
-            // A plain `name` as it is, `""` included: HA's rows draw an empty one as no name (`formatEntityName`, a
-            // weblink's `{name: url, ...config}`), and the rows that need one refuse it.
-            val spec = item.opt("name").takeIf(HaEntityName::isStructured)
-                ?: return parseRow(item, if (item.has("name") && !item.isNull("name")) item.optString("name") else null)
-            // HA's name-picker form: its text parts stand in for the name until the row draws it with its entity.
-            // A row that resolves the name per entity (call-service, perform-action, button) keeps an empty
-            // placeholder, so a name made only of entity parts doesn't drop it; text and weblink rows keep null.
-            val text = HaEntityName.format(spec, null, null)?.ifEmpty { null }
-                ?: "".takeIf { item.optString("type", "") in NAME_SPEC_ROWS }
-            return parseRow(item, text)?.let { if (it.isEntity || it.rowType == "button") it.copy(nameSpec = spec) else it }
-        }
-
-        /** A row whose `hui-*-row` refuses its config: HA's `createRowElement` puts `hui-error-card` in its place. */
-        private fun errorRow(message: String, item: JSONObject) =
-            EntityRowConfig(entity = "", name = message, rowType = ERROR_ROW, raw = item)
-
-        private fun parseRow(item: JSONObject, name: String?): EntityRowConfig? {
-            val icon = item.str("icon")
-            return when (val type = item.optString("type", "")) {
-                "divider" -> EntityRowConfig(entity = "", rowType = "divider", raw = item)
-                "section" -> EntityRowConfig(entity = "", name = item.str("label"), rowType = "section", raw = item)
-                // hui-call-service-row: a button row whose tap runs its `action` (or `service`) with its data.
-                // hui-call-service-row: its setConfig throws without a name or an action, and HA draws its error card.
-                "call-service", "perform-action" -> {
-                    if (name == null || item.emptyName()) return errorRow("No name specified", item)
-                    val service = item.str("action") ?: item.str("service") ?: return errorRow("No action specified", item)
-                    val tap = JSONObject().put("action", "perform-action").put("perform_action", service)
-                    (item.optJSONObject("data") ?: item.optJSONObject("service_data"))?.let { tap.put("data", it) }
-                    val merged = JSONObject(item.toString()).apply {
-                        if (!has("tap_action")) put("tap_action", tap)
-                        put("type", "button")
-                    }
-                    parseRow(merged, name)
-                }
-                "button" -> {
-                    val entity = item.str("entity")
-                    if ((name == null || item.emptyName()) && entity == null) return null
-                    EntityRowConfig(
-                        entity = entity.orEmpty(), name = name, icon = icon, rowType = "button", raw = item,
-                        tapAction = ActionConfig.parse(item.optJSONObject("tap_action"), ActionConfig.defaultTap(entity)),
-                        holdAction = ActionConfig.parse(item.optJSONObject("hold_action"), "more-info"),
-                        doubleTapAction = ActionConfig.doubleTap(item),
-                    )
-                }
-                // hui-text-row: both are required (`!config.name`: an empty name too), and without either HA draws its
-                // error card as the row.
-                "text" -> if (name == null || item.emptyName() || item.str("text") == null) errorRow("Name and text required", item)
-                    else EntityRowConfig(entity = "", name = name, icon = icon, rowType = "text", raw = item)
-                "weblink" -> {
-                    // hui-weblink-row's setConfig throws without a url, and HA draws its error card as the row.
-                    val url = item.str("url") ?: return errorRow("URL required", item)
-                    // HA refuses a scheme that would run script (`javascript:`, `data:`, `vbscript:`).
-                    if (unsafeUrl(url)) return errorRow("Invalid URL", item)
-                    EntityRowConfig(entity = "", name = name ?: url, icon = icon ?: "mdi:link", rowType = "weblink", raw = item)
-                }
-                "buttons" -> {
-                    // hui-buttons-row's setConfig is `processConfigEntities(config.entities)`, which throws without a
-                    // list or on an entry it refuses, and HA draws its error card as the row (s-row-buttons-entities-unset).
-                    val arr = item.opt("entities") as? JSONArray ?: return errorRow("Entities need to be an array", item)
-                    HaConfigErrors.processConfigEntities(arr)?.let { return errorRow(it, item) }
-                    val list = ArrayList<JSONObject>(arr.length())
-                    for (i in 0 until arr.length()) {
-                        when (val e = arr.opt(i)) {
-                            is String -> list += JSONObject().put("entity", e)
-                            is JSONObject -> if (e.has("type") || e.has("entity")) list += e else return null
-                            else -> return null
-                        }
-                    }
-                    EntityRowConfig(entity = "", rowType = "buttons", raw = item, buttons = list)
-                }
-                "conditional" -> {
-                    // hui-conditional-row's setConfig: its conditions, then its row; either missing throws, and HA
-                    // draws its error card as the row.
-                    HaConfigErrors.conditionsError(item)?.let { return errorRow(it, item) }
-                    val conds = item.optJSONArray("conditions") ?: return null
-                    val row = item.optJSONObject("row") ?: return errorRow("No row configured", item)
-                    // hui-conditional-row passes the card's `color` on to its row (applyDefaultColor).
-                    val inner = parse(row) ?: return null
-                    EntityRowConfig(
-                        entity = "", rowType = "conditional", raw = item,
-                        conditions = VisibilityCondition.parseList(conds), inner = inner,
-                    )
-                }
-                else -> {
-                    val id = item.str("entity") ?: return null
-                    // Any other row with an entity is parsed as an entity row. One Vitro doesn't draw as HA does (an
-                    // `attribute` row, a custom row, a domain whose control it lacks) sends its view to HA's frontend.
-                    EntityRowConfig(
-                        entity = id,
-                        name = name,
-                        icon = icon,
-                        secondaryInfo = item.str("secondary_info"),
-                        actionName = item.str("action_name"),
-                        tapAction = item.optJSONObject("tap_action")?.let { ActionConfig.parse(it) },
-                        holdAction = item.optJSONObject("hold_action")?.let { ActionConfig.parse(it) },
-                        doubleTapAction = ActionConfig.doubleTap(item),
-                        raw = if (type.isEmpty()) null else item,
-                    )
-                }
-            }
-        }
-
-        /** `@braintree/sanitize-url` turning [url] into `about:blank`: a script-running scheme, as HA's weblink row and iframe card check. */
-        fun unsafeUrl(url: String): Boolean {
-            // sanitize-url strips control and whitespace characters and HTML entities before it reads the scheme.
-            val cleaned = url.replace(Regex("""[\u0000-\u001F\u007F-\u009F\u2000-\u200D\uFEFF\s]"""), "")
-                .replace(Regex("""&#?\w+;"""), "")
-                .trim()
-            val scheme = Regex("""^([^:/?#]+):""").find(cleaned)?.groupValues?.get(1)?.lowercase() ?: return false
-            return scheme in setOf("javascript", "data", "vbscript")
-        }
-    }
+    fun exempts(userId: String?): Boolean = exemptions?.any { it == userId } == true
 }
 
 sealed class VisibilityCondition {
@@ -500,6 +383,11 @@ sealed class VisibilityCondition {
         val attribute: String? = null,
     ) : VisibilityCondition()
     data class Screen(val mediaQuery: String) : VisibilityCondition()
+    /**
+     * HA's `view_columns` condition (`validate-condition.ts`): the sections view's column count (as many as fit, at most
+     * its `max_columns`) is at least [min] and at most [max]. True outside a sections view, which gives no count.
+     */
+    data class ViewColumns(val min: Double?, val max: Double?) : VisibilityCondition()
     data class And(val conditions: List<VisibilityCondition>) : VisibilityCondition()
     data class Or(val conditions: List<VisibilityCondition>) : VisibilityCondition()
     data class Not(val conditions: List<VisibilityCondition>) : VisibilityCondition()
@@ -526,12 +414,14 @@ sealed class VisibilityCondition {
         userId: String? = null,
         nowSeconds: Int? = null,
         weekday: Int? = null,
+        viewColumns: Int? = null,
     ): Boolean {
-        val now = if (nowSeconds == null || weekday == null) Calendar.getInstance() else null
+        val now = if (nowSeconds == null || weekday == null) Calendar.getInstance().apply { timeInMillis = VitroClock.now() } else null
         return evaluate3(
             lookup, widthDp, userId,
             nowSeconds ?: secondsOf(now!!),
             weekday ?: now!!.get(Calendar.DAY_OF_WEEK),
+            viewColumns,
         ) == true
     }
 
@@ -540,7 +430,7 @@ sealed class VisibilityCondition {
      * so negating a condition Vitro doesn't understand never turns it into permission to show a card; `and` with a
      * false branch is false, `or` with a true branch is true.
      */
-    private fun evaluate3(lookup: (String) -> EntityState?, widthDp: Int, userId: String?, nowSeconds: Int, weekday: Int): Boolean? =
+    private fun evaluate3(lookup: (String) -> EntityState?, widthDp: Int, userId: String?, nowSeconds: Int, weekday: Int, viewColumns: Int?): Boolean? =
         when (this) {
             is State -> {
                 // Like HA's frontend, a missing entity (or attribute) reads as "unknown": `state_not: off` still shows it.
@@ -574,13 +464,14 @@ sealed class VisibilityCondition {
                 }
             }
             is Screen -> evaluateMediaQuery(mediaQuery, widthDp)
-            is And -> and3(conditions.map { it.evaluate3(lookup, widthDp, userId, nowSeconds, weekday) })
+            is ViewColumns -> viewColumns == null || viewColumns == 0 || ((min == null || viewColumns >= min) && (max == null || viewColumns <= max))
+            is And -> and3(conditions.map { it.evaluate3(lookup, widthDp, userId, nowSeconds, weekday, viewColumns) })
             is Or -> {
-                val r = conditions.map { it.evaluate3(lookup, widthDp, userId, nowSeconds, weekday) }
+                val r = conditions.map { it.evaluate3(lookup, widthDp, userId, nowSeconds, weekday, viewColumns) }
                 if (r.any { it == true }) true else if (r.any { it == null }) null else false
             }
             // HA negates the conjunction of the children (`!checkConditionsMet(conditions)`).
-            is Not -> and3(conditions.map { it.evaluate3(lookup, widthDp, userId, nowSeconds, weekday) })?.not()
+            is Not -> and3(conditions.map { it.evaluate3(lookup, widthDp, userId, nowSeconds, weekday, viewColumns) })?.not()
             is User -> userId != null && userId in users
             is Time -> evaluateTime(nowSeconds, weekday)
             is Unknown -> null
@@ -630,7 +521,7 @@ sealed class VisibilityCondition {
                 aboveEntity?.let { out += it }
                 belowEntity?.let { out += it }
             }
-            is Screen, is User, is Time, is Unknown -> Unit
+            is Screen, is ViewColumns, is User, is Time, is Unknown -> Unit
             is And -> conditions.forEach { it.referencedEntities(out) }
             is Or -> conditions.forEach { it.referencedEntities(out) }
             is Not -> conditions.forEach { it.referencedEntities(out) }
@@ -715,9 +606,10 @@ sealed class VisibilityCondition {
             lookup: (String) -> EntityState?,
             widthDp: Int,
             userId: String?,
+            viewColumns: Int? = null,
         ): Boolean {
             val c = Calendar.getInstance().apply { timeInMillis = nowMs }
-            return condition.evaluate(lookup, widthDp, userId, secondsOf(c), c.get(Calendar.DAY_OF_WEEK))
+            return condition.evaluate(lookup, widthDp, userId, secondsOf(c), c.get(Calendar.DAY_OF_WEEK), viewColumns)
         }
 
         private fun secondsOf(c: Calendar): Int =
@@ -732,13 +624,13 @@ sealed class VisibilityCondition {
             "thu" to Calendar.THURSDAY, "fri" to Calendar.FRIDAY, "sat" to Calendar.SATURDAY, "sun" to Calendar.SUNDAY,
         )
 
-        fun currentLocalSeconds(): Int = secondsOf(Calendar.getInstance())
+        fun currentLocalSeconds(): Int = secondsOf(Calendar.getInstance().apply { timeInMillis = VitroClock.now() })
 
         /**
          * Milliseconds from [nowMillis] (local time) until just after the next `after`/`before` bound of a `time`
          * condition in [conds] (nested ones too), or null when they have none: a check then sees the change on time.
          */
-        fun msUntilNextTimeBound(conds: List<VisibilityCondition>, nowMillis: Long = System.currentTimeMillis()): Long? {
+        fun msUntilNextTimeBound(conds: List<VisibilityCondition>, nowMillis: Long = VitroClock.now()): Long? {
             val bounds = ArrayList<Int>()
             fun walk(c: VisibilityCondition) {
                 when (c) {
@@ -760,7 +652,7 @@ sealed class VisibilityCondition {
             }
         }
 
-        fun currentLocalWeekday(): Int = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        fun currentLocalWeekday(): Int = Calendar.getInstance().apply { timeInMillis = VitroClock.now() }.get(Calendar.DAY_OF_WEEK)
 
         /**
          * A media query of `(min-width: Npx)` / `(max-width: Npx)` features joined with `and` (optionally after
@@ -794,7 +686,7 @@ sealed class VisibilityCondition {
 
         /** The condition's target: core's `entity_id` before Lovelace's `entity`, as HA's frontend reads it. */
         private fun conditionEntity(o: JSONObject): String =
-            o.optString("entity_id", "").trim().ifEmpty { o.optString("entity", "").trim() }
+            o.text("entity_id")?.trim()?.ifEmpty { null } ?: o.text("entity")?.trim().orEmpty()
 
         /** A numeric bound: a number (or numeric string), or else the entity id whose state is the bound. */
         private fun bound(o: JSONObject, key: String): Pair<Double?, String?> {
@@ -804,6 +696,12 @@ sealed class VisibilityCondition {
             val text = v.toString().trim()
             text.toDoubleOrNull()?.let { return it to null }
             return null to text.takeIf { ENTITY_ID.matches(it) }
+        }
+
+        /** A state condition's `state` or `state_not`: one value or a list, an empty one kept; null when absent or null. */
+        private fun stateOperand(o: JSONObject, key: String): List<String>? = if (o.isNull(key)) null else when (val v = o.opt(key)) {
+            is JSONArray -> (0 until v.length()).mapNotNull { i -> v.opt(i)?.takeIf { it != JSONObject.NULL }?.toString() }
+            else -> listOf(v.toString())
         }
 
         /** Reads [key] as either one string or a JSON array of strings; null when absent or empty. */
@@ -840,30 +738,37 @@ sealed class VisibilityCondition {
 
         /** Parses one condition. Anything Vitro can't evaluate becomes [Unknown], which hides the card. */
         fun parse(o: JSONObject): VisibilityCondition {
-            val condName = o.optString("condition", "state")
+            val condName = o.text("condition") ?: "state" // HA: a null condition is a state one
             return when (condName) {
                 "state" -> {
                     val entity = conditionEntity(o).ifEmpty { return Unknown(condName) }
-                    val st = parseStringList(o, "state")
-                    val not = parseStringList(o, "state_not")
-                    if (st == null && not == null) return Unknown(condName)
-                    State(entity, st, not, o.optString("attribute", "").trim().ifEmpty { null })
+                    // checkStateCondition's `state ?? state_not`: with a `state`, `state_not` isn't read; an empty list
+                    // stays one (`state: []` matches nothing, `state_not: []` everything).
+                    val st = stateOperand(o, "state")
+                    val not = if (st != null) null else stateOperand(o, "state_not") ?: return Unknown(condName)
+                    State(entity, st, not, o.text("attribute")?.trim()?.ifEmpty { null })
                 }
                 "numeric_state" -> {
                     val entity = conditionEntity(o).ifEmpty { return Unknown(condName) }
                     val (above, aboveEntity) = bound(o, "above")
                     val (below, belowEntity) = bound(o, "below")
-                    NumericState(entity, above, below, aboveEntity, belowEntity, o.optString("attribute", "").trim().ifEmpty { null })
+                    NumericState(entity, above, below, aboveEntity, belowEntity, o.text("attribute")?.trim()?.ifEmpty { null })
                 }
                 "screen" -> Screen(o.optString("media_query", ""))
+                // JavaScript's `>=` / `<=` against a number or numeric text; a limit that's neither can't be told.
+                "view_columns" -> {
+                    val min = if (o.has("min") && !o.isNull("min")) jsToNumber(o.opt("min")) ?: return Unknown(condName) else null
+                    val max = if (o.has("max") && !o.isNull("max")) jsToNumber(o.opt("max")) ?: return Unknown(condName) else null
+                    ViewColumns(min, max)
+                }
                 "user" -> {
                     val users = parseStringList(o, "users") ?: return Unknown(condName)
                     User(users)
                 }
                 "time" -> {
                     // `after`/`before` may also name an input_datetime; Vitro can't read those yet, so they fail closed.
-                    val after = o.optString("after", "").ifBlank { null }?.let { parseTimeOfDay(it) ?: return Unknown(condName) }
-                    val before = o.optString("before", "").ifBlank { null }?.let { parseTimeOfDay(it) ?: return Unknown(condName) }
+                    val after = o.text("after")?.ifBlank { null }?.let { parseTimeOfDay(it) ?: return Unknown(condName) }
+                    val before = o.text("before")?.ifBlank { null }?.let { parseTimeOfDay(it) ?: return Unknown(condName) }
                     val weekdays = parseStringList(o, "weekdays")?.let { days ->
                         days.map { WEEKDAYS[it.trim().lowercase(Locale.ROOT)] ?: return Unknown(condName) }.toSet()
                     }
@@ -881,13 +786,20 @@ sealed class VisibilityCondition {
 data class CardConfig(
     val type: String,
     val raw: JSONObject,
-    val theme: String? = raw.optString("theme", "").ifEmpty { null },
+    val theme: String? = raw.text("theme"),
     val visibility: List<VisibilityCondition> = VisibilityCondition.parseList(raw.optJSONArray("visibility")),
     val childCards: List<CardConfig> = emptyList(),
 ) {
-    val entity: String? get() = raw.optString("entity", "").ifEmpty { null }
-    val title: String? get() = raw.optString("title", "").ifEmpty { null }
-    val icon: String? get() = raw.optString("icon", "").ifEmpty { null }
+    val entity: String? get() = raw.text("entity")
+    val title: String? get() = raw.text("title")
+    val icon: String? get() = raw.text("icon")
+
+    /**
+     * A `conditional` card's `conditions`, which show or hide it; none for any other card, whose `conditions` aren't
+     * about its own visibility (an entity-filter's are aimed at each of its rows).
+     */
+    fun conditionalConditions(): List<VisibilityCondition> =
+        if (type == "conditional") VisibilityCondition.parseList(raw.optJSONArray("conditions")) else emptyList()
 
     /**
      * The card's `name` for its [entity], whose state is [s], as HA's `formatEntityName` gives it: text as it is, HA's
@@ -947,7 +859,7 @@ object CardRouter {
     val NATIVE_CORE_TYPES: Set<String> get() = VitroSupport.CORE_CARD_TYPES
 
     /** Keys besides `entity` / `entities` where core cards name an entity id. */
-    private val EXTRA_ENTITY_KEYS = listOf("temperature_entity", "humidity_entity", "camera_image")
+    private val EXTRA_ENTITY_KEYS = listOf("temperature_entity", "humidity_entity", "camera_image", "image_entity")
 
     /** HACS cards with a native fast path; defined in [VitroSupport.HACS_CARD_TYPES]. */
     val NATIVE_HACS_TYPES: Set<String> get() = VitroSupport.HACS_CARD_TYPES
@@ -958,11 +870,16 @@ object CardRouter {
      */
     val CONTAINER_TYPES = setOf(
         "grid", "horizontal-stack", "vertical-stack", "conditional",
-        "custom:stack-in-card", "custom:vertical-stack-in-card", "custom:layout-card", "custom:swipe-card",
+        "custom:stack-in-card", "custom:vertical-stack-in-card", "custom:layout-card", "custom:swipe-card", "custom:mod-card",
     )
 
-    /** Cards that pick their entities at runtime from the whole state machine (`auto-entities` filters). */
-    private val FOLLOWS_ALL_TYPES = setOf("custom:auto-entities")
+    /**
+     * Cards that pick their entities at runtime from the whole state machine (`auto-entities` filters, and a home
+     * summary, which counts entities across the home from HA's registries). HA's `updates` card counts every update
+     * entity too, but asks HA for those of the registry itself, an administrator's only (AdminCountCardView): a hidden
+     * one follows nothing.
+     */
+    private val FOLLOWS_ALL_TYPES = setOf("custom:auto-entities", "home-summary")
 
     /**
      * The card's tier. A card of a native type still goes to an island when something in its config is outside
@@ -1053,8 +970,11 @@ object CardRouter {
         return templates
     }
 
-    /** One top-level card `VitroView` builds for a view, with its section (null outside sections) and index. */
-    data class ViewRoot(val section: Int?, val index: Int, val card: CardConfig)
+    /** One top-level card `VitroView` builds: its section (a sidebar's counted in it), index, and [Place] in the view. */
+    data class ViewRoot(val section: Int?, val index: Int, val card: CardConfig, val place: Place = Place.MAIN)
+
+    /** A sections view's parts: its grid (and any other view's cards), its sidebar, its header. */
+    enum class Place { MAIN, SIDEBAR, HEADER }
 
     /**
      * The top-level cards `VitroView` builds for [view], the same choice its `buildViewTree` makes: a panel view's
@@ -1062,8 +982,11 @@ object CardRouter {
      */
     fun viewRoots(view: ViewConfig): List<ViewRoot> = when {
         view.type == "panel" && view.cards.isNotEmpty() -> listOf(ViewRoot(null, 0, view.cards.first()))
-        view.type == "sections" && view.sections.isNotEmpty() ->
-            view.sections.flatMapIndexed { s, section -> section.cards.mapIndexed { i, c -> ViewRoot(s, i, c) } }
+        // The grid's sections, then the sidebar's (each numbered within its part), then the header's card.
+        view.isSectionsLayout ->
+            view.sections.flatMapIndexed { s, section -> section.cards.mapIndexed { i, c -> ViewRoot(s, i, c) } } +
+                view.sidebar?.sections.orEmpty().flatMapIndexed { s, section -> section.cards.mapIndexed { i, c -> ViewRoot(s, i, c, Place.SIDEBAR) } } +
+                listOfNotNull(view.header.card?.let { ViewRoot(null, 0, it, Place.HEADER) })
         // A vertical layout-card view consumes its `custom:layout-break` markers, as the card does.
         view.layoutCardType == "vertical-layout" -> view.cards.withIndex().filter { it.value.type != LAYOUT_BREAK }.map { ViewRoot(null, it.index, it.value) }
         // Masonry, sidebar and the other layout-card views: the view's own cards.
@@ -1072,16 +995,20 @@ object CardRouter {
 
     /**
      * True when a card in [view] chooses its entities at runtime (`custom:auto-entities`), so the view must follow
-     * every entity rather than only the ones [referencedEntities] names.
+     * every entity rather than only the ones [referencedEntities] names. Walked once per view
+     * ([ViewConfig.followsAllEntities]).
      */
-    fun followsAllEntities(view: ViewConfig): Boolean {
+    fun followsAllEntities(view: ViewConfig): Boolean = view.followsAllEntities
+
+    internal fun scanFollowsAllEntities(view: ViewConfig): Boolean {
+        view.scans.incrementAndGet()
         // An area card's sensors, alerts and camera are its area's entities, known only from HA's registries.
         // A shopping list card without an entity shows the first to-do list it finds.
         fun walk(c: CardConfig): Boolean = c.type in FOLLOWS_ALL_TYPES || c.childCards.any(::walk) ||
             (c.type == "shopping-list" && c.entity == null) ||
             (c.type == "area" && AreaCardConfig.readsAreaEntities(c.raw)) ||
             (c.type.startsWith("custom:") && c.raw.optJSONObject("card")?.optString("type") in FOLLOWS_ALL_TYPES)
-        return view.sections.any { s -> s.cards.any(::walk) } || view.cards.any(::walk)
+        return view.allSections.any { s -> s.cards.any(::walk) } || view.cards.any(::walk) || view.header.card?.let(::walk) == true
     }
 
     /**
@@ -1110,30 +1037,29 @@ object CardRouter {
         }
     }
 
-    /**
-     * Every `entity_id` referenced anywhere in [view]: the view's own, which its first build waits for, and with every
-     * other view's the dashboard's `subscribe_entities` (VitroEngine's dashboardEntities).
-     */
     private val ACTION_KEYS = listOf("tap_action", "hold_action", "double_tap_action")
 
-    fun referencedEntities(view: ViewConfig): Set<String> {
+    /**
+     * Every `entity_id` referenced anywhere in [view]: the view's own, which its first build waits for, and with every
+     * other view's the dashboard's `subscribe_entities` (VitroEngine's dashboardEntities). Walked once per view
+     * ([ViewConfig.referencedEntities]).
+     */
+    fun referencedEntities(view: ViewConfig): Set<String> = view.referencedEntities
+
+    /** Every entity [config]'s views and subviews reference ([referencedEntities]), or null once there are more than [max]. */
+    fun dashboardEntities(config: DashboardConfig, max: Int): Set<String>? {
         val out = LinkedHashSet<String>()
-        fun scanJson(v: Any?) {
-            when (v) {
-                is String -> if (isEntityId(v) && !v.startsWith("http") && !v.endsWith(".js") && !v.endsWith(".png") && !v.endsWith(".jpg") && !v.endsWith(".svg")) {
-                    out += v
-                }
-                is JSONArray -> for (i in 0 until v.length()) scanJson(v.opt(i))
-                is JSONObject -> {
-                    val keys = v.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        if (k == "type" || k == "icon" || k == "navigation_path" || k == "url_path" || k == "image") continue
-                        scanJson(v.opt(k))
-                    }
-                }
-            }
+        for (v in config.views) {
+            out += referencedEntities(v)
+            if (out.size > max) return null
         }
+        return out
+    }
+
+    internal fun scanReferencedEntities(view: ViewConfig): Set<String> {
+        view.scans.incrementAndGet()
+        val out = LinkedHashSet<String>()
+        fun scanJson(v: Any?) = ConfigEntities.scan(v, out)
         // An action's own `entity` (HA's handleAction: a more-info or toggle of another entity than the card's): the
         // More Info sheet it opens reads that entity from the store.
         // Trimmed as ActionConfig.parse reads it, so " light.hall " subscribes the entity the tap opens.
@@ -1157,6 +1083,29 @@ object CardRouter {
             c.entities().forEach { it.referencedEntities(out) }
             actionTargets(c.raw)
             c.raw.optJSONArray("entities")?.let { rows -> for (i in 0 until rows.length()) rowTargets(rows.optJSONObject(i)) }
+            // An entities card's `header` and `footer`: a graph's entity, a picture's actions' entities, and the buttons'
+            // chips' entities and actions.
+            if (c.type == "entities") for (key in listOf("header", "footer")) {
+                val hf = c.raw.optJSONObject(key) ?: continue
+                if (hf.optString("type") == "graph") hf.optString("entity", "").trim().takeIf { isEntityId(it) }?.let { out += it }
+                if (hf.optString("type") == "picture") actionTargets(hf)
+                if (hf.optString("type") != "buttons") continue
+                val arr = hf.optJSONArray("entities") ?: continue
+                for (i in 0 until arr.length()) {
+                    when (val e = arr.opt(i)) {
+                        is String -> e.trim().takeIf { isEntityId(it) }?.let { out += it }
+                        is JSONObject -> {
+                            e.optString("entity", "").trim().takeIf { isEntityId(it) }?.let { out += it }
+                            actionTargets(e)
+                        }
+                    }
+                }
+            }
+            // A logbook card's `target` names its entities (one id or a list, each an id or `{entity}`).
+            if (c.type == "logbook") c.raw.optJSONObject("target")?.opt("entity_id")?.let { ids ->
+                val list = ids as? JSONArray ?: JSONArray().put(ids)
+                for (i in 0 until list.length()) EntityRowConfig.parse(list.opt(i))?.takeIf { it.isEntity }?.let { out += it.entity }
+            }
             c.visibility.forEach { it.referencedEntities(out) }
             VisibilityCondition.parseList(c.raw.optJSONArray("conditions")).forEach { it.referencedEntities(out) }
             // Deep-scan custom cards (e.g. room arrays, sleep/outside/camera objects) so the entity
@@ -1167,21 +1116,26 @@ object CardRouter {
             for (key in EXTRA_ENTITY_KEYS) {
                 c.raw.optString(key, "").takeIf { isEntityId(it) }?.let { out += it }
             }
-            // Heading cards carry entity `badges` (objects or bare ids) on their right side.
-            c.raw.optJSONArray("badges")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    val id = arr.optJSONObject(i)?.optString("entity", "") ?: arr.optString(i, "")
-                    if (isEntityId(id)) out += id
+            // Heading cards carry entity `badges` (objects or bare ids) on their right side, and their deprecated
+            // `entities`, which HA appends to them.
+            for (key in if (c.type == "heading") listOf("badges", "entities") else listOf("badges")) {
+                c.raw.optJSONArray(key)?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val id = arr.optJSONObject(i)?.optString("entity", "") ?: arr.optString(i, "")
+                        if (isEntityId(id)) out += id
+                    }
                 }
             }
             // picture-elements: every overlay's entity, including those nested in `conditional` elements.
             scanElements(c.raw.optJSONArray("elements"), out)
             c.childCards.forEach(::walkCard)
         }
-        view.sections.forEach { s ->
+        view.allSections.forEach { s ->
             s.visibility.forEach { it.referencedEntities(out) }
             s.cards.forEach(::walkCard)
         }
+        view.sidebar?.visibility?.forEach { it.referencedEntities(out) }
+        view.header.card?.let(::walkCard)
         view.cards.forEach(::walkCard)
         view.badges.forEach(::walkCard)
         return out
@@ -1200,13 +1154,14 @@ object LovelaceParser {
             val v = viewsArr.optJSONObject(i) ?: continue
             views += parseView(i, v)
         }
-        return DashboardConfig(title, views, source = raw.toString(), strategy = hasStrategy(raw))
+        // Without templates, the text HA sent is the source itself: no second copy.
+        return DashboardConfig(title, views, raw.toString(), hasStrategy(raw), asSent = if (raw === dashboard) null else dashboard.toString())
     }
 
     fun parseView(index: Int, raw: JSONObject): ViewConfig {
         val sectionsArr = raw.optJSONArray("sections")
         val sections = if (sectionsArr != null) {
-            (0 until sectionsArr.length()).mapNotNull { sectionsArr.optJSONObject(it)?.let(::parseSection) }
+            (0 until sectionsArr.length()).mapNotNull { sectionsArr.optJSONObject(it)?.let { s -> parseSection(s) } }
         } else {
             emptyList()
         }
@@ -1223,12 +1178,12 @@ object LovelaceParser {
         }
         return ViewConfig(
             index = index,
-            title = raw.optString("title", "").ifEmpty { "View ${index + 1}" },
-            path = raw.optString("path", "").ifEmpty { null },
-            icon = raw.optString("icon", "").ifEmpty { null },
+            title = raw.text("title") ?: "View ${index + 1}",
+            path = raw.text("path"),
+            icon = raw.text("icon"),
             type = inferredType,
-            theme = raw.optString("theme", "").ifEmpty { null },
-            background = raw.optString("background", "").ifEmpty { null },
+            theme = raw.text("theme"),
+            background = raw.text("background"),
             maxColumns = raw.optInt("max_columns", 4).coerceIn(1, 6),
             sections = sections,
             cards = cards,
@@ -1237,20 +1192,40 @@ object LovelaceParser {
             backPath = raw.optString("back_path", "").ifEmpty { null },
             strategy = hasStrategy(raw),
             raw = raw,
+            sidebar = ViewSidebar.parse(raw.optJSONObject("sidebar"), ::parseSection),
+            header = ViewHeader.parse(raw.optJSONObject("header"), ::parseCard),
         )
     }
 
     /** HA's own test: a config with a `strategy` is generated from it, whatever else it holds. */
     private fun hasStrategy(raw: JSONObject): Boolean = raw.has("strategy") && !raw.isNull("strategy")
 
-    private fun parseSection(raw: JSONObject): SectionConfig = SectionConfig(
+    // HA moves a title into a heading card and deletes it: the section draws no title of its own then.
+    private fun parseSection(raw: JSONObject, titleCard: CardConfig? = sectionTitleCard(raw)): SectionConfig = SectionConfig(
         type = raw.optString("type", "grid"),
-        title = raw.optString("title", "").ifEmpty { null },
+        title = if (titleCard != null) null else raw.text("title"),
         columnSpan = raw.optInt("column_span", 1).coerceIn(1, 4),
-        cards = parseCards(raw.optJSONArray("cards")),
+        cards = titleCard?.let { listOf(it) + parseCards(raw.optJSONArray("cards")) } ?: parseCards(raw.optJSONArray("cards")),
         visibility = VisibilityCondition.parseList(raw.optJSONArray("visibility")),
         strategy = hasStrategy(raw),
     )
+
+    /**
+     * HA's `normalizeSectionConfig` (data/lovelace/config/normalize.ts, 2026.12): a section's deprecated `title` becomes
+     * a heading card ahead of its cards, `{type: heading, heading: title}`, in any section but a strategy one.
+     */
+    private fun sectionTitleCard(raw: JSONObject): CardConfig? {
+        if (hasStrategy(raw)) return null
+        val title = raw.opt("title")
+        // JavaScript's truthiness: no title, null, "", 0 and false add nothing.
+        val truthy = when (title) {
+            null, JSONObject.NULL, false -> false
+            is String -> title.isNotEmpty()
+            is Number -> title.toDouble() != 0.0 && !title.toDouble().isNaN()
+            else -> true
+        }
+        return if (truthy) parseCard(JSONObject().put("type", "heading").put("heading", title)) else null
+    }
 
     fun parseCards(arr: JSONArray?): List<CardConfig> {
         if (arr == null) return emptyList()
@@ -1267,11 +1242,13 @@ object LovelaceParser {
         "custom:swipe-card",
     )
 
-    fun parseCard(raw: JSONObject): CardConfig {
-        val type = raw.optString("type", "entities").ifEmpty { "entities" }
+    fun parseCard(json: JSONObject, strip: Boolean = true): CardConfig {
+        val type = json.optString("type", "entities").ifEmpty { "entities" }
+        // A built-in card's keys HA never reads aren't the card's: HA ignores them, and so does Vitro's native card.
+        val raw = if (strip) NativeOptions.withoutUnread(type, json) else json
         val children = when (type) {
             in CARDS_FIELD_TYPES -> parseCards(raw.optJSONArray("cards"))
-            "conditional" -> listOfNotNull(raw.optJSONObject("card")?.let(::parseCard))
+            "conditional", "custom:mod-card" -> listOfNotNull(raw.optJSONObject("card")?.let(::parseCard))
             else -> emptyList()
         }
         return CardConfig(type = type, raw = raw, childCards = children)
@@ -1284,7 +1261,8 @@ object LovelaceParser {
             when (val item = arr.opt(i)) {
                 // HA's ensureBadgeConfig: a bare id is an entity badge that shows its name.
                 is String -> out += CardConfig("entity", JSONObject().put("type", "entity").put("entity", item).put("show_name", true))
-                is JSONObject -> out += parseCard(item)
+                // A badge's config isn't a card's: nothing is dropped from it (an `entity` badge isn't an entity card).
+                is JSONObject -> out += parseCard(item, strip = false)
             }
         }
         return out
@@ -1297,8 +1275,8 @@ object LovelaceParser {
         val parts = path.split('/').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return null to null
         // `lovelace` is HA's default storage dashboard (Overview). `home` isn't: it's HA's Home panel (2026.11
-        // `src/data/panel.ts` HOME_PANEL, a strategy of its own, no Lovelace config), which isDashboardUrl leaves to
-        // HA's frontend. A dashboard's own url_path always has a hyphen, so neither is ever one.
+        // `src/data/panel.ts` HOME_PANEL, a strategy of its own, no Lovelace config: [HomeDashboardStrategy]). A
+        // dashboard's own url_path always has a hyphen, so neither is ever one.
         val dash = if (parts[0] == "lovelace") null else parts[0]
         val view = parts.getOrNull(1)
         return dash to view
@@ -1322,14 +1300,13 @@ object LovelaceParser {
     private val WEB_FILE = Regex("""\.(html?|m?js|json|css|xml|txt|png|jpe?g|gif|webp|svg|ico)$""", RegexOption.IGNORE_CASE)
 
     /**
-     * HA's own panels and endpoints, not Lovelace dashboards. `home` is HA's Home panel and its default one (2026.11
-     * `src/data/panel.ts` DEFAULT_PANEL): HA's router replaces a route the user has no panel for with it
-     * (`partial-panel-resolver` beforeRender, `/home?<query>`, e.g. `/config/...` for a user who isn't an
-     * administrator, or any route before the panels arrive). Drawn as Overview, it took the page off the panel's
-     * dashboard (`config_not_found` where Overview has no config of its own) on the lululemon Mirror.
+     * HA's own panels and endpoints, not Lovelace dashboards. `home`, HA's Home panel and its default one (2026.11
+     * `src/data/panel.ts` DEFAULT_PANEL), isn't among them: it's drawn from its `home` strategy as a dashboard
+     * ([HomeDashboardStrategy]), never as Overview (drawn as Overview, a route HA's router replaces with `/home?<query>`
+     * took the page off the panel's dashboard on the lululemon Mirror: `config_not_found`).
      */
     private val NON_DASHBOARD_PREFIXES = setOf(
-        "auth", "config", "developer-tools", "profile", "hassio", "hacs", "home",
+        "auth", "config", "developer-tools", "profile", "hassio", "hacs",
         "logbook", "history", "energy", "map", "media-browser", "calendar",
         "todo", "api", "static", "frontend_latest", "local", "hacsfiles",
     )
@@ -1347,93 +1324,56 @@ object AreaCardConfig {
             displayType(raw) == "camera"
 }
 
-/** HA's `hui-entity-filter-card`: the card it builds around the entities that pass the filter. */
-object EntityFilterConfig {
-    /**
-     * `{type: "entities", ...config.card, entities}`: the inner `card` (an entities card unless it says otherwise),
-     * with the filter's entities, and its `state_filter` for Vitro's entities card to hide rows as states change.
-     */
-    fun innerCard(outer: CardConfig): CardConfig {
-        val inner = outer.raw.optJSONObject("card")?.let { JSONObject(it.toString()) } ?: JSONObject()
-        if (!inner.has("type")) inner.put("type", "entities")
-        outer.raw.optJSONArray("entities")?.let { inner.put("entities", JSONArray(it.toString())) }
-        outer.raw.optJSONArray("state_filter")?.let { inner.put("state_filter", JSONArray(it.toString())) }
-        return LovelaceParser.parseCard(inner)
-    }
-}
-
 /**
  * A card's size in HA's `getCardSize` units (about 50 px each), as HA's masonry view and layout-card's masonry columns
  * weigh them: each built-in card's own `getCardSize` in frontend 20261028, else 1 (`computeCardSize`'s answer for a
  * card that has none or doesn't answer in time). Stacks add up (vertical) or take the largest (horizontal) of their
  * cards; a conditional card is its card's size, shown or not. [state] is a card's entity state where its size depends
  * on it (a Mushroom card's controls); null reads as Mushroom's "any option on".
+ *
+ * Vitro places a view as HA's settled layout: what HA's masonry view places by on every pass after its first, once
+ * each card is on the page (`hui-masonry-view.ts` `_createColumns` asks `computeCardSize` again on each pass, and a
+ * card's `card-updated` starts one: `hui-view.ts` l. 382–385). On HA's very first pass a card inside a container has no
+ * state object yet, so a Mushroom light there weighs no controls; on a wall panel that runs for days any later pass
+ * (a custom card defined late, a config change) moves HA to the settled layout, so that's the one to match.
  */
 object HaCardSize {
-    /** Mushroom's cards that extend `MushroomBaseCard` and keep its `getCardSize` (v5.3.0; the cover card says 1). */
-    private val MUSHROOM_BASE_CARDS = setOf(
-        "custom:mushroom-entity-card", "custom:mushroom-light-card", "custom:mushroom-fan-card",
-        "custom:mushroom-person-card", "custom:mushroom-update-card", "custom:mushroom-lock-card",
-        "custom:mushroom-media-player-card", "custom:mushroom-climate-card", "custom:mushroom-vacuum-card",
-        "custom:mushroom-humidifier-card", "custom:mushroom-number-card", "custom:mushroom-select-card",
-        "custom:mushroom-alarm-control-panel-card",
-    )
-
-    fun of(card: CardConfig, state: (CardConfig) -> EntityState? = { null }): Double = size(card, state, nested = false)
+    /**
+     * [shown]: whether a card shows now, by its own `visibility` and, for a conditional card, its `conditions` (the
+     * view's own check: VitroView's `shownNow`). Only a container's matters: a container a card sits in passes it
+     * `hass` only while the container is on the page, and HA takes a hidden card off the page (`hui-card.ts`
+     * `_setElementVisibility`, l. 277); a conditional card hands its card `hass` only while its conditions hold
+     * (`hui-conditional-base.ts` `setVisibility`, l. 102–118). So a card inside a hidden container answers without a
+     * state object, even settled. Every other card has its own: `hui-card.ts`'s `hass` setter (l. 39–46) passes it
+     * on at once, a stack to its cards once connected (`hui-stack-card.ts` `update`, l. 63–71), stack-in-card 0.2.0 to
+     * its inner stack (`stack-in-card.ts` `set hass` and `_createCard`, l. 27–31 and 158), vertical-stack-in-card
+     * 1.1.4 to its cards (`set hass`, `_createCardElement`, l. 206 and 220–227).
+     */
+    fun of(card: CardConfig, shown: (CardConfig) -> Boolean = { true }, state: (CardConfig) -> EntityState? = { null }): Double =
+        size(card, state, shown, stateless = false)
 
     /**
-     * [nested]: a card inside a container (a stack, a grid, a conditional, stack-in-card). HA's masonry view asks for
-     * sizes before it puts a card on the page, and a container passes `hass` to the cards inside it only once it's
-     * connected (hui-stack-card's `updated`; stack-in-card only to its inner stack): so a card inside one answers
-     * without a state object, and a Mushroom light, cover or climate card there has no controls to weigh.
+     * [stateless]: [card] sits in a container that isn't on the page ([of]'s `shown`), so it has no state object
+     * yet, and a Mushroom light, cover, climate, vacuum or update card there has no controls to weigh.
      */
-    private fun size(card: CardConfig, state: (CardConfig) -> EntityState?, nested: Boolean): Double {
-        fun of(c: CardConfig): Double = size(c, state, nested = true)
-        val raw = card.raw
-        fun has(key: String) = raw.has(key) && !raw.isNull(key)
-        fun titled() = card.title != null
-        fun headerFooter() = (if (has("header")) 3 else 0) + (if (has("footer")) 3 else 0)
+    private fun size(card: CardConfig, state: (CardConfig) -> EntityState?, shown: (CardConfig) -> Boolean, stateless: Boolean): Double {
+        // The cards inside [card] have their state while [card] is on the page with its own.
+        val innerStateless = stateless || !shown(card)
         // A config the card's setConfig refuses is hui-error-card ([HaConfigErrors]), whose getCardSize is 1.
         if (HaConfigErrors.of(card) != null) return 1.0
-        return when (card.type) {
-            "vertical-stack" -> card.childCards.sumOf { of(it) }
-            "horizontal-stack" -> card.childCards.maxOfOrNull { of(it) } ?: 0.0
-            "conditional" -> card.childCards.firstOrNull()?.let { of(it) } ?: 1.0
-            // stack-in-card 0.2.0: its inner `${mode}-stack` card's size (vertical unless `mode: horizontal`).
-            "custom:stack-in-card" ->
-                if (raw.optString("mode", "vertical") == "horizontal") card.childCards.maxOfOrNull { of(it) } ?: 0.0
-                else card.childCards.sumOf { of(it) }
-            // vertical-stack-in-card 1.1.4: the sum of its cards' sizes, horizontal or not.
-            "custom:vertical-stack-in-card" -> card.childCards.sumOf { of(it) }
-            "grid" -> {
-                val cols = card.gridColumns()
-                val title = if (titled()) 1.0 else 0.0
-                if (raw.optBoolean("square", true)) {
-                    val rowHeight = when (cols) { 1 -> 5.0; 2 -> 3.0; 3 -> 2.0; else -> 1.0 }
-                    val n = card.childCards.size
-                    (if (n < cols) rowHeight else n.toDouble() / cols * rowHeight) + title
-                } else {
-                    title + card.childCards.chunked(cols).sumOf { row -> row.maxOf { of(it) } }
-                }
-            }
-            "iframe" -> 1 + (raw.optString("aspect_ratio", "").replace("%", "").ifEmpty { "50" }.toDoubleOrNull() ?: 50.0) / 25
-            // hui-entity-filter-card's setConfig makes its card as `{type: "entities", entities: [], ...config.card}`, and
-            // gives it the entities that pass the filter only once it's on the page: HA's layouts weigh it empty.
-            "entity-filter" -> {
-                val inner = JSONObject().put("type", "entities").put("entities", JSONArray())
-                raw.optJSONObject("card")?.let { c -> c.keys().forEach { k -> inner.put(k, c.get(k)) } }
-                size(LovelaceParser.parseCard(inner), state, nested)
-            }
-            in MUSHROOM_BASE_CARDS -> mushroomSize(card, if (nested) null else state(card), stateless = nested).toDouble()
-            "custom:mushroom-template-card" -> mushroomTemplateSize(raw).toDouble()
-            // A custom card an island drew: its own getCardSize, as HA asks it ([IslandCardSizes]).
-            else -> dev.glassworks.engine.vitro.compat.IslandCardSizes.size(raw) ?: intSize(card).toDouble()
-        }
+        val masonry = CardSpecs[card.type]?.masonry
+        // The type's own answer from the state or the cards inside (a stack, the grid, a Mushroom card, ...): an
+        // island's recorded size never replaces it.
+        if (masonry is MasonrySize.Live) return masonry.size(LiveSizeProbe(card, state, shown, stateless, innerStateless))
+        // A custom card an island drew: its own getCardSize, as HA asks it ([IslandCardSizes]); else the type's answer
+        // from its config, 1 for a type that has none.
+        return dev.glassworks.engine.vitro.compat.IslandCardSizes.size(card.raw)
+            ?: ((masonry as? MasonrySize.Static)?.size?.invoke(SizeProbe(card)) ?: 1).toDouble()
     }
 
     /**
      * `MushroomBaseCard.getCardSize`: 1, one more for the vertical layout, one more for a row of controls (not in the
-     * horizontal layout, nor when they collapse). [stateless]: the card has no state object yet ([size]'s `nested`).
+     * horizontal layout, nor when they collapse). [stateless]: the card has no state object ([size]'s `stateless`).
      */
     private fun mushroomSize(card: CardConfig, s: EntityState?, stateless: Boolean): Int {
         val raw = card.raw
@@ -1483,59 +1423,35 @@ object HaCardSize {
         return raw.optBoolean("show_header_toggle", false)
     }
 
-    private fun intSize(card: CardConfig): Int {
-        val raw = card.raw
+    /** What a [MasonrySize.Static] reads: the config of [card]. */
+    internal class SizeProbe(val card: CardConfig) {
+        val raw: JSONObject = card.raw
         fun has(key: String) = raw.has(key) && !raw.isNull(key)
         fun titled() = card.title != null
         fun headerFooter() = (if (has("header")) 3 else 0) + (if (has("footer")) 3 else 0)
-        return when (card.type) {
-            // hui-entities-card's getCardSize: 2 for a title or the header toggle, its rows (at least 1), the header and
-            // footer's.
-            "entities" -> {
-                val rows = raw.optJSONArray("entities")?.length() ?: 0
-                (if (raw.optString("title").isNotEmpty() || showHeaderToggle(raw)) 2 else 0) + rows.coerceAtLeast(1) + headerFooter()
-            }
-            // hui-tile-card's getCardSize: 1, one more when vertical, and the feature rows below the info.
-            // Without an entity, hui-error-card's 1.
-            "tile" -> if (card.entity == null) 1 else 1 + (if (raw.optBoolean("vertical", false)) 1 else 0) +
-                dev.glassworks.engine.vitro.ui.HaGridSize.tileFeatureLayout(raw).second
-            "area" -> {
-                val compact = raw.optString("display_type", "picture") == "compact"
-                val features = raw.optJSONArray("features")?.length() ?: 0
-                1 + (if (compact) (if (raw.optBoolean("vertical", false)) 1 else 0) else 2) + features
-            }
-            "glance" -> {
-                val lines = listOf("show_icon", "show_name", "show_state").count { raw.optBoolean(it, true) }
-                val rows = Math.ceil(card.entities().size / raw.optInt("columns", 5).coerceAtLeast(1).toDouble()).toInt()
-                (if (titled()) 2 else 0) + lines * rows
-            }
-            "button", "entity-button" -> (if (raw.optBoolean("show_icon", true)) 4 else 0) + (if (raw.optBoolean("show_name", true)) 1 else 0)
-            // button-card's getCardSize: its `card_size`, 3 by default.
-            "custom:button-card" -> (raw.opt("card_size") as? Number)?.toInt()?.takeIf { it > 0 } ?: 3
-            "markdown" -> if (raw.has("card_size")) raw.optInt("card_size", 1)
-                else Math.round(raw.optString("content", "").split("\n").size / 2.0).toInt() + (if (titled()) 1 else 0)
-            "entity", "statistic" -> 2 + (if (has("footer")) 3 else 0)
-            "sensor" -> 2 + (if (raw.optString("graph") == "line") 3 else 0)
-            "heading", "error", "section" -> 1
-            // `title ? 2 : 0 + 2 * n`: HA's precedence, a titled history graph weighs 2 whatever it shows.
-            "history-graph" -> if (titled()) 2 else 2 * (raw.optJSONArray("entities")?.length() ?: 0).coerceAtLeast(1)
-            "statistics-graph" -> 5 + (if (titled()) 2 else 0) +
-                (if (!raw.optBoolean("hide_legend", false)) raw.optJSONArray("entities")?.length() ?: 0 else 0)
-            "gauge", "picture-elements" -> 4
-            "thermostat", "humidifier" -> 7
-            "light", "picture" -> 5
-            "media-control", "picture-entity", "picture-glance", "plant-status" -> 3
-            "calendar" -> 12
-            "logbook" -> 9 + (if (titled()) 1 else 0)
-            "todo-list", "shopping-list" -> (if (titled()) 2 else 0) + 3
-            // Sized before its first update, when it can't know the code format yet.
-            "alarm-panel" -> 10
-            "clock" -> if (raw.optString("clock_size") == "small") 1 else 2
-            "date" -> if (raw.optString("date_size") in setOf("medium", "large")) 2 else 1
-            "alert", "shortcut", "toggle-group" -> if (raw.optBoolean("vertical", false)) 2 else 1
-            "weather-forecast" -> 1 + (if (raw.opt("show_current") != false) 1 else 0) + (if (raw.opt("show_forecast") != false) 1 else 0) +
-                (if (raw.optString("forecast_type") == "daily") 1 else 0)
-            else -> 1
-        }
+        fun showHeaderToggle(raw: JSONObject): Boolean = HaCardSize.showHeaderToggle(raw)
     }
+
+    /**
+     * What a [MasonrySize.Live] reads: [size]'s parameters, for [card]. [innerStateless] is worked out by [size] before
+     * its own checks, as it always was.
+     */
+    internal class LiveSizeProbe(
+        val card: CardConfig,
+        val state: (CardConfig) -> EntityState?,
+        val shown: (CardConfig) -> Boolean,
+        val stateless: Boolean,
+        val innerStateless: Boolean,
+    ) {
+        val raw: JSONObject = card.raw
+        fun of(c: CardConfig): Double = HaCardSize.size(c, state, shown, innerStateless)
+        fun has(key: String) = raw.has(key) && !raw.isNull(key)
+        fun titled() = card.title != null
+        fun headerFooter() = (if (has("header")) 3 else 0) + (if (has("footer")) 3 else 0)
+        fun size(card: CardConfig, state: (CardConfig) -> EntityState?, shown: (CardConfig) -> Boolean, stateless: Boolean): Double =
+            HaCardSize.size(card, state, shown, stateless)
+        fun mushroomSize(card: CardConfig, s: EntityState?, stateless: Boolean): Int = HaCardSize.mushroomSize(card, s, stateless)
+        fun mushroomTemplateSize(raw: JSONObject): Int = HaCardSize.mushroomTemplateSize(raw)
+    }
+
 }

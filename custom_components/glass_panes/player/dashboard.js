@@ -1,4 +1,4 @@
-// ha_dashboard: a Home Assistant (Lovelace) dashboard view shown inside a pane, next to Glass Panes widgets or filling the whole pane.
+// ha_dashboard and ha_card: a Home Assistant (Lovelace) dashboard view, or one card from it, shown inside a pane next to Glass Panes widgets.
 //
 // How it works: the view is Home Assistant's own frontend in an <iframe> from the same address the player came from, so every
 // Lovelace card (built-in and HACS) draws exactly as it does in a browser. It is NOT a copy of the cards.
@@ -126,8 +126,21 @@ export class FitSearch {
   }
 }
 
-/** How tall the dashboard view in the frame wants to be, in the frame's CSS pixels (-1 before it is there). */
-function viewHeight(frame) {
+/** ha_card's panel view in the frame and the one card in it ({view, card}), or null before they are there. */
+function panelCard(frame) {
+  let doc;
+  try { doc = frame.contentDocument; } catch (e) { return null; }
+  const view = doc && deepFind(doc, 'hui-panel-view');
+  const card = view && [...(view.shadowRoot ? view.shadowRoot.children : []), ...view.children].find((k) => k.localName !== 'style');
+  return card ? { view, card } : null;
+}
+
+/**
+ * How tall the dashboard view in the frame wants to be, in the frame's CSS pixels (-1 before it is there). For ha_card (`one`) the
+ * card itself: its panel view is at least as tall as the frame, so only the card says whether it is cut off.
+ */
+function viewHeight(frame, one) {
+  if (one) { const pc = panelCard(frame); return pc ? pc.card.getBoundingClientRect().height : -1; }
   let doc;
   try { doc = frame.contentDocument; } catch (e) { return -1; }
   const root = doc && deepFind(doc, 'hui-root');
@@ -171,17 +184,73 @@ export function ha_dashboard(ctx) {
   ctx.root.classList.add('gp-dash');
   if (!path) { note(ctx, 'Home Assistant dashboard: pick a dashboard view for this widget.'); return; }
   if (!PATH.test(path)) { note(ctx, 'Home Assistant dashboard: "' + path + '" is not a dashboard address (like lovelace/0 or dashboard-mirror/kitchen).'); return; }
+  if (canFrame(ctx, o, 'Home Assistant dashboard', path)) showView(ctx, path, o);
+}
 
+// ---------------------------------------------------------------- ha_card: one card from the person's own dashboards
+
+export const CARDS_DASHBOARD = 'glass-panes-cards';
+
+/** The card's view in the cards dashboard: the same as cards_dashboard.view_path in the integration (a test keeps them equal). */
+export function cardView(paneId, widgetId) {
+  return (String(paneId) + '--' + String(widgetId)).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/** A card's name for people: "Mushroom entity card" for custom:mushroom-entity-card, "Entities" for entities. */
+export function cardName(card) {
+  const t = String((card && card.type) || '').replace(/^custom:/, '').replace(/[-_]+/g, ' ').trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) + (/\bcard\b/i.test(t) || !/^custom:/.test(card.type) ? '' : ' card') : 'Card';
+}
+
+/**
+ * ha_card. On a display: the card's own view in the cards dashboard (the integration writes one panel view per card there, see
+ * cards_dashboard.py), shown like a dashboard widget, so Home Assistant draws it with the person's HACS resources, theme and
+ * card-mod. In the builder (inside Home Assistant's frontend): the card drawn straight in the preview with the frontend's own
+ * card helpers, so a change shows before the pane is saved (button-card templates only apply on the display).
+ */
+export function ha_card(ctx) {
+  const o = { hide_header: true, ...(ctx.opts || {}), fit: (ctx.opts || {}).fit !== false };
+  const card = o.card && typeof o.card === 'object' ? o.card : null;
+  ctx.root.classList.add('gp-dash');
+  if (!card || !card.type) { note(ctx, 'Home Assistant card: pick a card from a dashboard, or paste one.'); return; }
+  const data = ctx.data || {};
+  if (data.sameOriginFrontend && data.hass && typeof window.loadCardHelpers === 'function') { drawCard(ctx, card, data); return; }
+  if (canFrame(ctx, o, 'Home Assistant card', cardName(card))) showView(ctx, CARDS_DASHBOARD + '/' + cardView(ctx.paneId, ctx.widgetId), o, true);
+}
+
+function drawCard(ctx, card, data) {
+  let el = null;
+  window.loadCardHelpers().then((helpers) => {
+    if (!ctx.alive()) return;
+    el = helpers.createCardElement(card);             // an unknown custom card comes back as Home Assistant's own error card
+    el.hass = data.hass;
+    el.style.cssText = 'display:block;width:100%';
+    ctx.root.appendChild(el);
+  }).catch((e) => note(ctx, 'Home Assistant card: could not draw it here (' + ((e && e.message) || e) + ').'));
+  ctx.every(1000, () => { if (el && data.hass && el.hass !== data.hass) el.hass = data.hass; });   // the builder hands in a new hass on every change
+}
+
+/** Whether this player can show a Home Assistant view in a frame; when not, says why on the widget. */
+function canFrame(ctx, o, what, name) {
   const data = ctx.data || {};
   if (!data.sameOriginFrontend && typeof data.getToken === 'function') {   // the player on a display
     const r = displayLogin(data, o.dark !== false);
-    if (r === 'other_origin') { note(ctx, 'Home Assistant dashboard: only works when the player is opened from Home Assistant itself.'); return; }
-    if (r === 'no_login') { note(ctx, 'Home Assistant dashboard: this display has no login yet.'); return; }
-  } else if (!data.sameOriginFrontend) {                             // demo data (the builder's demo mode, the test harness)
-    note(ctx, 'Home Assistant dashboard: ' + path + ' (shows live in the builder with live data, and on the mirror)');
-    return;
+    if (r === 'other_origin') { note(ctx, what + ': only works when the player is opened from Home Assistant itself.'); return false; }
+    if (r === 'no_login') { note(ctx, what + ': this display has no login yet.'); return false; }
+    return true;
   }
+  if (!data.sameOriginFrontend) {                                    // demo data (the builder's demo mode, the test harness)
+    note(ctx, what + ': ' + name + ' (shows live in the builder with live data, and on the mirror)');
+    return false;
+  }
+  return true;
+}
 
+// `one`: ha_card's single card. A card that keeps its shape (a square button-card) is as tall in the box at any zoom, so when even the
+// smallest zoom cuts it off, the card is made narrower instead (centred), until it fits or is a third of the box wide.
+const reloadedOnce = new Set();      // views reloaded for coming up light (below), once per page load of the player, not per pane show
+
+function showView(ctx, path, o, one = false) {
   const fit = o.fit === true;
   let zoom = Math.min(Math.max(Number(o.zoom) || (fit ? 2 : 1), 0.5), 2);
   const maxZoom = zoom;
@@ -190,7 +259,7 @@ export function ha_dashboard(ctx) {
   frame.className = 'gp-dash-frame';
   frame.setAttribute('allowtransparency', 'true');
   frame.setAttribute('referrerpolicy', 'same-origin');
-  frame.title = 'Home Assistant dashboard ' + path;
+  frame.title = 'Home Assistant ' + path;
   // the frontend lays itself out for the frame's own size; zoom draws it bigger or smaller inside the same box
   frame.style.cssText = 'border:0;background:transparent;position:absolute;left:0;top:0;transform-origin:0 0;opacity:0;transition:opacity .6s';
   const size = (z) => {
@@ -206,34 +275,72 @@ export function ha_dashboard(ctx) {
 
   // the frontend builds itself over a few seconds after "load" and rebuilds parts when the view changes, so keep dressing it
   // (a full search of the frontend's shadow roots is not free on the mirror, so once dressed only a quick look at the same element)
-  let shown = false, dressedRoot = null;
+  let shown = false, shownAt = 0, dressedRoot = null;
   const tick = () => {
     if (!ctx.alive()) return;
+    // Home Assistant marks its page dark or light (meta color-scheme); a frame whose scheme differs from ours is drawn on an opaque
+    // backdrop (a dark grey band under the cards), so the frame takes the page's own scheme
+    // A brand-new display login's first page load can come up following the system instead of dark (seen on HA 2026.10 with several
+    // frames starting at once: the frontend settles its theme settings with Home Assistant after it has drawn); a reload, once, has it.
+    let scheme = '';
+    try { const m = frame.contentDocument.querySelector('meta[name="color-scheme"]'); scheme = (m && m.content) || ''; } catch (e) { /* not there yet */ }
+    if (scheme && frame.style.colorScheme !== scheme) frame.style.colorScheme = scheme;
+    if (shown && o.dark !== false && !o.theme && scheme && scheme !== 'dark' && Date.now() - shownAt > 4000 && !reloadedOnce.has(path)) {
+      reloadedOnce.add(path);
+      shown = false; dressedRoot = null; frame.style.transition = 'opacity .6s'; frame.style.opacity = '0';   // fade in again once dressed
+      try { frame.contentWindow.location.reload(); } catch (e) { /* gone */ }
+      return;
+    }
     if (dressedRoot && dressedRoot.isConnected && dressedRoot.shadowRoot && dressedRoot.shadowRoot.getElementById('gp-root')) return;
     const ready = dress(frame, o);
     if (ready && (o.hide_header !== false || o.transparent !== false)) { try { dressedRoot = deepFind(frame.contentDocument, 'hui-root'); } catch (e) { dressedRoot = null; } }
     if (ready && !shown) {
-      shown = true; frame.style.opacity = '1';
+      shown = true; shownAt = Date.now(); frame.style.opacity = '1';
       // once faded in, no transition is left on the frame: a browser may keep an animated element as a picture at its old scale
       setTimeout(() => { frame.style.transition = 'none'; }, 700);
     }
   };
-  frame.addEventListener('load', tick);
+  frame.addEventListener('load', () => {
+    // Home Assistant answers a dashboard address it doesn't have with a bare "404: Not Found" page: say why in words instead
+    let missing = false;
+    try { const d = frame.contentDocument; missing = !!d && !d.querySelector('home-assistant') && /^\s*404/.test(d.body ? d.body.textContent : ''); } catch (e) { /* not ours */ }
+    if (missing) {
+      frame.remove();
+      note(ctx, one ? 'Home Assistant card: the cards dashboard is not set up. In the builder, select this widget and press Set up cards.'
+        : 'Home Assistant dashboard: Home Assistant has no dashboard at ' + path.split('/')[0] + '.');
+      return;
+    }
+    tick();
+  });
   ctx.every(1000, tick);
 
   // fit: once the cards are there, find the largest zoom at which the whole view fits the box; again every 10 minutes (cards grow)
   if (fit) {
-    let search = null, settledAt = 0, startAt = Date.now() + 2500;
+    let search = null, settledAt = 0, startAt = Date.now() + 2500, narrow = 1, narrowFrom = 0, gaveUp = false, narrowView = null, narrowAt = 1;
+    const narrowTo = (pc, f) => {
+      pc.view.style.maxWidth = f < 1 ? (f * 100).toFixed(1) + '%' : ''; pc.view.style.margin = f < 1 ? '0 auto' : '';
+      narrowView = pc.view; narrowAt = f;
+    };
     ctx.every(1000, () => {
       if (!ctx.alive() || !shown) return;
       const now = Date.now();
+      const pc = one && panelCard(frame);
+      if (pc && (pc.view !== narrowView || narrowAt !== narrow)) narrowTo(pc, narrow);   // a rebuilt view starts at full width
       if (!search) {
         if (now < startAt || (settledAt && now - settledAt < 600000)) return;
+        if (settledAt) { narrowFrom = 0; gaveUp = false; }   // the 10-minute look again may narrow further (kept narrow: no cut-off flash)
         search = new FitSearch(maxZoom, h);
       }
-      const hCss = viewHeight(frame);
+      const hCss = viewHeight(frame, one);
       if (hCss <= 0) return;
       const next = search.next(zoom, hCss * zoom);
+      if (search.done && pc && !gaveUp) {
+        const tall = hCss * zoom, again = () => { search = null; settledAt = 0; startAt = now + 1000; };
+        if (narrowFrom && tall >= narrowFrom - 1) { gaveUp = true; narrow = 1; narrowTo(pc, 1); again(); return; }   // narrower made it no shorter (words wrap)
+        if (narrow > 0.34 && next <= search.minZoom + 0.005 && tall > h + 1) {
+          narrowFrom = tall; narrow = Math.max(0.33, narrow * h / tall * 0.98); narrowTo(pc, narrow); again(); return;
+        }
+      }
       if (search.done) {
         // even at the smallest zoom the view is taller than the box: say so (the builder shows a hint on the widget)
         const short = next <= search.minZoom + 0.005 && hCss * zoom > h + 1;

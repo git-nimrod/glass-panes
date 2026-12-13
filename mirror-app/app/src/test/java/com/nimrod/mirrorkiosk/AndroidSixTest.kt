@@ -8,22 +8,27 @@ import java.io.File
 /**
  * The mirror runs Android 6 (API 23). These unit tests run on a desktop Java, which has classes Android 6 lacks, so a call to one
  * passes here and crashes on the mirror (Nov 29: the radar map's java.time.Instant crashed the app at every radar refresh and showed
- * no rain). Lint isn't run on builds, so this reads the app's own sources for the ones that have bitten or are easy to reach for.
+ * no rain). Since Dec 11 the build desugars Java's library (java.time, streams, Optional, java.util.function work on Android 6, as
+ * Glassworks builds Vitro), so this checks that desugaring stays on, and reads the sources for what desugaring does not cover.
  */
 class AndroidSixTest {
     private val banned = mapOf(
-        "java.time." to "java.time is API 26+: use java.text.SimpleDateFormat / java.util.Calendar",
-        "java.util.stream" to "streams are API 24+: use Kotlin's collection functions",
-        "java.util.Optional" to "Optional is API 24+",
-        "java.util.function." to "java.util.function is API 24+: use Kotlin lambdas",
+        "ConcurrentHashMap.newKeySet" to "newKeySet is API 24+: use Collections.newSetFromMap(ConcurrentHashMap())",
+        "Map.Entry.comparingByKey" to "API 24+",
     )
 
+    @Test fun javaTimeAndStreamsAreDesugared() {
+        val gradle = File("build.gradle.kts").readText()
+        assertTrue("isCoreLibraryDesugaringEnabled = true is in app/build.gradle.kts", "isCoreLibraryDesugaringEnabled = true" in gradle)
+        assertTrue("desugar_jdk_libs is a coreLibraryDesugaring dependency", Regex("coreLibraryDesugaring\\(\"com\\.android\\.tools:desugar_jdk_libs:").containsMatchIn(gradle))
+    }
+
     @Test fun nothingAndroidSixLacks() {
-        val roots = listOf(File("src/main/java"), File("../vitro/src/main/java")).filter { it.isDirectory }
+        val roots = listOf(File("src/main/java"), File("../vitro/src/main/java"), File("../sendspin/src/main/java")).filter { it.isDirectory }
         assertTrue("the app's sources are where the test expects them", roots.isNotEmpty())
         val found = roots.flatMap { root -> root.walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java") }.toList() }
             .flatMap { f -> f.readLines().withIndex().flatMap { (i, line) ->
-                val code = line.substringBefore("//")
+                val code = line.substringBefore("//").takeUnless { it.trimStart().startsWith("*") }.orEmpty()   // not comments
                 banned.filterKeys { it in code }.map { (k, why) -> "${f.name}:${i + 1} uses $k ($why)" }
             } }
         assertEquals("", found.joinToString("\n"))
@@ -38,11 +43,6 @@ class AndroidSixTest {
 
     @Test fun radarScanTimesReadLikeNoaasListing() {
         assertEquals("2026-11-29T16:16:09Z", com.nimrod.mirrorkiosk.pane.PaneRadarMap.scanTime(1795968969000L))
-        // Home Assistant's media position time, read without java.time (Vitro's media cards)
-        assertEquals(1795968969123L, dev.glassworks.engine.vitro.cards.haTimeMs("2026-11-29T16:16:09.123456+00:00"))
-        assertEquals(1795968969000L, dev.glassworks.engine.vitro.cards.haTimeMs("2026-11-29T10:16:09-06:00"))
-        assertEquals(1795968969000L, dev.glassworks.engine.vitro.cards.haTimeMs("2026-11-29T16:16:09Z"))
-        assertEquals(null, dev.glassworks.engine.vitro.cards.haTimeMs("yesterday"))
         // and back: the listing's own times parse to the same instant
         assertEquals(listOf(1795968969000L), com.nimrod.mirrorkiosk.pane.PaneRadarMap.scanTimes(
             "<Dimension name=\"time\" default=\"2026-11-29T16:16:09Z\">2026-11-29T16:16:09Z<"))

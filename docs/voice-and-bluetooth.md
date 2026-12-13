@@ -95,6 +95,18 @@ Open the **Voice** switch (click it on the device page), then expand **Attribute
 
 Switching **Wake word** on makes Home Assistant reconnect to the mirror, so the **Wake word** choice can take a few seconds to appear.
 
+#### Your own wake word (Android app 1.3.0 and later)
+
+You can add one wake phrase of your own, such as "Mirror mirror", next to the three built-in ones.
+
+1. Train a [microWakeWord](https://github.com/OHF-Voice/micro-wake-word) model for your phrase. A trainer gives you two files: the model (`.tflite`) and its settings (`.json`, the format ESPHome's `micro_wake_word` uses).
+   - On an Apple Silicon Mac: [microWakeWord-Trainer-AppleSilicon](https://github.com/TaterTotterson/microWakeWord-Trainer-AppleSilicon).
+   - With an NVIDIA graphics card: [microWakeWord-Trainer-Nvidia-Docker](https://github.com/TaterTotterson/microWakeWord-Trainer-Nvidia-Docker).
+2. In the builder, open the mirror's settings. Under **Speaker and voice**, open **Fine-tune**, and next to **Your own wake word** choose **Add…**. Pick both files together.
+3. The mirror checks that the model runs and keeps it. Home Assistant reconnects to the mirror, and your phrase appears in the ESPHome device's **Wake word** choice. Choose it there.
+
+Keep the phrase to two to four syllables ("Hey Mirror", "Mirror mirror"). The models listen to about 1.5 seconds of sound at a time, so a long phrase such as "Mirror mirror on the wall" does not fit. Adding another wake word replaces the first. **Remove** takes it away, and a mirror listening for it goes back to Okay Nabu.
+
 ### 6. Start a conversation from Home Assistant (no wake word needed)
 
 Home Assistant can make the mirror speak first and then listen for the answer. This works with or without the wake word, for example from an automation that runs when someone walks up to the mirror.
@@ -131,6 +143,8 @@ The mirror never uses its microphone without a sign on the screen. No pane can h
 On the 2AO mirror, a full-screen video plays above everything else, so during a video the app shows **Listening…** or **Thinking…** as a short system message instead.
 
 The answer plays on the mirror's speaker at the volume Home Assistant set for it. While the answer plays, and for about 1.5 seconds after, the mirror does not listen for the wake word, so it doesn't wake itself.
+
+**Wake chime:** when the mirror hears the wake word it plays a short two-tone chime, so you know it is listening. The chime is made and played on the mirror itself, not through Home Assistant, and it does not play for follow-up questions. The microphone ignores the first half second, so speak after the chime. To turn it off, switch off the mirror's **Wake chime** (Linux kiosk 0.1.4).
 
 **Follow-up questions:** if the assistant asks you something back, the mirror listens again when the answer finishes, without the wake word.
 
@@ -224,7 +238,7 @@ The mirror listens for at most 15 seconds per conversation. Once Home Assistant 
 ### Both boards
 
 - **The Bluetooth proxy is passive.** It passes on what it hears but cannot connect to Bluetooth devices, so a device that has to be connected to before it can be read or controlled needs another proxy (for example an ESP32 running ESPHome).
-- **Three wake phrases only:** Okay Nabu, Hey Jarvis and Hey Mycroft. Custom wake words are not supported.
+- **Three wake phrases built in:** Okay Nabu, Hey Jarvis and Hey Mycroft. The Android app (1.3.0 and later) also takes one wake word of your own; see [Your own wake word](#your-own-wake-word-android-app-130-and-later).
 - **The wake word uses processor time all the time it is on.** The `cpu_ms_per_second` attribute shows how much.
 - **One Home Assistant per mirror.**
 
@@ -236,7 +250,11 @@ The mirror listens for at most 15 seconds per conversation. Once Home Assistant 
 ### VPY mirror (Mirror 1.1, Linux)
 
 - **Voice and the wake word are built but still in testing.**
-- **The wake word needs one extra library** that Debian does not package. Over SSH on the mirror, run:
+- **The wake word needs one extra library** that Debian does not package. Debian 13 also leaves out `pip`, the tool that installs it, so add that first. Over SSH on the mirror, run:
+
+  ```bash
+  sudo apt install -y python3-pip
+  ```
 
   ```bash
   sudo pip install --break-system-packages pymicro-wakeword

@@ -47,7 +47,14 @@ object MdiIcons {
      */
     private const val CATALOG_ASSET_PACKAGED = "vitro-mdi.tsv"
 
-    private val cache = ConcurrentHashMap<String, Path>()
+    /**
+     * Parsed glyphs by name, least recently drawn first. Only names that have a glyph of their own: an unknown one
+     * draws the shared fallback ([pathFor]), so a template naming a new icon on every state adds nothing here.
+     */
+    private val cache = object : LinkedHashMap<String, Path>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Path>): Boolean = size > GLYPH_CACHE_MAX
+    }
+    private const val GLYPH_CACHE_MAX = 1024
     private val registered = ConcurrentHashMap<String, String>()
 
     @Volatile private var assets: AssetManager? = null
@@ -96,7 +103,7 @@ object MdiIcons {
             catalog = loaded
             catalogTried = true
         }
-        cache.clear()
+        synchronized(cache) { cache.clear() }
     }
 
     /** How many icons the bundled catalog holds (0 until it is loaded or when there is none). */
@@ -120,7 +127,7 @@ object MdiIcons {
             }
             catalog = loaded
             catalogTried = true
-            if (loaded != null) cache.clear() // drop built-in glyphs parsed before the official ones arrived
+            if (loaded != null) synchronized(cache) { cache.clear() } // drop built-in glyphs parsed before the official ones arrived
             loading = false
         }
         redrawWaitingViews()
@@ -138,7 +145,10 @@ object MdiIcons {
     private fun redrawWaitingViews() {
         val views = synchronized(waitingViews) { waitingViews.toList().also { waitingViews.clear() } }
         if (views.isEmpty()) return
-        android.os.Handler(android.os.Looper.getMainLooper()).post { views.forEach { it.reloadIcon() } }
+        // Each icon's card guards its own reload ([runGuarded]): one that throws never stops the rest, or the app.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            views.forEach { v -> (v as? android.view.View)?.runGuarded("update") { v.reloadIcon() } ?: v.reloadIcon() }
+        }
     }
 
     private fun parseCatalog(input: InputStream): Catalog {
@@ -249,6 +259,9 @@ object MdiIcons {
             "siren" -> "mdi:bullhorn"
             // No icons.json in core: the frontend's FALLBACK_DOMAIN_ICONS.
             "alert" -> "mdi:alert"
+            "group" -> "mdi:google-circles-communities"
+            "remote" -> "mdi:remote"
+            "event" -> "mdi:eye-check"
             "update" -> if (st == "off") "mdi:package" else "mdi:package-up"
             "valve" -> when (st) { "closed" -> "mdi:valve-closed"; "closing", "opening" -> "mdi:valve"; else -> "mdi:valve-open" }
             "binary_sensor" -> {
@@ -315,12 +328,12 @@ object MdiIcons {
     fun pathDataFor(name: String): String = pathDataOrNull(name) ?: pathDataOrNull("home") ?: PATHS.getValue("home")
 
     /**
-     * The path data for [name], or null when no source knows it. [register]ed glyphs win, then the official
-     * catalog, then the built-in set.
+     * The path data for [name], or null when no source knows it. [register]ed glyphs win, then the icons HA's
+     * `ha-icon` draws in place of MDI's ([HaBrandIcons]), then the official catalog, then the built-in set.
      */
     fun pathDataOrNull(name: String): String? {
         val key = keyOf(name)
-        return registered[key] ?: catalog()?.get(key) ?: PATHS[key]
+        return registered[key] ?: HaBrandIcons.PATHS[key] ?: catalog()?.get(key) ?: PATHS[key]
     }
 
     /** True when [name] (with or without `mdi:`/`hass:`) has a glyph, so callers can fall back before drawing `home`. */
@@ -329,6 +342,7 @@ object MdiIcons {
     /** Every icon name Vitro can draw: the built-in set, the official catalog when loaded, and anything [register]ed. */
     fun names(): Set<String> {
         val out = LinkedHashSet<String>(PATHS.keys)
+        out += HaBrandIcons.PATHS.keys
         catalog(warmUp = true)?.index?.keys?.let(out::addAll)
         out += registered.keys
         return out
@@ -342,29 +356,35 @@ object MdiIcons {
         val key = keyOf(name)
         require(key.isNotEmpty()) { "icon name is empty" }
         registered[key] = pathData
-        cache.remove(key)
+        synchronized(cache) { cache.remove(key) }
     }
 
     fun pathFor(name: String): Path {
         val key = keyOf(name)
-        cache[key]?.let { return it }
-        val reg = registered[key]
+        synchronized(cache) { cache[key] }?.let { return it }
+        // HA's own logos stand in for MDI's glyphs, as `ha-icon` draws them ([HaBrandIcons]), like a registered one.
+        val reg = registered[key] ?: HaBrandIcons.PATHS[key]
+        val brand = registered[key] == null && reg != null
         val pendingCatalog = loading
         // The same order as the island's lookup: registered, the catalog's own glyph, the built-in one, and only then
         // the catalog's home (a catalog without `thermometer` must not turn a built-in thermometer into a house).
         val catalog = if (reg == null) catalog() else null
         val exact = catalog?.get(key)
         val builtIn = if (reg == null && exact == null) PATHS[key] else null
-        val official = exact ?: if (reg == null && builtIn == null) catalog?.get("home") else null
+        // A name with no glyph anywhere draws home, as the island does: the one home glyph, cached under its own
+        // name, never a copy cached under each unknown name (or a malformed one).
+        if (reg == null && exact == null && builtIn == null && key != FALLBACK) return pathFor(FALLBACK)
+        val official = exact ?: if (reg == null && builtIn == null) catalog?.get(FALLBACK) else null
         // Official MDI glyphs use SVG's default non-zero fill; the hand-drawn built-ins rely on even-odd holes.
         val path = when {
+            brand -> parseSvgPath(reg!!, Path.FillType.WINDING)
             reg != null -> parseSvgPath(reg)
             official != null -> parseSvgPath(official, Path.FillType.WINDING)
-            else -> parseSvgPath(builtIn ?: PATHS.getValue("home"))
+            else -> parseSvgPath(builtIn ?: PATHS.getValue(FALLBACK))
         }
         // A stand-in drawn while the catalog loads isn't cached: the official glyph replaces it.
         if (pendingCatalog && reg == null && official == null) return path
-        return cache.putIfAbsent(key, path) ?: path
+        return synchronized(cache) { cache[key] ?: path.also { cache[key] = it } }
     }
 
     /**
@@ -401,6 +421,9 @@ object MdiIcons {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PlacedKey, Path>): Boolean = size > PLACED_MAX
     }
     private const val PLACED_MAX = 512
+
+    /** The glyph a name with none draws. */
+    private const val FALLBACK = "home"
 
     private fun keyOf(name: String): String = name.trim().lowercase().removePrefix("mdi:").removePrefix("hass:")
 
@@ -905,6 +928,15 @@ class MdiIconView(context: Context) : View(context), IconHost {
     var tintColor: Int = 0xFFFFFFFF.toInt()
         set(v) { if (field != v) { field = v; paint.color = v; invalidate() } }
 
+    /**
+     * The glyph's side in px when it isn't the box's (0: the box's smaller side), drawn centered with its origin floored
+     * to a whole px, as GeckoView places an `ha-svg-icon` of a fractional `--mdc-icon-size` in a flex box: Mushroom's
+     * 21 CSS px control icon is 31.5 device px at 1.5, at `floor((63 - 31.5) / 2)` = 15 in its 42 px button (device
+     * parity run 47610793206, `s-mushroom-lock-icon_type-none`: the glyph 0.71 px lower in a 31 px box).
+     */
+    var glyphPx: Float = 0f
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     /** A picture drawn instead of the glyph, filling the box (HA's weather pictures); [setIcon] clears it. */
     var picture: dev.glassworks.engine.vitro.cards.MdSvg? = null
         set(v) { if (field !== v) { field = v; invalidate() } }
@@ -934,9 +966,14 @@ class MdiIconView(context: Context) : View(context), IconHost {
     override fun onDraw(canvas: Canvas) {
         val availW = (width - paddingLeft - paddingRight).coerceAtLeast(1).toFloat()
         val availH = (height - paddingTop - paddingBottom).coerceAtLeast(1).toFloat()
-        val scale = minOf(availW, availH) / 24f
-        val dx = paddingLeft + (availW - 24f * scale) / 2f
-        val dy = paddingTop + (availH - 24f * scale) / 2f
+        val side = if (glyphPx > 0f) glyphPx else minOf(availW, availH)
+        val scale = side / 24f
+        var dx = paddingLeft + (availW - side) / 2f
+        var dy = paddingTop + (availH - side) / 2f
+        if (glyphPx > 0f) {
+            dx = kotlin.math.floor(dx)
+            dy = kotlin.math.floor(dy)
+        }
         picture?.let { pic ->
             val side = minOf(availW, availH)
             canvas.save()

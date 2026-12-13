@@ -1,0 +1,12 @@
+{
+  "glass_panes_set": 1,
+  "set": {
+    "name": "Front door",
+    "description": "The door camera live while someone is at the mirror, and whether the door is locked. Bind the doorbell or door camera and the lock.",
+    "author": "Lemon Glass Panes",
+    "widgets": [
+      { "id": "door", "type": "camera", "x": 0, "y": 0, "w": 520, "h": 320, "options": { "look": "rounded", "label": "Front door", "live": "presence" } },
+      { "id": "lock", "type": "entity_value", "x": 0, "y": 340, "w": 520, "h": 80, "style": { "size": 30 }, "options": { "look": "chip", "label": "Front door", "icon": "auto" } }
+    ]
+  }
+}

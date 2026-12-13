@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.HorizontalScrollView
@@ -26,12 +27,34 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 /**
+ * The vacuum's dialog ([MoreInfoVacuumView]) inside HA's 24 px `.content`, with cleaning by area as HA's child view of
+ * it ([VacuumCleanAreas], #1907).
+ */
+internal object MoreInfoVacuumPresenter : MoreInfoPresenter {
+    override val domains = setOf("vacuum")
+    override val padding = MoreInfoPadding.CONTENT
+
+    /** `more-info-vacuum`, cleaning by area included: only a custom more-info element is HA's. */
+    override fun handOff(entityId: String, state: EntityState?): String? = MoreInfoRoute.customUi(state)
+
+    override fun mount(host: MoreInfoHost, entityId: String, initial: EntityState?): MoreInfoBinding {
+        val view = MoreInfoVacuumView(host.ctx, entityId) { VacuumCleanAreas.open(host, entityId) }
+        MoreInfoFlex.mount(host, view)
+        return MoreInfoBinding(view::update)
+    }
+}
+
+/**
  * `more-info-vacuum` (HA 20261125.1): the state header (the vacuum's `status` when it reports one, the device's
  * battery at the time row's end), `ha-state-control-vacuum-status`'s robot, the command buttons the vacuum's
- * `supported_features` allow (start/pause, stop, return home, locate, clean spot) and the fan speed menu. Cleaning by
- * area is a view of its own the sheet doesn't draw: such a vacuum's dialog is HA's ([MoreInfoRoute]).
+ * `supported_features` allow (start/pause, stop, return home, locate, clean spot), the fan speed menu, and (frontend
+ * 20261125.5) with `CLEAN_AREA` the "Cleaning · By area" button beside it, which opens the clean-areas view ([onCleanAreas]).
  */
-internal class MoreInfoVacuumView(private val ctx: VitroCardContext, private val entityId: String) : LinearLayout(ctx.context) {
+internal class MoreInfoVacuumView(
+    private val ctx: VitroCardContext,
+    private val entityId: String,
+    private val onCleanAreas: () -> Unit = {},
+) : LinearLayout(ctx.context) {
     private val header = MoreInfoStateHeader(ctx)
     private val batteryText = cssText(ctx, 14f, ctx.theme.secondaryTextColor).apply { maxLines = 1 }
     private val batteryIcon = MdiIconView(ctx.context)
@@ -52,6 +75,7 @@ internal class MoreInfoVacuumView(private val ctx: VitroCardContext, private val
     private val group = LinearLayout(ctx.context).apply { orientation = HORIZONTAL }
     private val buttons = LinearLayout(ctx.context).apply { gravity = Gravity.CENTER }
     private val fanSpeed = HaControlSelectMenu(ctx, "mdi:fan", "")
+    private val cleanAreas = VacuumCleanAreasButton(ctx)
     private val selects = LinearLayout(ctx.context).apply { orientation = HORIZONTAL }
     private var built: Int? = null
 
@@ -59,15 +83,18 @@ internal class MoreInfoVacuumView(private val ctx: VitroCardContext, private val
         orientation = VERTICAL
         header.setAfterTime(battery)
         addView(header, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        // `.controls` (flex: 1): the robot and the buttons, centred between the header and the fan speed ([MoreInfoFlex]).
+        MoreInfoFlex.addGap(this)
         addView(status, LayoutParams(ctx.px(200f), ctx.px(200f)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         // .buttons: 8 px around the group, 12 px under the row.
         buttons.addView(group, LayoutParams(WRAP_CONTENT, ctx.px(48f)).apply { setMargins(ctx.px(8f), ctx.px(8f), ctx.px(8f), ctx.px(8f)) })
         addView(buttons, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = ctx.px(12f) })
-        startPause.setOnClickListener { startOrPause() }
-        stop.setOnClickListener { call("stop") }
-        home.setOnClickListener { call("return_to_base") }
-        locate.setOnClickListener { call("locate") }
-        spot.setOnClickListener { call("clean_spot") }
+        MoreInfoFlex.addGap(this)
+        startPause.setOnGuardedClick { startOrPause() }
+        stop.setOnGuardedClick { call("stop") }
+        home.setOnGuardedClick { call("return_to_base") }
+        locate.setOnGuardedClick { call("locate") }
+        spot.setOnGuardedClick { call("clean_spot") }
         fanSpeed.onPick = { speed ->
             val s = ctx.store[entityId]
             if (s?.attributes?.get("fan_speed") != speed) {
@@ -75,6 +102,8 @@ internal class MoreInfoVacuumView(private val ctx: VitroCardContext, private val
             }
         }
         selects.addView(fanSpeed, LayoutParams(WRAP_CONTENT, ctx.px(48f)))
+        cleanAreas.setOnGuardedClick { if (cleanAreas.isEnabled) onCleanAreas() }
+        selects.addView(cleanAreas, LayoutParams(WRAP_CONTENT, ctx.px(48f)))
         addView(selectContainer(ctx, selects))
     }
 
@@ -123,13 +152,18 @@ internal class MoreInfoVacuumView(private val ctx: VitroCardContext, private val
         val speeds = MoreInfoSheetLists.list(s, "fan_speed_list")
         val showFan = s.supports(VacuumFeatures.FAN_SPEED) && s?.attributes?.containsKey("fan_speed_list") == true
         fanSpeed.visibility = if (showFan) VISIBLE else GONE
-        (selects.parent as View).visibility = if (showFan) VISIBLE else GONE
+        val byArea = s.supports(VacuumFeatures.CLEAN_AREA)
+        cleanAreas.visibility = if (byArea) VISIBLE else GONE
+        cleanAreas.bind(enabled = !unavailable)
+        // The container's 12 px gap between the two.
+        (cleanAreas.layoutParams as LayoutParams).marginStart = if (showFan && byArea) ctx.px(12f) else 0
+        (selects.parent as View).visibility = if (showFan || byArea) VISIBLE else GONE
         if (showFan && s != null) {
             fanSpeed.setLabel(HaDisplay.attributeName(s, "fan_speed"))
             fanSpeed.bind(speeds.map { it to (HaDisplay.attributeLabel(s, "fan_speed", it) ?: it) }, s.attributes["fan_speed"]?.toString(), !unavailable)
         }
-        // .controls:not(:last-child) leaves 24 px above the menu, which only shows with one.
-        (buttons.layoutParams as LayoutParams).bottomMargin = ctx.px(if (showFan) 12f + 24f else 12f)
+        // .controls:not(:last-child) leaves 24 px above the menus, which only show with one.
+        (buttons.layoutParams as LayoutParams).bottomMargin = ctx.px(if (showFan || byArea) 12f + 24f else 12f)
     }
 
     /** The buttons the vacuum supports, 12 px apart; none at all, and the status is the controls' last child. */
@@ -145,9 +179,11 @@ internal class MoreInfoVacuumView(private val ctx: VitroCardContext, private val
         shown.forEachIndexed { i, b ->
             group.addView(b, LayoutParams(ctx.px(48f), ctx.px(48f)).apply { if (i > 0) marginStart = ctx.px(12f) })
         }
-        buttons.visibility = if (shown.isEmpty()) GONE else VISIBLE
+        // `hasAnyCommand` counts cleaning by area: its row is there, empty, for a vacuum with no other command.
+        val anyCommand = shown.isNotEmpty() || s.supports(VacuumFeatures.CLEAN_AREA)
+        buttons.visibility = if (anyCommand) VISIBLE else GONE
         // `.controls > *:not(:last-child)`: 24 px under the status when the buttons follow it.
-        (status.layoutParams as LayoutParams).bottomMargin = ctx.px(if (shown.isEmpty()) 0f else 24f)
+        (status.layoutParams as LayoutParams).bottomMargin = ctx.px(if (anyCommand) 24f else 0f)
     }
 
     /**
@@ -162,7 +198,9 @@ internal class MoreInfoVacuumView(private val ctx: VitroCardContext, private val
             val st = ctx.store[id]
             st != null && st.deviceClass == "battery" && st.domain in setOf("sensor", "binary_sensor")
         }?.let { ctx.store[it] }
-        if (level == null || (level.domain != "binary_sensor" && level.state.toDoubleOrNull() == null)) {
+        // "NaN" and "Infinity" parse, but aren't a level (HA's `isNaN` check): no battery, as for any other text.
+        val percent = level?.state?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        if (level == null || (level.domain != "binary_sensor" && percent == null)) {
             battery.visibility = GONE
             return
         }
@@ -172,7 +210,7 @@ internal class MoreInfoVacuumView(private val ctx: VitroCardContext, private val
             batteryText.visibility = GONE
         } else {
             batteryText.visibility = VISIBLE
-            batteryText.text = "${level.state.toDouble().roundToInt()}%"
+            batteryText.text = "${percent?.roundToInt()}%"
         }
         batteryIcon.setIcon(batteryIconName(level.state, charging?.state == "on"), ctx.theme.secondaryTextColor)
     }
@@ -182,7 +220,7 @@ internal class MoreInfoVacuumView(private val ctx: VitroCardContext, private val
 
         /** HA's `batteryLevelIcon(level, charging)`. */
         fun batteryIconName(level: String, charging: Boolean): String {
-            val v = level.toDoubleOrNull() ?: return when (level) {
+            val v = level.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return when (level) {
                 "off" -> "mdi:battery"
                 "on" -> "mdi:battery-alert"
                 else -> "mdi:battery-unknown"
@@ -210,15 +248,18 @@ internal object MoreInfoSheetLists {
  * query holds (`(hover: hover)`, or a window at least 600 × 501 px), else one row that scrolls sideways from the start,
  * running 24 px past the content's sides.
  */
-internal fun selectContainer(ctx: VitroCardContext, row: LinearLayout): View {
+internal fun selectContainer(ctx: VitroCardContext, row: ViewGroup): View {
     val cfg = ctx.context.resources.configuration
     val centred = !ctx.touch || (cfg.screenWidthDp >= 600 && cfg.screenHeightDp >= 501)
-    row.gravity = if (centred) Gravity.CENTER_HORIZONTAL else Gravity.START
+    (row as? LinearLayout)?.gravity = if (centred) Gravity.CENTER_HORIZONTAL else Gravity.START
+    (row as? SelectFlow)?.wraps = centred
     if (centred) {
         return LinearLayout(ctx.context).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            addView(row, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(row, LinearLayout.LayoutParams(if (row is SelectFlow) MATCH_PARENT else WRAP_CONTENT, WRAP_CONTENT))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+            // HA's bottom sheet never drags from it (`isSwipeLocked`).
+            setTag(com.nimrod.mirrorkiosk.R.id.vitro_sheet_swipe_locked, true)   // Glass Panes: the app's R (was dev.glassworks.engine.vitro.R)
         }
     }
     return HorizontalScrollView(ctx.context).apply {
@@ -227,9 +268,79 @@ internal fun selectContainer(ctx: VitroCardContext, row: LinearLayout): View {
         setPadding(ctx.px(24f), ctx.px(2f), ctx.px(24f), ctx.px(2f))
         addView(row, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     }.also { scroll ->
+        scroll.setTag(com.nimrod.mirrorkiosk.R.id.vitro_sheet_swipe_locked, true)   // Glass Panes: the app's R (was dev.glassworks.engine.vitro.R)
         // margin: -2px -24px.
         scroll.layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             setMargins(-ctx.px(24f), -ctx.px(2f), -ctx.px(24f), -ctx.px(2f))
+        }
+    }
+}
+
+/**
+ * `.controls-scroll` of `ha-more-info-control-select-container` for several menus: 12 px apart (`gap`). Where it
+ * [wraps] (HA's media query, [selectContainer]), its rows wrap and are centred, at most 450 px wide (300 with four
+ * menus), each menu 140 px wide with four or more (`.multiline`) and at most 140 with three; else one row that
+ * scrolls. Menus that are GONE take no place, as HA renders `nothing` for them.
+ */
+internal class SelectFlow(private val ctx: VitroCardContext) : ViewGroup(ctx.context) {
+    var wraps = true
+        set(value) {
+            field = value
+            requestLayout()
+        }
+    private val gap get() = ctx.px(12f)
+    private val rows = ArrayList<List<View>>()
+
+    private fun shown() = (0 until childCount).map { getChildAt(it) }.filter { it.visibility != GONE }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val kids = shown()
+        val n = kids.size
+        val avail = MeasureSpec.getSize(widthMeasureSpec)
+        val childSpec = when {
+            wraps && n >= 4 -> MeasureSpec.makeMeasureSpec(ctx.px(140f), MeasureSpec.EXACTLY)
+            wraps && n == 3 -> MeasureSpec.makeMeasureSpec(ctx.px(140f), MeasureSpec.AT_MOST)
+            else -> MeasureSpec.makeMeasureSpec(ctx.px(160f), MeasureSpec.AT_MOST)
+        }
+        val childH = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        // The container's width for each menu, whatever its own layout params say (`::slotted(*)`); its own height.
+        kids.forEach { it.measure(childSpec, getChildMeasureSpec(childH, 0, it.layoutParams.height)) }
+        rows.clear()
+        if (!wraps) {
+            rows += kids
+            val w = kids.sumOf { it.measuredWidth } + gap * (n - 1).coerceAtLeast(0)
+            setMeasuredDimension(w, kids.maxOfOrNull { it.measuredHeight } ?: 0)
+            return
+        }
+        val max = minOf(avail.takeIf { it > 0 } ?: Int.MAX_VALUE, ctx.px(if (n == 4) 300f else 450f))
+        var row = ArrayList<View>()
+        var used = 0
+        for (k in kids) {
+            val add = if (row.isEmpty()) k.measuredWidth else gap + k.measuredWidth
+            if (row.isNotEmpty() && used + add > max) {
+                rows += row
+                row = ArrayList()
+                used = 0
+            }
+            used += if (row.isEmpty()) k.measuredWidth else gap + k.measuredWidth
+            row += k
+        }
+        if (row.isNotEmpty()) rows += row
+        val h = rows.sumOf { r -> r.maxOf { it.measuredHeight } } + gap * (rows.size - 1).coerceAtLeast(0)
+        setMeasuredDimension(if (avail > 0) avail else max, h)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        var y = 0
+        for (row in rows) {
+            val w = row.sumOf { it.measuredWidth } + gap * (row.size - 1)
+            var x = if (wraps) (width - w) / 2 else 0
+            val rowH = row.maxOf { it.measuredHeight }
+            for (k in row) {
+                k.layout(x, y, x + k.measuredWidth, y + k.measuredHeight)
+                x += k.measuredWidth + gap
+            }
+            y += rowH + gap
         }
     }
 }
@@ -241,7 +352,8 @@ internal fun selectContainer(ctx: VitroCardContext, row: LinearLayout): View {
  * animations are off (Android's "Remove animations", as `prefers-reduced-motion: reduce` stops HA's).
  */
 internal class VacuumStatusView(private val ctx: VitroCardContext) : View(ctx.context) {
-    private enum class Pose { CLEANING, DOCKED, RETURNING, PAUSED, ERROR, IDLE }
+    /** A pose and whether HA's CSS animates it. */
+    private enum class Pose(val animated: Boolean) { CLEANING(true), DOCKED(true), RETURNING(true), PAUSED(false), ERROR(true), IDLE(false) }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var pose = Pose.IDLE
@@ -274,10 +386,19 @@ internal class VacuumStatusView(private val ctx: VitroCardContext) : View(ctx.co
         }
     }
 
-    /** Animations run: not with Android's "Remove animations" (the reduced-motion setting). */
-    private fun animating(): Boolean = runCatching {
-        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
-    }.getOrDefault(true) && pose in setOf(Pose.CLEANING, Pose.RETURNING, Pose.DOCKED, Pose.ERROR)
+    /** True while the robot asks for its own next frame: the animator scale was read as the loop started. */
+    private var looping = false
+
+    /**
+     * Animations run: an animated pose, and not with Android's "Remove animations" (the reduced-motion setting), which
+     * is read as the frame loop starts ([AnimatorScale]), not for each frame.
+     */
+    private fun animating(): Boolean = pose.animated && (looping || AnimatorScale.animating(context))
+
+    override fun onDetachedFromWindow() {
+        looping = false
+        super.onDetachedFromWindow()
+    }
 
     override fun onDraw(canvas: Canvas) {
         val anim = animating()
@@ -308,7 +429,7 @@ internal class VacuumStatusView(private val ctx: VitroCardContext) : View(ctx.co
         if (pose == Pose.CLEANING) particles(canvas, anim, t)
         if (pose == Pose.DOCKED) {
             // The dock: an 88 × 28 plate, 8 px corners.
-            val r = RectF(76f, 188f, 164f, 216f)
+            val r = DOCK
             paint.style = Paint.Style.FILL
             paint.color = surface
             canvas.drawRoundRect(r, 8f, 8f, paint)
@@ -321,7 +442,7 @@ internal class VacuumStatusView(private val ctx: VitroCardContext) : View(ctx.co
                 canvas.translate(0f, wave(t, 1.6, -6f, 4f))
                 alpha *= wave(t, 1.6, 0.3f, 0.85f)
             }
-            val arrow = Path().apply { moveTo(120f, 220f); lineTo(110f, 206f); lineTo(130f, 206f); close() }
+            val arrow = ARROW
             paint.style = Paint.Style.FILL
             paint.color = withAlpha(color, alpha)
             canvas.drawPath(arrow, paint)
@@ -330,7 +451,8 @@ internal class VacuumStatusView(private val ctx: VitroCardContext) : View(ctx.co
             canvas.restore()
         }
         canvas.restore()
-        if (anim && isAttachedToWindow) postInvalidateOnAnimation()
+        looping = anim && isAttachedToWindow
+        if (looping) postInvalidateOnAnimation()
     }
 
     private fun drawBody(canvas: Canvas, anim: Boolean, t: Double) {
@@ -339,8 +461,8 @@ internal class VacuumStatusView(private val ctx: VitroCardContext) : View(ctx.co
         canvas.save()
         if (anim && pose == Pose.CLEANING) canvas.rotate(((t % 0.6) / 0.6 * 360.0).toFloat(), 174f, 76f)
         paint.strokeCap = Paint.Cap.ROUND
-        for ((x2, y2) in listOf(174f to 64f, 174f to 88f, 162f to 76f, 186f to 76f)) {
-            stroke(canvas, 1.2f, color, 0.5f * brushAlpha) { canvas.drawLine(174f, 76f, x2, y2, it) }
+        for (i in BRUSH.indices step 2) {
+            stroke(canvas, 1.2f, color, 0.5f * brushAlpha) { canvas.drawLine(174f, 76f, BRUSH[i], BRUSH[i + 1], it) }
         }
         canvas.restore()
         fill(canvas, 174f, 76f, 2f, color, 0.5f * brushAlpha)
@@ -354,10 +476,9 @@ internal class VacuumStatusView(private val ctx: VitroCardContext) : View(ctx.co
 
         // The direction lines (pulsing while cleaning).
         val nav = if (anim && pose == Pose.CLEANING) pulse(t, 2.0, 0.15f, 0.35f) else 0.15f
-        for ((a, b) in listOf(floatArrayOf(120f, 56f) to floatArrayOf(120f, 74f), floatArrayOf(88f, 63f) to floatArrayOf(96f, 78f),
-            floatArrayOf(152f, 63f) to floatArrayOf(144f, 78f))) {
+        for (i in NAV.indices step 4) {
             paint.strokeCap = Paint.Cap.BUTT
-            stroke(canvas, 1.5f, color, nav) { canvas.drawLine(a[0], a[1], b[0], b[1], it) }
+            stroke(canvas, 1.5f, color, nav) { canvas.drawLine(NAV[i], NAV[i + 1], NAV[i + 2], NAV[i + 3], it) }
         }
 
         // The LIDAR turret and the power button.
@@ -425,6 +546,16 @@ internal class VacuumStatusView(private val ctx: VitroCardContext) : View(ctx.co
         (c and 0x00FFFFFF) or ((android.graphics.Color.alpha(c) * alpha).roundToInt().coerceIn(0, 255) shl 24)
 
     private companion object {
+        /** The dock's plate, and the arrow under the robot while it returns: one of each, not one a frame. */
+        val DOCK = RectF(76f, 188f, 164f, 216f)
+        val ARROW = Path().apply { moveTo(120f, 220f); lineTo(110f, 206f); lineTo(130f, 206f); close() }
+
+        /** The side brush's four bristles, each to (x, y) from its hub at (174, 76). */
+        val BRUSH = floatArrayOf(174f, 64f, 174f, 88f, 162f, 76f, 186f, 76f)
+
+        /** The three direction lines: x1, y1, x2, y2 each. */
+        val NAV = floatArrayOf(120f, 56f, 120f, 74f, 88f, 63f, 96f, 78f, 152f, 63f, 144f, 78f)
+
         /** Each speck's start (from the centre) and radius. */
         val PARTICLES = listOf(
             Triple(-90f, -25f, 2f), Triple(90f, 20f, 1.5f), Triple(-85f, 40f, 1.5f), Triple(85f, -35f, 2f),

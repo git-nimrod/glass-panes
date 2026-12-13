@@ -4,9 +4,8 @@
 
 package dev.glassworks.engine.vitro.cards
 
-import dev.glassworks.engine.vitro.data.HaRelease
 import dev.glassworks.engine.vitro.data.EntityState
-import org.json.JSONArray
+import dev.glassworks.engine.vitro.data.EntityStore
 
 /**
  * Which More Info dialogs Vitro's sheet ([MoreInfoSheet]) draws, and which go to Home Assistant's frontend instead.
@@ -21,81 +20,80 @@ import org.json.JSONArray
 internal object MoreInfoRoute {
     /**
      * Why [s]'s dialog goes to HA's frontend, or null when the sheet draws it as HA does. [entityId] names it when
-     * there's no state yet (the sheet then waits for one, as HA's dialog does).
+     * there's no state yet (the sheet then waits for one, as HA's dialog does). A domain with a presenter
+     * ([MoreInfoPresenters]) decides for itself ([MoreInfoPresenter.handOff]); for the rest, the sheet draws HA's
+     * default dialog unless HA has a dialog of its own for them. [store]'s connection tells what HA has answered about
+     * the entity so far (a camera's capabilities).
      */
-    fun handOff(entityId: String, s: EntityState?, haVersion: String? = null): String? {
+    fun handOff(entityId: String, s: EntityState?, store: EntityStore? = null): String? {
         val domain = entityId.substringBefore('.')
-        // HA 2026.12 redrew the cover dialog (ha-state-control-cover: the cover's own shape, drag to move it, a
-        // position and tilt mode); the sheet draws the one before it.
-        if (domain == "cover" && HaRelease.atLeast(haVersion, 2026, 12)) return "cover's dialog (HA 2026.12's design)"
-        if (s?.attributes?.containsKey("custom_ui_more_info") == true) return "a custom more-info element (custom_ui_more_info)"
-        // more-info-content lists a group entity's members under its control (`attributes.entity_id`).
-        if (domain in NATIVE_CONTROLS && memberCount(s) > 0) return "a group's member list in $domain's dialog"
-        return when (domain) {
-            // more-info-siren: the tones, volume and duration open a view of their own ("More controls").
-            "siren" -> if (s.supports(SIREN_TONES or SIREN_VOLUME or SIREN_DURATION)) "siren's advanced controls" else null
-            in NATIVE_CONTROLS -> null
-            "vacuum" -> vacuumGap(s)
-            "update" -> updateGap(entityId, s)
-            in HA_DIALOGS, in HA_ROW_CONTROLS -> "$domain's dialog"
-            else -> null
-        }
+        MoreInfoPresenters[domain]?.let { return it.handOff(entityId, s, store) }
+        customUi(s)?.let { return it }
+        return if (domain in HA_DIALOGS || domain in HA_ROW_CONTROLS) "$domain's dialog" else null
     }
 
-    /**
-     * The domains whose dialog the sheet draws itself: a control view of its own, or (select, input_select, button,
-     * input_button) HA's default view with the domain's state row.
-     */
-    private val NATIVE_CONTROLS = setOf(
-        "light", "switch", "input_boolean", "siren", "fan", "camera", "climate", "cover",
-        "select", "input_select", "lock", "media_player", "alarm_control_panel", "button", "input_button", "script",
-        "scene",
-    )
+    /** A custom more-info element (`custom_ui_more_info`): HA's frontend, whatever the domain. */
+    fun customUi(s: EntityState?): String? =
+        if (s?.attributes?.containsKey("custom_ui_more_info") == true) "a custom more-info element (custom_ui_more_info)" else null
 
-    /** HA's `DOMAINS_WITH_MORE_INFO` the sheet has no view for (vacuum and update are decided by their features). */
-    private val HA_DIALOGS = setOf(
-        // more-info-automation (last triggered, Run actions) and more-info-humidifier (the target humidity dial).
-        "automation", "humidifier",
+    /**
+     * What every control view of the sheet's own leaves to HA's frontend: a custom more-info element ([customUi]). A
+     * group's or a scene's members, which more-info-content lists under its control, the sheet draws itself
+     * ([MoreInfoMembers], #1894).
+     */
+    fun entityGap(s: EntityState?): String? = customUi(s)
+
+    /** A domain HA has a dialog of its own for, which the sheet doesn't draw: HA's frontend, after [customUi]. */
+    fun haDialog(domain: String, s: EntityState?): String? = customUi(s) ?: "$domain's dialog"
+
+    /**
+     * HA's `DOMAINS_WITH_MORE_INFO` with no presenter: the sheet has no view for them. Humidifier's is decided by its
+     * presenter ([MoreInfoSheet.Presenters.HA_DIALOG_TOGGLE]), vacuum's and update's by their
+     * features.
+     */
+    internal val HA_DIALOGS = setOf(
         "calendar", "configurator", "conversation", "counter", "date", "datetime", "group", "image", "input_datetime",
-        "lawn_mower", "person", "remote", "sun", "time", "timer",
+        "lawn_mower", "person", "remote", "sun", "time",
         // HA 2026.12's timer list (more-info-timer_list).
-        "timer_list", "valve", "water_heater", "weather",
+        "timer_list", "valve", "water_heater",
     )
 
     /** `DOMAINS_HIDE_DEFAULT_MORE_INFO` whose state row is a control the sheet doesn't draw. */
-    private val HA_ROW_CONTROLS = setOf("input_text", "text")
-
-    /** HA's `SirenEntityFeature` bits behind its advanced controls. */
-    private const val SIREN_TONES = 4
-    private const val SIREN_VOLUME = 8
-    private const val SIREN_DURATION = 16
-
-    private fun memberCount(s: EntityState?): Int = when (val v = s?.attributes?.get("entity_id")) {
-        is List<*> -> v.size
-        is JSONArray -> v.length()
-        else -> 0
-    }
-
-    /** `more-info-vacuum`: everything but cleaning by area (`CLEAN_AREA`), a view of its own. */
-    private fun vacuumGap(s: EntityState?): String? =
-        if (VacuumFeatures.has(s, VacuumFeatures.CLEAN_AREA)) "vacuum's clean-by-area view" else null
-
-    /**
-     * `more-info-update`: everything but the backup switch (`BACKUP`, which reads the Supervisor's and the backup
-     * integration's settings), what only the Supervisor's updates have (a backup running holds them back, their
-     * failures link to its logs: `platform: hassio`), and Skip on an update that updates itself, which asks first.
-     */
-    private fun updateGap(entityId: String, s: EntityState?): String? = when {
-        UpdateFeatures.has(s, UpdateFeatures.BACKUP) -> "update's backup option"
-        dev.glassworks.engine.vitro.data.HaDisplay.registry[entityId]?.platform == "hassio" -> "a Supervisor update"
-        s?.attributes?.get("auto_update") == true -> "an update that installs itself (Skip asks first)"
-        else -> null
-    }
+    internal val HA_ROW_CONTROLS = setOf("input_text", "text")
 }
 
 /** HA's `supportsFeature`: [bit] is set in the entity's `supported_features`. */
 internal fun EntityState?.supports(bit: Int): Boolean =
     ((this?.attributes?.get("supported_features") as? Number)?.toInt() ?: 0) and bit != 0
+
+/**
+ * What HA's lock and fan dialogs draw that the sheet's don't, by HA's `LockEntityFeature` and `FanEntityFeature` bits
+ * (`src/data/lock.ts`, `src/data/fan.ts`): each sends the dialog to HA's frontend, with its reason. (The climate's
+ * menu bits are here too, for [MoreInfoClimateView].)
+ */
+internal object MoreInfoGaps {
+    const val LOCK_OPEN = 1
+    const val FAN_OSCILLATE = 2
+    const val FAN_DIRECTION = 4
+    const val FAN_PRESET_MODE = 8
+
+    /** more-info-lock's Open button, for a lock that supports `OPEN`. */
+    fun lock(s: EntityState?): String? = if (s.supports(LOCK_OPEN)) "lock's Open button" else null
+
+    /** HA's `ClimateEntityFeature` bits behind more-info-climate's menus ([MoreInfoClimateView]). */
+    const val CLIMATE_FAN_MODE = 8
+    const val CLIMATE_SWING_MODE = 32
+    const val CLIMATE_SWING_HORIZONTAL_MODE = 512
+
+    /** HA's `LightEntityFeature.EFFECT` (`data/light.ts`): more-info-light's effect menu ([MoreInfoLightView]). */
+    const val LIGHT_EFFECT = 4
+
+    /** more-info-fan's preset mode menu (with its `preset_modes`), its direction and its oscillation switch. */
+    fun fan(s: EntityState?): String? {
+        val preset = s.supports(FAN_PRESET_MODE) && s?.attributes?.get("preset_modes") != null
+        return if (preset || s.supports(FAN_OSCILLATE or FAN_DIRECTION)) "fan's preset mode, direction and oscillation controls" else null
+    }
+}
 
 /** HA's `VacuumEntityFeature` (`src/data/vacuum.ts`). */
 internal object VacuumFeatures {

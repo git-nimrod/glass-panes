@@ -45,6 +45,45 @@ export function sameBox(a, b) {
   return !!a && !!b && ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) <= 2);
 }
 
+const CORNER_ID = '_corner_camera';
+let cornerUp = false;                               // a corner camera is up: the pane's own cameras wait
+
+/** Where a corner camera (glass_panes.show_camera) sits on the pane's canvas (`stage`, 1080x1920 or wide): 16:9, 40 px from the edges. */
+export const OVERLAY_WIDTH = { small: 360, medium: 480, large: 640 };
+export function overlayBox(corner, size, stage = { w: 1080, h: 1920 }) {
+  const w = OVERLAY_WIDTH[size] || OVERLAY_WIDTH.medium, h = Math.round(w * 9 / 16), m = 40;
+  const c = String(corner || 'bottom_right');
+  return { x: c.endsWith('left') ? m : stage.w - m - w, y: c.startsWith('top') ? m : stage.h - m - h, w, h };
+}
+
+/** The widget a corner camera is drawn with: an ordinary camera widget that is not one of the pane's widgets. */
+export function overlaySpec(o, stage) {
+  const b = overlayBox(o.corner, o.size, stage);
+  return { id: CORNER_ID, type: 'camera', ...b, z: 9000, options: { live: 'always', look: 'rounded', when_off: 'show', fit: 'cover' } };
+}
+
+/** Show (or, with no `ov`, take away) a corner camera on a PaneRenderer. It is not one of the pane's widgets: nothing lays it out or
+ *  checks it, and a pane change leaves it alone (the renderer's clear() only takes the pane's own widgets away). */
+export function setOverlay(r, ov) {
+  const key = ov ? JSON.stringify([ov, r.size && r.size.w]) : null, old = r.overlay;   // a tall <-> wide pane moves it
+  if (old && old.key === key) return;
+  if (old) {                                        // what clear() does for one widget
+    const i = old.inst;
+    i.alive = false;
+    i.timers.forEach((t) => (typeof t === 'function' ? t() : clearInterval(t)));
+    i.fns.forEach(([id, fn]) => { const set = r.watchers.get(id); if (set) set.delete(fn); });
+    i.destroy.forEach((fn) => { try { fn(); } catch (e) { /* ignore */ } });
+    i.root.remove();
+  }
+  r.overlay = null;
+  cornerUp = !!ov;
+  if (!ov) return;
+  const inst = r._mount({ id: CORNER_ID }, overlaySpec(ov, r.size), { entity: ov.entity });
+  delete inst.root.dataset.widget;
+  inst.root.classList.add('gp-corner-camera');
+  r.overlay = { key, inst };
+}
+
 export const LOOKS = {
   plain: { radius: 0, name: false },
   rounded: { radius: 18, name: true },
@@ -102,7 +141,8 @@ export function camera(ctx) {
       : page ? inPage() : { start() { showCard('error'); }, stop() {}, idle() {} };
     const check = () => {
       if (!ctx.alive()) return;
-      const shown = root.isConnected && !root.classList.contains('gp-hidden');
+      // while a corner camera is up, the pane's own cameras wait (the Android app plays one camera at a time)
+      const shown = root.isConnected && !root.classList.contains('gp-hidden') && !(cornerUp && ctx.widgetId !== CORNER_ID);
       const live = wantLive(o, shown, presenceKnown, someone) && entityState !== 'unavailable';
       if (entityState === 'unavailable' && shown) { player.stop(); showCard('offline'); return; }
       if (live) player.start(); else { player.stop(); if (shown) player.idle(); }

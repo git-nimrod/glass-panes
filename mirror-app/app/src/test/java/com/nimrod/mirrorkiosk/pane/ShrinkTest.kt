@@ -41,4 +41,19 @@ class ShrinkTest {
         assertEquals(46 to 1, Shrink.contain(5000, 10, 46))
         assertEquals(46 to 46, Shrink.contain(0, 0, 46))
     }
+
+    @Test fun aBigPhotoIsDecodedNoBiggerThanNeeded() {
+        // a 4000 x 3000 camera photo shown 600 px wide: 1000 x 750, not the full 48 MB
+        assertEquals(4, Shrink.sample(4000, 3000, 640, 0))
+        // both sides must stay at least the goal
+        assertEquals(2, Shrink.sample(4000, 3000, 640, 1000))
+        assertEquals(1, Shrink.sample(500, 500, 640, 640))
+        assertEquals(1, Shrink.sample(1279, 1279, 640, 640))
+        assertEquals(2, Shrink.sample(1280, 1280, 640, 640))
+    }
+
+    @Test fun noGoalMeansNoShrink() {
+        assertEquals(1, Shrink.sample(4000, 3000, 0, 0))
+        assertEquals(1, Shrink.sample(0, 0, 46, 46))
+    }
 }

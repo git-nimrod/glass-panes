@@ -87,6 +87,9 @@ UPDATE_STYLES = ("live", "calm", "still")   # how often a display redraws what c
 # how long the pane takes to fade in when the screen light comes on (player/fadein.js has the same choices in milliseconds)
 FADE_INS = ("off", "half", "s1", "s2", "s3")
 FADE_MS = {"off": 0, "half": 500, "s1": 1000, "s2": 2000, "s3": 3000}
+# which way up the picture is (/rotation/<value>, capability `rotation`): the Android app's names, which the Linux kiosk takes too.
+# "auto" lets Android follow the sensor; the Linux kiosk treats it as portrait. The panel is landscape-native, so "portrait" stands it up.
+ORIENTATIONS = ("auto", "portrait", "portrait_reverse", "landscape", "landscape_reverse")
 
 
 def fade_to_send(status: dict[str, Any] | None, fade_in: str | None) -> int | None:
@@ -307,7 +310,8 @@ def _bool(value: Any) -> bool | None:
 
 
 _MEMORY_NUMBERS = ("total_mb", "available_mb", "threshold_mb", "free_mb", "cached_mb", "app_pss_mb", "engine_pss_mb", "app_total_pss_mb",
-                   "trim_level", "browser_boxes")      # app 1.2.1 and later; older apps send none
+                   "trim_level", "browser_boxes",      # app 1.2.1 and later; older apps send none
+                   "boxes_paused")                     # the app 1.3.0: widgets shown as paused instead of in a browser box
 _SETTINGS_NUMBERS = ("scans_per_min", "video_scans_per_min", "hold_s", "threshold", "preview_w", "preview_fps", "report_interval_s",
                      "away_brightness", "fade_ms",      # kiosks with presence_screen
                      "zone_floor", "zone_top", "zone_left", "zone_right", "head_line", "low_ignored")      # kiosks with presence_zone
@@ -321,7 +325,8 @@ KIOSK_API = 1
 REQUIRED_CAPABILITIES = frozenset({"status", "reload", "log", "pair", "brightness"})
 KNOWN_CAPABILITIES = REQUIRED_CAPABILITIES | frozenset({
     "screen", "presence", "presence_screen", "presence_external", "presence_zone", "swipes", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test",
-    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone", "boot_screen"})
+    "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "custom_wake_word", "wake_chime", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone", "boot_screen", "button",
+    "music_player"})
 PLATFORMS = ("android", "linux")
 _BOARD = re.compile(r"^[a-z0-9_.-]{1,40}\Z")
 
@@ -437,6 +442,8 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
         "seconds_since_page_load": _num(raw.get("seconds_since_page_load")),
         "brightness": _num(raw.get("brightness")),                 # the level asked for
         "brightness_now": _num(raw.get("brightness_now")),         # presence_screen kiosks: what the screen shows right now
+        # which way up the picture is (one of ORIENTATIONS). The Linux kiosk before 0.1.4 always says "portrait", whatever it shows.
+        "orientation": raw["orientation"] if raw.get("orientation") in ORIENTATIONS else None,
         "uptime_s": _num(raw.get("uptime_s")),
         "presence": {
             "present": _bool(presence_raw.get("present")),
@@ -449,6 +456,8 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
         "cast": shape_cast(raw.get("cast")),
         "gesture": shape_gesture(raw.get("gesture")),
         # app 1.2.0: the start-up screen ({logo}). None from an older app.
+        "button": shape_button(raw.get("button")),          # Linux kiosk (Gen 2) with the bottom button; None elsewhere
+        "music": shape_music(raw.get("music")),             # the Music Assistant player (music_player kiosks); None from older ones
         "boot_screen": {"logo": raw["boot_screen"]["logo"]} if isinstance(raw.get("boot_screen"), dict) and isinstance(raw["boot_screen"].get("logo"), bool) else None,
     }
 
@@ -456,7 +465,7 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
 VOICE_STATES = ("off", "waiting_for_key", "waiting_for_home_assistant", "waiting_for_assist", "ready")
 ESPHOME_LINKS = ("none", "plain", "encrypted", "provisioning")
 _ESPHOME_BOOLS = ("bluetooth", "voice", "wake_word", "encrypted", "running", "ha_connected", "mdns", "ble_scanning", "voice_subscribed",
-                  "mic_open", "turn_active", "lock_to_ha")
+                  "mic_open", "turn_active", "lock_to_ha", "wake_chime")
 _ESPHOME_NUMBERS = ("connections", "refused", "wrong_key", "plaintext_refused", "advertisements_sent", "turns", "java_heap_kb", "native_heap_kb")
 
 
@@ -494,7 +503,40 @@ POSE_COUNTS = ("passed", "no_person", "too_far", "off_centre", "not_armed", "tor
 SWIPE_UP_DOWN = ("off", "event", "panes", "both")          # what a swipe up or down does
 PANE_TRANSITIONS = ("none", "fade", "slide")               # how a pane change looks on the mirror
 SWIPE_BAND = (50, 100)                                     # the gesture zone: per cent of the picture's width, centred
-GESTURES = ("swipe_left", "swipe_right", "swipe_up", "swipe_down")      # what a mirror may report (the display's Gesture event)
+# what a mirror may report (the display's Gesture event): swipes, and presses of a Gen 2 mirror's bottom button
+BUTTON_PRESSES = ("tap", "double", "hold")
+GESTURES = ("swipe_left", "swipe_right", "swipe_up", "swipe_down") + tuple(f"button_{p}" for p in BUTTON_PRESSES)
+BUTTON_ACTIONS = ("none", "screen", "reload", "next", "back")      # what a press does on the mirror itself (/button)
+
+
+def shape_button(raw: Any) -> dict[str, Any] | None:
+    """The bottom button block of a Linux kiosk's /status: connected, the last press and each press's action. None without one."""
+    if not isinstance(raw, dict):
+        return None
+    return {"connected": _bool(raw.get("connected")),
+            "last_event": raw.get("last_event") if raw.get("last_event") in BUTTON_PRESSES else None,
+            **{p: raw.get(p) if raw.get(p) in BUTTON_ACTIONS else None for p in BUTTON_PRESSES}}
+
+
+# the Music Assistant player (Sendspin) on the mirror: what /status `music` may say its state is
+MUSIC_STATES = ("off", "starting", "connecting", "looking_for_music_assistant", "waiting_for_pairing", "ready", "ready_guest", "playing",
+                "failed")
+
+
+def shape_music(raw: Any) -> dict[str, Any] | None:
+    """The Music Assistant player block of the mirror's /status (`music`): on, state, paired, the server's name, its volume and a one-line
+    status, and on a Linux kiosk the pairing code to type into Music Assistant while it waits for one. None without one (a kiosk without the
+    music_player capability). It never carries a key or a pairing token (the code is what a person types, not the stored key)."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("on"), bool):
+        return None
+    volume = _whole_number(raw.get("volume"))
+    return {"on": raw["on"],
+            "state": raw.get("state") if raw.get("state") in MUSIC_STATES else None,
+            "paired": _bool(raw.get("paired")),
+            "server": clean_text(raw.get("server"), 80),
+            "volume": volume if volume is not None and 0 <= volume <= 100 else None,
+            "status": clean_text(raw.get("status"), 255),
+            "pairing_code": (clean_text(raw.get("pairing_code"), 32) or "").strip() or None}
 
 
 def shape_gesture(raw: Any) -> dict[str, Any] | None:
@@ -545,6 +587,7 @@ def shape_gesture(raw: Any) -> dict[str, Any] | None:
         "up_down_swipes": count(raw.get("up_down_swipes")),
         "last": raw.get("last") if raw.get("last") in ("next", "previous", "up", "down") else None,
         "seconds_since_swipe": since if since is not None and since >= 0 else None,
+        # too_early: older apps send it (swipes once waited for presence; always 0 since Dec 2, 2026); newer kiosks leave it out
         "near_misses": {**misses(near), "too_early": count(near.get("too_early")), "hand": misses(near.get("hand")),
                         **({"up_down": misses(near.get("up_down"))} if isinstance(near.get("up_down"), dict) else {})},
         "tuning": tuning,
@@ -635,6 +678,62 @@ def shape_gesture_setup(raw: Any) -> dict[str, Any] | None:
     else:
         out["last"] = None
     return out
+
+
+# ------------------------------------------------------------------ a custom wake word (kiosk capability custom_wake_word)
+# One microWakeWord .tflite model next to the kiosk's bundled ones (such as one trained for "Hey Mirror"), with the values from its JSON.
+# The kiosk checks the same rules (WakeLogic.customProblem) and that the model runs; these give a plain reason before anything is sent.
+
+CUSTOM_WAKE_MAX_BYTES = 1024 * 1024
+_LANGUAGE = re.compile(r"^[a-z]{2,3}\Z")
+
+
+def validate_custom_wake(phrase: Any, cutoff: Any, window: Any, language: Any = None) -> tuple[dict[str, Any], list[str]]:
+    """A custom wake word's values as /wakeword/custom takes them: (query, problems). cutoff is the model's probability_cutoff and
+    window its sliding_window_size (both in the JSON a microWakeWord trainer writes next to the model)."""
+    problems = []
+    text = phrase.strip() if isinstance(phrase, str) else ""
+    if not text or len(text) > 40 or not all(c.isalnum() or c in " '-" for c in text):
+        problems.append("the phrase must be 1 to 40 letters, digits, spaces, ' or -")
+    if isinstance(cutoff, bool) or not isinstance(cutoff, (int, float)) or cutoff != cutoff or not 0.5 <= cutoff < 1:
+        problems.append("the cutoff must be from 0.5 to below 1 (the model's probability_cutoff)")
+    if isinstance(window, bool) or not isinstance(window, int) or not 1 <= window <= 20:
+        problems.append("the window must be a whole number from 1 to 20 (the model's sliding_window_size)")
+    lang = language if language not in (None, "") else "en"
+    if not isinstance(lang, str) or not _LANGUAGE.match(lang):
+        problems.append("the language must be a code like en")
+    if problems:
+        return {}, problems
+    return {"phrase": text, "cutoff": f"{float(cutoff):g}", "window": window, "language": lang}, []
+
+
+def custom_wake_file_problem(data: bytes) -> str | None:
+    """Why a file cannot be a microWakeWord model, or None. Only what can be told without running it: its size and that it is a
+    TensorFlow Lite file (the "TFL3" mark at byte 4). The kiosk runs it before it keeps it."""
+    if not data:
+        return "the model file is empty"
+    if len(data) > CUSTOM_WAKE_MAX_BYTES:
+        return f"the model is too big ({len(data) // 1024} KB; at most {CUSTOM_WAKE_MAX_BYTES // 1024} KB)"
+    if data[4:8] != b"TFL3":
+        return "that is not a TensorFlow Lite model; choose the .tflite file the trainer made"
+    return None
+
+
+def shape_custom_wake(raw: Any) -> dict[str, Any] | None:
+    """The kiosk's answer about its custom wake word (GET /wakeword): {"custom": None} or the phrase and values. None when it is not that."""
+    if not isinstance(raw, dict) or "custom" not in raw:
+        return None
+    c = raw.get("custom")
+    if not isinstance(c, dict):
+        return {"custom": None}
+    cutoff = c.get("cutoff")
+    return {"custom": {
+        "phrase": clean_text(c.get("phrase"), 40) or None,
+        "cutoff": float(cutoff) if isinstance(cutoff, (int, float)) and not isinstance(cutoff, bool) else None,
+        "window": _whole_number(c.get("window")),
+        "language": clean_text(c.get("language"), 3) or None,
+        "kb": _whole_number(c.get("kb")),
+    }}
 
 
 def validate_gesture_setup(action: Any) -> tuple[dict[str, Any], list[str]]:
@@ -779,6 +878,14 @@ def verdict(memory: dict[str, Any]) -> dict[str, str]:
         return {"level": "unknown", "text": "The mirror did not report its memory. Update the mirror app to a version that does (see mirror-app/README.md)."}
     shown = f"{available:g} MB of {total:g} MB" if available is not None and total is not None else "an unknown amount"
     result = _verdict(memory, available, threshold, shown)
+    paused = memory.get("boxes_paused")
+    if paused:    # memory stayed critical, so the mirror skipped the browser boxes of the pane on screen
+        many = "a widget" if paused == 1 else f"{paused:g} widgets"
+        lead = "" if result["level"] == "ok" else result["text"] + " "
+        return {"level": "low" if result["level"] == "low" else "tight", "text": lead +
+                f"Memory stayed critical, so {many} on the pane on screen that need a browser box show as paused ({shown} available)."
+                " They come back the next time the pane is drawn after memory recovers. Taking heavy widgets (maps, radar, news, dashboards)"
+                " off the pane gives it room."}
     boxes, trim = memory.get("browser_boxes"), memory.get("trim_level")
     if boxes and trim is not None and trim >= 15:    # 15 = TRIM_MEMORY_RUNNING_CRITICAL (issue #32)
         many = "a browser box" if boxes == 1 else f"{boxes:g} browser boxes"
@@ -872,4 +979,12 @@ def player_url(base: Any, display_id: str) -> tuple[str | None, str | None]:
         return None, "that address means the computer you are on; the mirror needs your Home Assistant's address on the home network"
     if not re.fullmatch(r"[A-Za-z0-9.\-\[\]:]+", host):
         return None, "the Home Assistant address has characters a host name cannot have"
+    # a dot after the host ("10.0.0.5.:8123", or "10.0.0.5." with no port) makes an IP a name to Android, which DNS can't find:
+    # the mirror then never loads its page (Discord, Dec 11). Take it off.
+    if not host.startswith("["):
+        name, colon, port = host.partition(":")
+        name = name.rstrip(".")
+        if not name:
+            return None, "give the address the mirror uses to reach Home Assistant, such as http://192.168.x.x:8123"
+        text = text.split("://", 1)[0] + "://" + name + colon + port
     return f"{text}/glass_panes/player/index.html?display={display_id}&kiosk=1&tokenkey=glass_panes_token", None

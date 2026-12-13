@@ -25,7 +25,7 @@ class PaneClient(private val haBase: String, private val token: String, private 
     private var nextId = 1
     // open subscribe_entities subscriptions and the entities they cover: a newly tracked entity gets its own, so Home Assistant does not
     // send every tracked state again (Glassworks, Dec 2026)
-    private val subIds: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val subIds: MutableSet<Int> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>())   // not newKeySet: API 24+
     private val subbed = HashSet<String>()
     @Volatile private var live = false
     private val waiting = java.util.concurrent.ConcurrentHashMap<Int, (Map<String, Any?>) -> Unit>()   // wsOnce: message id -> its handler

@@ -39,6 +39,42 @@
         }
       }
     },
+    "show_camera": {
+      "name": "Show a camera in a corner",
+      "description": "Show a camera live in a corner of a mirror, over whatever pane is on it, for a while. A second call replaces the first and starts the time again.",
+      "fields": {
+        "display": {
+          "name": "Mirror",
+          "description": "The mirror's id, as shown in its player address, or its pane select (for example select.glass_panes_hall_mirror)."
+        },
+        "entity": {
+          "name": "Camera",
+          "description": "The camera entity to show. It must play live in Home Assistant's own camera card."
+        },
+        "seconds": {
+          "name": "For how long",
+          "description": "Seconds before the camera goes away by itself (5 to 600)."
+        },
+        "corner": {
+          "name": "Corner",
+          "description": "top_left, top_right, bottom_left or bottom_right."
+        },
+        "size": {
+          "name": "Size",
+          "description": "small, medium or large (360, 480 or 640 pixels wide on the 1080 pixel wide screen)."
+        }
+      }
+    },
+    "hide_camera": {
+      "name": "Hide the corner camera",
+      "description": "Take a camera shown with Show a camera in a corner away now.",
+      "fields": {
+        "display": {
+          "name": "Mirror",
+          "description": "The mirror's id, as shown in its player address, or its pane select (for example select.glass_panes_hall_mirror)."
+        }
+      }
+    },
     "save_display": {
       "name": "Save mirror",
       "description": "Create a mirror, or change one that has the given id. Administrators only.",
@@ -109,6 +145,10 @@
       "name": "Get schema",
       "description": "Return the pane rules (JSON Schema), the widget catalogue, the canvas size, grid and safe zone. Call this before writing a pane."
     },
+    "reload_widgets": {
+      "name": "Reload custom widgets",
+      "description": "Read the custom widgets folder (config/glass_panes/widgets) again, after adding or changing a widget there. Returns the custom widgets found and any that were skipped, with the reason. A mirror already showing a changed widget picks up its new code when its page reloads. Administrators only."
+    },
     "list_panes": {
       "name": "List panes",
       "description": "Return every pane: id, name, description, where it came from and how many widgets it has."
@@ -146,6 +186,10 @@
         "dashboard_options": {
           "name": "Dashboard look",
           "description": "Optional: dark, hide_header, transparent (each true or false), zoom (0.5 to 2)."
+        },
+        "orientation": {
+          "name": "Shape",
+          "description": "tall (1080 x 1920, a mirror standing up; the default) or wide (1920 x 1080, a mirror hung on its side). A copy keeps the shape of what it copies."
         }
       }
     },
@@ -503,11 +547,11 @@
         },
         "x": {
           "name": "X",
-          "description": "Distance from the left edge, in pixels (0 to 1080)."
+          "description": "Distance from the left edge, in pixels (0 to 1080, or to 1920 on a wide pane)."
         },
         "y": {
           "name": "Y",
-          "description": "Distance from the top edge, in pixels (0 to 1920)."
+          "description": "Distance from the top edge, in pixels (0 to 1920, or to 1080 on a wide pane)."
         },
         "w": {
           "name": "W",
@@ -611,9 +655,29 @@
         }
       }
     },
+    "list_shared_sets": {
+      "name": "List shared widget sets",
+      "description": "List the widget sets other people shared in the Lemon Glass Panes catalogue: id, name, description, author, the widgets, and a problem when one cannot be added here (it needs a newer version). Fetched from the public repository at most every 6 hours. Administrators only.",
+      "fields": {
+        "refresh": {
+          "name": "Refresh",
+          "description": "Fetch the catalogue again now instead of using the copy from the last 6 hours."
+        }
+      }
+    },
+    "add_shared_set": {
+      "name": "Add a shared widget set",
+      "description": "Copy a set from the shared catalogue into the person's saved sets, with nothing bound. Then add_group (with the id this returns) drops it into a draft, and bind_widget binds its entities. Administrators only.",
+      "fields": {
+        "set": {
+          "name": "Set",
+          "description": "The shared set's id, from list_shared_sets."
+        }
+      }
+    },
     "place_widget": {
       "name": "Move or resize a widget",
-      "description": "Move and/or resize a widget. Give x and y, or below to sit directly under another widget. Everything stays inside the 1080 x 1920 canvas. The widget is pinned to these numbers (it stops flowing after another widget). Administrators only.",
+      "description": "Move and/or resize a widget. Give x and y, or below to sit directly under another widget. Everything stays inside the pane (1080 x 1920, or 1920 x 1080 when it is wide). The widget is pinned to these numbers (it stops flowing after another widget). Administrators only.",
       "fields": {
         "draft": {
           "name": "Draft",
@@ -625,11 +689,11 @@
         },
         "x": {
           "name": "X",
-          "description": "Distance from the left edge, in pixels (0 to 1080)."
+          "description": "Distance from the left edge, in pixels (0 to 1080, or to 1920 on a wide pane)."
         },
         "y": {
           "name": "Y",
-          "description": "Distance from the top edge, in pixels (0 to 1920)."
+          "description": "Distance from the top edge, in pixels (0 to 1920, or to 1080 on a wide pane)."
         },
         "w": {
           "name": "W",
@@ -865,6 +929,15 @@
           "anything": "Anything it sees"
         }
       },
+      "button_action": {
+        "state": {
+          "none": "Nothing",
+          "screen": "Screen on or off",
+          "reload": "Reload the page",
+          "next": "Next pane",
+          "back": "Previous pane"
+        }
+      },
       "presence_hold": {
         "state": {
           "s30": "30 seconds",
@@ -896,6 +969,15 @@
           "m2": "2 minutes",
           "m5": "5 minutes",
           "m10": "10 minutes"
+        }
+      },
+      "orientation": {
+        "state": {
+          "auto": "Automatic",
+          "portrait": "Portrait",
+          "portrait_reverse": "Portrait, upside down",
+          "landscape": "Landscape",
+          "landscape_reverse": "Landscape, upside down"
         }
       }
     }

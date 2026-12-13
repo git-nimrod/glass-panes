@@ -53,9 +53,9 @@ class Tool:
 DRAFT = Field("draft", "text", "The draft's id, as start_draft or list_drafts gave it.", True, "d_1a2b3c4d")
 WIDGET = Field("widget", "text", "The id of a widget in the draft.", True, "clock")
 PLACE = (
-    Field("x", "number", "Distance from the left edge, in pixels (0 to 1080).", minimum=0, maximum=1080),
-    Field("y", "number", "Distance from the top edge, in pixels (0 to 1920).", minimum=0, maximum=1920),
-    Field("w", "number", "Width in pixels.", minimum=40, maximum=1080),
+    Field("x", "number", "Distance from the left edge, in pixels (0 to 1080, or to 1920 on a wide pane).", minimum=0, maximum=1920),
+    Field("y", "number", "Distance from the top edge, in pixels (0 to 1920, or to 1080 on a wide pane).", minimum=0, maximum=1920),
+    Field("w", "number", "Width in pixels.", minimum=40, maximum=1920),
     Field("h", "number", "Height in pixels. Setting it makes the height fixed.", minimum=40, maximum=1920),
     Field("below", "text", "Put the widget directly under this widget (its id) instead of giving y.", example="clock"),
     Field("gap", "number", "Space in pixels between the two when using below (default 20).", minimum=0, maximum=400),
@@ -118,8 +118,21 @@ TOOLS: tuple[Tool, ...] = (
         (DRAFT, Field("group", "text", "The group's id.", True, "trips_table")),
     ),
     Tool(
+        "list_shared_sets", "List shared widget sets",
+        "List the widget sets other people shared in the Lemon Glass Panes catalogue: id, name, description, author, the widgets, and a problem "
+        "when one cannot be added here (it needs a newer version). Fetched from the public repository at most every 6 hours.",
+        (Field("refresh", "boolean", "Fetch the catalogue again now instead of using the copy from the last 6 hours."),),
+        read_only=True,
+    ),
+    Tool(
+        "add_shared_set", "Add a shared widget set",
+        "Copy a set from the shared catalogue into the person's saved sets, with nothing bound. Then add_group (with the id this returns) "
+        "drops it into a draft, and bind_widget binds its entities.",
+        (Field("set", "text", "The shared set's id, from list_shared_sets.", True, "morning_commute"),),
+    ),
+    Tool(
         "place_widget", "Move or resize a widget",
-        "Move and/or resize a widget. Give x and y, or below to sit directly under another widget. Everything stays inside the 1080 x 1920 canvas. "
+        "Move and/or resize a widget. Give x and y, or below to sit directly under another widget. Everything stays inside the pane (1080 x 1920, or 1920 x 1080 when it is wide). "
         "The widget is pinned to these numbers (it stops flowing after another widget).",
         (DRAFT, WIDGET, *PLACE, Field("snap", "boolean", "Round x, y, w and h to the 40 px grid.")),
     ),
@@ -232,6 +245,13 @@ async def call(manager: Manager, name: str, data: dict[str, Any]) -> dict[str, A
         return {"draft": draft["draft"], "name": draft["name"], "widgets": draft["widgets"], "next": "add_widget, place_widget, bind_widget ... then finish_draft"}
     if name == "list_drafts":
         return {"drafts": manager.list_drafts()}
+    if name == "list_shared_sets":
+        return await manager.list_shared_sets(bool(data.get("refresh")))
+    if name == "add_shared_set":
+        problems, group = await manager.add_shared_set(data.get("set"))
+        if problems:
+            raise ToolProblem(problems)
+        return {"group": group, "next": "add_group with this group's id puts it in a draft"}
     if name == "find_entities":
         from . import entity_lookup          # here, so this tool table can be read without Home Assistant
 

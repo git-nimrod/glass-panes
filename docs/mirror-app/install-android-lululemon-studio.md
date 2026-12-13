@@ -6,6 +6,7 @@ Summary: **put the mirror in fastboot, double-click the installer, then pair the
 
 > [!TIP]
 > **Installing from a web page:** [Kiln](https://kiln.glassworks.dev/lululemon-mirror), the installer made by the Glassworks project, installs the Lemon Glass Panes Android image from Chrome or Edge, with no download or script on your computer. It is a separate project in beta: follow its own steps. The pairing at the end (step 5) is the same.
+> As of December 2026 Kiln installs the older `lemonglass-panes-2ao-v1.0.1226` image, not the newest one. That image can stop on **Select a home app** after the first start ([the fix](../troubleshooting.md)), and its Mirror app is older: once it is paired, install the newer app from Home Assistant ([Update the Mirror app](update-app.md)).
 
 With the lemon glass panes 2AO image the app is built in, so you **don't need part 2**. [Part 2: install the app](install-app-lululemon-studio.md) is only for mirrors still on images 1 or 2.
 
@@ -33,7 +34,7 @@ Older units are more likely to have the Qualcomm board, and later-production uni
 | | |
 |---|---|
 | A mirror | Model One with the **MIR63A0-00-P1 RevP21** board. The sticker is on the main board near the micro-USB and Ethernet end. (The "FW AD V1.01" sticker is **not** the board id.) RevP18, RevP19 and RevP20 units on newer stock software have also worked (see [which mirrors work](../compatibility.md#which-mirrors-work)) |
-| Cable and computer | A **data** micro-USB cable (many cables only charge) and a Windows computer with an internet connection. Nothing to install first: the installer fetches Google's `adb` and `fastboot` itself if they aren't there. [scrcpy](https://github.com/Genymobile/scrcpy) is optional |
+| Cable and computer | A **data** micro-USB cable (many cables only charge) and a Windows, Mac or Linux computer with an internet connection. Nothing to install first: the installer fetches Google's `adb` and `fastboot` itself if they aren't there. [scrcpy](https://github.com/Genymobile/scrcpy) is optional |
 | The installer | One download: **[Glass-Panes-Mirror-Installer.zip](https://github.com/git-nimrod/glass-panes/releases/download/lemonglass-panes-2ao-v1.2.1209/Glass-Panes-Mirror-Installer.zip)**. It downloads the image itself (about 1.2 GB). No Git, GitHub account or programming tools needed |
 | Home Assistant | Lemon Glass Panes 1.0.0 or newer, for pairing at the end |
 | Time | About an hour, most of it opening the mirror. The first boot after flashing takes about 5 minutes |
@@ -68,7 +69,7 @@ A **cold boot** means cutting wall power. One method: plug the mirror into a **s
 4. Use the Google driver. Reports on **Zadig with the WinUSB driver** are mixed: it worked for one owner of this board and failed for another.
 5. Use a **normal (non-admin)** terminal and run `fastboot devices`. **Expected:** it lists the mirror.
 6. **If nothing is listed at all**, and Device Manager shows no new device (on a Mac, `system_profiler` shows nothing), the usual cause is the **cable**. It has to be a micro-USB **data** cable, and many are charge-only. Try a different cable and a different USB port before anything else.
-7. **Windows still won't see it, or the driver won't install?** Use a Linux live USB instead: Linux needs no driver for fastboot. See [Fastboot from a Linux live USB](fastboot-linux.md). The installer is Windows-only, so on Linux you install [by hand](#install-by-hand).
+7. **Windows still won't see it, or the driver won't install?** Use a Linux live USB instead: Linux needs no driver for fastboot. See [Fastboot from a Linux live USB](fastboot-linux.md). On Linux or a Mac, run `sh install-mirror.sh` from the installer folder (same steps as the Windows one), or install [by hand](#install-by-hand).
 
 ## 3. Download the installer
 
@@ -82,6 +83,8 @@ Already downloaded `system.img`, `userdata.sparse` and `SHA256SUMS` yourself? Pu
 ## 4. Run the installer
 
 **Double-click (recommended):** in the folder you extracted, double-click **`Install Glass Panes mirror.cmd`**. Windows may say the file came from the internet: choose **Run** (or **More info > Run anyway**). The installer asks for your Wi-Fi name and password, downloads what it needs, tells you when to put the mirror in fastboot, and asks you to type **FLASH** before it erases anything. It changes no Windows settings.
+
+**Mac or Linux:** open a terminal in the extracted folder and run `sh install-mirror.sh`. It does the same steps (Mac needs Python 3: `xcode-select --install`). No driver is needed.
 
 **From PowerShell instead** (for the options below):
 
@@ -157,7 +160,7 @@ To change panes with a swipe of your arm or hand, stand where you usually stand 
 
 ## Install by hand
 
-Use this on Linux, or to flash without the installer. Flashed by hand, the image trusts the shared **Lemon Glass Panes project key** instead of yours, so your computer has to use that key.
+Use this to flash without the installer. Flashed by hand, the image trusts the shared **Lemon Glass Panes project key** instead of yours, so your computer has to use that key.
 
 **1. Check the files.** In PowerShell, run `Get-FileHash .\system.img -Algorithm SHA256` and the same for `userdata.sparse`, and compare both with `SHA256SUMS`. On Linux: `sha256sum -c --ignore-missing SHA256SUMS`. If either one is different, stop and download it again.
 

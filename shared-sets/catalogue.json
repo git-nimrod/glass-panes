@@ -1,0 +1,97 @@
+{
+  "glass_panes_sets": 1,
+  "sets": [
+    {
+      "id": "front_door",
+      "name": "Front door",
+      "description": "The door camera live while someone is at the mirror, and whether the door is locked. Bind the doorbell or door camera and the lock.",
+      "author": "Lemon Glass Panes",
+      "widgets": [
+        {
+          "id": "door",
+          "type": "camera",
+          "x": 0,
+          "y": 0,
+          "w": 520,
+          "h": 320,
+          "options": {
+            "look": "rounded",
+            "label": "Front door",
+            "live": "presence"
+          }
+        },
+        {
+          "id": "lock",
+          "type": "entity_value",
+          "x": 0,
+          "y": 340,
+          "w": 520,
+          "h": 80,
+          "style": {
+            "size": 30
+          },
+          "options": {
+            "look": "chip",
+            "label": "Front door",
+            "icon": "auto"
+          }
+        }
+      ]
+    },
+    {
+      "id": "morning_commute",
+      "name": "Morning commute",
+      "description": "How long the drive takes right now, the weather on the way and what is on today. Bind a travel time sensor (Waze or Google Maps Travel Time), a weather entity and your calendars.",
+      "author": "Lemon Glass Panes",
+      "widgets": [
+        {
+          "id": "drive",
+          "type": "entity_value",
+          "x": 0,
+          "y": 0,
+          "w": 760,
+          "h": 100,
+          "style": {
+            "size": 40
+          },
+          "options": {
+            "look": "tile",
+            "label": "Drive to work",
+            "icon": "auto"
+          }
+        },
+        {
+          "id": "weather",
+          "type": "weather",
+          "x": 0,
+          "y": 120,
+          "w": 760,
+          "h": 60,
+          "style": {
+            "size": 36,
+            "color": "dim"
+          },
+          "options": {
+            "layout": "line"
+          }
+        },
+        {
+          "id": "today",
+          "type": "calendar_agenda",
+          "x": 0,
+          "y": 200,
+          "w": 760,
+          "h": 200,
+          "auto_height": true,
+          "style": {
+            "size": 28
+          },
+          "options": {
+            "max_items": 4,
+            "hide_when_empty": true
+          }
+        }
+      ]
+    }
+  ]
+}

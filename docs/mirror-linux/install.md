@@ -15,6 +15,11 @@ the mirror and write the **lemon glass VPY** image, then pair the mirror in Home
 > [lemon.glass Discord](https://discord.gg/ueUDvpYGU) or [open an issue](https://github.com/git-nimrod/glass-panes/issues/new/choose).
 > Every step can be undone (see [Going back to stock Android](#going-back-to-stock-android)).
 
+> [!WARNING]
+> **Board rev A0B:** one Mirror 1.1 printed "Mirror v 1.1 EVT rev A0B", with a Kingston memory chip, stopped right after the first
+> boot stage when started over USB in programming mode ([lemonademirror #4](https://github.com/ikiiftekhar2/lemonademirror/issues/4)).
+> The guides were written on rev A08 boards. If yours says A0B, ask on [lemon.glass Discord](https://discord.gg/ueUDvpYGU) first.
+
 ## Credits
 
 This kiosk builds on the work of the people who got Linux running on this board:
@@ -36,6 +41,9 @@ panes on the Android mirror are built on, and Kiln, the Glassworks web installer
 - A Mirror 1.1, and a way to its U-Boot prompt: the case open and a USB-to-serial (UART) adapter on its console. This is the
   most difficult step; it is covered by [gouda-percha's guide](https://failedattempts.neocities.org/) and LemonadeMirror's
   [Stop at the U-Boot prompt](https://github.com/ikiiftekhar2/lemonademirror/blob/main/docs/06-flash-image.md#1-stop-at-the-u-boot-prompt).
+- **No serial adapter?** k8rgrl's [lulumirror1.1](https://github.com/DungeonMasterZoo/lulumirror1.1) gets in another way, from a Linux
+  computer: bridge the two `PROG1` pads, start the mirror over USB, back it up, and set it to come up as a USB disk by itself. See
+  [Without a serial console](#without-a-serial-console-the-prog1-route) below.
 - You don't need to install LemonadeMirror first. The lemon glass VPY image already includes it, and the flasher writes both
   together. You only use LemonadeMirror's guide to reach the U-Boot prompt.
 - A USB cable from the mirror's micro-USB port to your computer.
@@ -99,6 +107,35 @@ then cut the power and plug it back in.
 The first boot takes a few minutes. The mirror pulls its Wi-Fi and speaker firmware from its own Android partitions (so the lemon glass VPY image
 does not include Lululemon's files), sets itself up and restarts once. Then it shows Lemon Glass Panes and a six-digit code.
 
+
+### Without a serial console: the PROG1 route
+
+k8rgrl's [lulumirror1.1](https://github.com/DungeonMasterZoo/lulumirror1.1) reaches the mirror's storage with no serial adapter.
+It runs on a Linux computer, in Docker, and needs the case open to bridge two pads once. Credit for the route goes to k8rgrl,
+gouda-percha (the `PROG1` discovery and the RAM-only boot) and jmurzy; read their warnings first.
+
+> [!WARNING]
+> Unplug the mirror before you put the bridge on the `PROG1` pads or take it off. A small 0 Ω resistor sits right next to the pads, and
+> one owner's wire slid onto it while being removed: that blew the 12 V fuse and the 1.2 V supply that feeds the Ethernet chip and the
+> display link, and the board never showed a picture again. A wire held in place (tape or a clip) is safer than a loose part. Keep the
+> USB cable free of strain too: another owner's micro-USB connector came off the board with its pads when the mirror was moved.
+
+1. Follow lulumirror1.1's steps up to and including **Test persistent USB boot**: download mode through the `PROG1` pads, expose the
+   storage, **back up**, and the persistent USB boot. After that the mirror shows up as a USB disk every time it is powered on, with
+   no pads.
+2. Instead of lulumirror1.1's **Flash** and **Boot Linux** steps, run this project's flasher with `--set-boot`:
+   ```
+   sh flash-mirror.sh /dev/sdX --set-boot
+   ```
+   (`/dev/sdX` is the mirror's disk; lulumirror1.1 prints it as "Your disk path is ..."). It writes the lemon glass VPY image as in
+   step 3, then sets the mirror's start command on its storage itself, the job `setenv bootcmd` and `saveenv` do on a serial console.
+   It changes only that one setting, and refuses to touch it when it can't find the mirror's saved settings where this board keeps
+   them.
+3. Disconnect the USB cable, cut power and plug it back in. Then pair it as in step 5.
+
+To set only the start command again later (the image is already flashed), run `sh flash-mirror.sh /dev/sdX --set-boot` with no image
+files next to it. This route is new and has not been tried on a mirror by the project yet.
+
 ## Pair it
 
 1. In Home Assistant, open **Lemon Glass Panes** in the sidebar and press **Add mirror** in the top bar.
@@ -108,6 +145,9 @@ does not include Lululemon's files), sets itself up and restarts once. Then it s
 After pairing, it works like the Android mirror: you pick panes, set the brightness and use presence, the speaker appears as a
 media player, and the Bluetooth proxy, voice and wake word are switches in Home Assistant (all off until you switch them on). Setting
 them up: [Voice assistant, wake word and Bluetooth proxy](../voice-and-bluetooth.md).
+
+Everything the mirror can do from Home Assistant once it is paired, button and Apple Home included, is on one page:
+[What your Mirror 1.1 can already do](what-it-can-do.md).
 
 ## Updates
 
@@ -127,7 +167,7 @@ one before. You can also run the install command again at any time.
 | Turning the screen, a picture of the screen for Home Assistant | Yes |
 | Speaker as a Home Assistant media player | Yes |
 | Bluetooth proxy | Yes, switched on from Home Assistant |
-| Voice and wake word | Built, still being tried on real mirrors. The wake word needs one extra library: `sudo pip install --break-system-packages pymicro-wakeword` ([setup](../voice-and-bluetooth.md)) |
+| Voice and wake word | Built, still being tried on real mirrors. The wake word needs one extra library: `sudo apt install -y python3-pip`, then `sudo pip install --break-system-packages pymicro-wakeword` ([setup](../voice-and-bluetooth.md)) |
 | Video | The page plays videos itself. Playback is not smooth on this board yet |
 | Touch | This board has no touch panel |
 
@@ -147,21 +187,20 @@ output of `journalctl -u gp-kiosk -b --no-pager | tail -80`.
 
 ## The bottom button
 
-The Mirror 1.1 has a button at the bottom. A tap, a double tap or a hold (2 seconds) can each switch the screen on or off, or
-reload the page. All three do nothing until you choose. Over SSH on the mirror:
+The Mirror 1.1 has a button at the bottom. A tap, a double tap or a hold (2 seconds) can each show the next pane or the one
+before, switch the screen on or off, or reload the page. All three do nothing until you choose.
 
-```
-sudo glass-panes set button_tap screen
-```
+Choose in Home Assistant: **Settings > Devices & services > Lemon Glass Panes**, open your mirror's device, and under
+**Configuration** set **Button tap**, **Button double press** and **Button hold** to **Next pane**, **Previous pane**,
+**Screen on or off**, **Reload the page** or **Nothing**. Next and previous step through the same panes as swipes (the list under
+Gestures on the mirror's page, or every pane when none are picked).
 
-```
-sudo systemctl restart gp-agent
-```
+Every press also fires the mirror's **Gesture** event entity, as `button_tap`, `button_double` or `button_hold`, whatever the
+button is set to do. Use it as an automation trigger for anything else (lights, music, a scene): add a trigger, pick **Entity >
+State**, choose the Gesture entity, then add a condition on its **Event type** attribute. No webhook needed.
 
-The choices are `none`, `screen` and `reload`, for `button_tap`, `button_double` and `button_hold`. To use the button in Home
-Assistant automations instead (switch panes, lights, anything), make an automation with a **Webhook** trigger, then run
-`sudo glass-panes set button_webhook <webhook id>` and restart the agent. Each press arrives as `{"type": "button", "event": "tap"}`
-(or `double`, `hold`).
+Both need the Linux kiosk 0.1.4 and Lemon Glass Panes 1.3.0. On an older kiosk the three selects show as
+unavailable. Over SSH works too, for example `sudo glass-panes set button_tap next` and then `sudo systemctl restart gp-agent`.
 
 Never hold the button for 5 seconds or more: that is the board's own power-off.
 
@@ -172,8 +211,7 @@ followed by `sudo systemctl restart gp-agent`. A value is never printed back.
 
 | Name | Values | What it does |
 |---|---|---|
-| `button_tap`, `button_double`, `button_hold` | `none`, `screen`, `reload` | What the bottom button does (above) |
-| `button_webhook` | a webhook id | Sends button presses to a Home Assistant automation |
+| `button_tap`, `button_double`, `button_hold` | `none`, `screen`, `reload`, `next`, `back` | What the bottom button does (above; also on the mirror's device page) |
 | `presence_webhook` | a webhook id | Sends presence to a Home Assistant automation as well. Not needed: Home Assistant reads presence by itself |
 | `alive_webhook` | a webhook id | A "still running" report every minute, with the main diary lines, so an automation can tell a mirror that is off from an empty room |
 | `pairing` | `on`, `off` | `on` lets Home Assistant pair the mirror again (see below) |
@@ -193,7 +231,11 @@ followed by `sudo systemctl restart gp-agent`. A value is never printed back.
   a few minutes, reboot the mirror once (`sudo reboot`).
 - **Presence says "camera error".** Some cameras send their picture in the other byte order. Run `sudo systemctl edit gp-agent`, add
   `[Service]` and `Environment=GP_CAMERA_FORMAT=yuyv422`, save, then `sudo systemctl restart gp-agent`.
-- **You need to pair it again.** `sudo glass-panes set pairing on`, then `sudo systemctl restart gp-agent gp-kiosk`.
+- **Wi-Fi is spotty, or Bluetooth devices drop, while Bluetooth is busy.** Wi-Fi and Bluetooth share one radio and get in each
+  other's way on 2.4 GHz. Put the mirror on a 5 GHz network.
+- **You need to pair it again** (Home Assistant was lost or reinstalled, or the mirror moves to another one). `sudo glass-panes set pairing on`,
+  then `sudo systemctl restart gp-agent gp-kiosk`. The mirror shows a code: **Add mirror > Pair with a code**. Before kiosk 0.1.4 the screen
+  keeps the old page: read the code on the mirror with `curl -s http://127.0.0.1:8099/setup/state` instead.
 
 To check the mirror from your computer, open `http://<mirror address>:8099/status`, and for its log, `http://<mirror address>:8099/log`.
 Neither contains passwords or keys, so you can paste them into an issue.

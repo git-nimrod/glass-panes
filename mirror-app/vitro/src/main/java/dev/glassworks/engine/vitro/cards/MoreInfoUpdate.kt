@@ -5,6 +5,7 @@
 package dev.glassworks.engine.vitro.cards
 
 import dev.glassworks.engine.vitro.data.HaLocale
+import dev.glassworks.engine.vitro.data.HaChange
 import dev.glassworks.engine.vitro.data.HaRelease
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -36,6 +37,38 @@ import dev.glassworks.engine.vitro.ui.VitroCardContext
 import dev.glassworks.ui.Inter
 import org.json.JSONObject
 import kotlin.math.roundToInt
+
+/**
+ * The update's dialog ([MoreInfoUpdateView]): its state row and notes in the body, Skip and Update in the sheet's
+ * sticky footer.
+ */
+internal object MoreInfoUpdatePresenter : MoreInfoPresenter {
+    override val domains = setOf("update")
+    override val padding = MoreInfoPadding.UPDATE
+
+    /**
+     * `more-info-update`: everything but the backup switch (`BACKUP`, which reads the Supervisor's and the backup
+     * integration's settings), what only the Supervisor's updates have (a backup running holds them back, their
+     * failures link to its logs: `platform: hassio`), and Skip on an update that updates itself, which asks first.
+     */
+    override fun handOff(entityId: String, state: EntityState?): String? = MoreInfoRoute.customUi(state) ?: when {
+        UpdateFeatures.has(state, UpdateFeatures.BACKUP) -> "update's backup option"
+        HaDisplay.registry[entityId]?.platform == "hassio" -> "a Supervisor update"
+        state?.attributes?.get("auto_update") == true -> "an update that installs itself (Skip asks first)"
+        else -> null
+    }
+
+    override fun mount(host: MoreInfoHost, entityId: String, initial: EntityState?): MoreInfoBinding {
+        val view = MoreInfoUpdateView(host.ctx, entityId) { url ->
+            // The release announcement: HA opens it in a new tab; the page goes there, as a `url` action does.
+            host.dismiss()
+            host.ctx.navigate(url)
+        }
+        host.body.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        host.setFooter(view.footer)
+        return MoreInfoBinding(view::update)
+    }
+}
 
 /**
  * `more-info-update` (HA 20261125.1) under the dialog's state row (`state-card-content`, as HA's dialog shows it for
@@ -120,6 +153,10 @@ internal class MoreInfoUpdateView(
         content.addView(messages, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         notes.setPadding(0, 0, 0, ctx.px(16f))
         content.addView(notes, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        // The h3, the version rows and the link are on `line-height: normal` lines (the dialog sets none): GeckoView's
+        // for the font, 28 px for 14 px Roboto at 1.5x, where the text's own line is 24 (device parity run
+        // `more-info-update-notes`: each row 4 px short, the dialog 13 px).
+        listOf(title, installedKey, installedValue, latestKey, latestValue, link).forEach(::normalLine)
         // Without notes, the summary's own 16 px margin ends the content.
         content.addView(View(ctx.context), LayoutParams(MATCH_PARENT, 0))
         addView(content, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -142,14 +179,24 @@ internal class MoreInfoUpdateView(
         footer.addView(actions, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         (installError.parent as View).visibility = GONE
 
-        link.setOnClickListener { ctx.store[entityId]?.let(::releaseUrl)?.let(onLink) }
-        skip.setOnClickListener { skipOrClear() }
-        install.setOnClickListener { startInstall() }
+        link.setOnGuardedClick { ctx.store[entityId]?.let(::releaseUrl)?.let(onLink) }
+        skip.setOnGuardedClick { skipOrClear() }
+        install.setOnGuardedClick { startInstall() }
     }
 
     override fun onDetachedFromWindow() {
         detached = true
         super.onDetachedFromWindow()
+    }
+
+    /**
+     * [tv] at least one `line-height: normal` line tall, as GeckoView lays that line out for its font
+     * ([CssLineBoxSpan.normalLine]), its text centered in it: half the leading above, half below.
+     */
+    private fun normalLine(tv: TextView) {
+        val fm = tv.paint.fontMetrics
+        tv.minHeight = CssLineBoxSpan.normalLine(-fm.ascent, fm.descent, tv.textSize)[0].toInt()
+        tv.gravity = (tv.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK) or Gravity.CENTER_VERTICAL
     }
 
     private fun keyValue(key: TextView, value: TextView) = LinearLayout(ctx.context).apply {
@@ -297,7 +344,7 @@ internal class MoreInfoUpdateView(
         // HA 2026.12 translates the messages into the user's language; an older HA refuses a key it doesn't know, so
         // it goes only to an HA known to be 2026.12 or later (not to one whose config hasn't come yet).
         val version = ctx.haConfig().optString("version", "")
-        if (version.isNotEmpty() && HaRelease.atLeast(version, 2026, 12)) msg.put("language", HaLocale.current.language)
+        if (version.isNotEmpty() && HaRelease.has(HaChange.RELEASE_NOTES_LANGUAGE, version)) msg.put("language", HaLocale.current.language)
         ctx.callWs(msg) { ok, result, err ->
             ctx.main.post {
                 if (detached) return@post
@@ -392,8 +439,10 @@ internal class MoreInfoStateRow(private val ctx: VitroCardContext, private val e
         ellipsize = TextUtils.TruncateAt.END
         gravity = Gravity.CENTER_VERTICAL
     }
+    // state-info's `.time-ago`: `white-space: nowrap; overflow: hidden; text-overflow: ellipsis` (state-info.ts:121-128).
     private val time = cssText(ctx, 14f, ctx.theme.secondaryTextColor).apply {
         maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
         gravity = Gravity.CENTER_VERTICAL
     }
     private val value = cssText(ctx, 14f, ctx.theme.primaryTextColor).apply {
@@ -432,7 +481,7 @@ internal class MoreInfoStateRow(private val ctx: VitroCardContext, private val e
         icon.setIcon(MdiIcons.resolveIconName(null, s), s?.let { HaStateColor.of(ctx, it, inactiveDefault = false) } ?: ctx.theme.stateIconColor)
         val parts = HaDisplay.nameParts(entityId, s?.friendlyName ?: entityId)
         name.text = parts.entity ?: parts.device ?: s?.friendlyName ?: entityId
-        time.text = s?.takeIf { it.lastChanged > 0.0 }?.let { HaFormat.relativeTime((it.lastChanged * 1000).toLong(), ctx.now()) }.orEmpty()
+        time.text = s?.takeIf { it.lastChanged > 0.0 }?.let { HaFormat.capitalize(HaFormat.relativeTime((it.lastChanged * 1000).toLong(), ctx.now())) }.orEmpty()
         value.text = state
     }
 
@@ -464,61 +513,6 @@ internal class MoreInfoStateRow(private val ctx: VitroCardContext, private val e
 }
 
 /**
- * `ha-button` (webawesome's, 40 px): a pill with 16 px inside a 1 px border, a 14 px medium label. [accent]: filled
- * in `--ha-color-fill-primary-loud-resting` with white text; else `plain`, the label in `--ha-color-on-primary-normal`.
- * Disabled, both take HA's disabled colors; loading, the label hides behind a spinner.
- */
-internal class HaButton(private val ctx: VitroCardContext, private val accent: Boolean) : FrameLayout(ctx.context) {
-    private val label = cssText(ctx, 14f, Color.WHITE, Inter.MEDIUM).apply {
-        maxLines = 1
-        gravity = Gravity.CENTER
-    }
-    private val spinner = HaSpinner(ctx, 14f, small = true)
-    private val fill = GradientDrawable().apply { cornerRadius = 999f * ctx.dp }
-    private var loading = false
-
-    init {
-        setPadding(ctx.px(17f), 0, ctx.px(17f), 0)
-        background = fill
-        addView(label, LayoutParams(WRAP_CONTENT, MATCH_PARENT, Gravity.CENTER))
-        addView(spinner, LayoutParams(ctx.px(14f), ctx.px(14f), Gravity.CENTER))
-        isClickable = true
-        isFocusable = true
-        applyHaRipple(this, 999f * ctx.dp, ctx.theme.dark)
-        setState(enabled = true, loading = false)
-    }
-
-    fun setLabel(text: String) {
-        label.text = text
-        contentDescription = text
-    }
-
-    fun setState(enabled: Boolean, loading: Boolean) {
-        isEnabled = enabled && !loading
-        this.loading = loading
-        val dark = ctx.theme.dark
-        fun v(name: String) = ThemeResolver.parseColor(ctx.theme.vars[name])
-        val (bg, fg) = when {
-            !enabled && accent -> (v("ha-color-fill-disabled-loud-resting") ?: if (dark) 0xFF4A4A4A.toInt() else 0xFFCCCCCC.toInt()) to
-                (v("ha-color-on-disabled-loud") ?: if (dark) 0xFF7A7A7A.toInt() else 0xFFF3F3F3.toInt())
-            !enabled -> Color.TRANSPARENT to (v("ha-color-on-disabled-quiet") ?: if (dark) 0xFF5E5E5E.toInt() else 0xFFCCCCCC.toInt())
-            accent -> (v("ha-color-fill-primary-loud-resting") ?: 0xFF009AC7.toInt()) to (v("ha-color-on-primary-loud") ?: Color.WHITE)
-            else -> Color.TRANSPARENT to onPrimaryNormal(ctx)
-        }
-        fill.setColor(bg)
-        label.setTextColor(fg)
-        spinner.color = fg
-        // `:host([loading])`: the label keeps its room, hidden; the spinner turns in its place.
-        label.visibility = if (loading) INVISIBLE else VISIBLE
-        spinner.visibility = if (loading) VISIBLE else GONE
-    }
-}
-
-/** HA's `--ha-color-on-primary-normal`: a plain button's label and the progress bar's indicator. */
-internal fun onPrimaryNormal(ctx: VitroCardContext): Int =
-    ThemeResolver.parseColor(ctx.theme.vars["ha-color-on-primary-normal"]) ?: if (ctx.theme.dark) 0xFF37C8FD.toInt() else 0xFF009AC7.toInt()
-
-/**
  * `ha-progress-bar` (12 px, a pill): the track in `--ha-color-fill-neutral-normal-hover`, the indicator in
  * `--ha-color-on-primary-normal` to [bind]'s percentage with the loading highlight sweeping along it, or, without one,
  * the indeterminate run. Still where animations are off.
@@ -531,43 +525,64 @@ internal class HaProgressBar(private val ctx: VitroCardContext) : View(ctx.conte
     private var percent: Float? = null
     private val start = SystemClock.uptimeMillis()
 
+    /** The pill the bar clips to, and the highlight's gradient from 0 to half the bar: made for each size, not each frame. */
+    private val clip = android.graphics.Path()
+    private val clipRect = RectF()
+    private var sheen: LinearGradient? = null
+    private val sheenAt = android.graphics.Matrix()
+
+    /** True while the bar asks for its own next frame: the animator scale was read as the loop started ([AnimatorScale]). */
+    private var looping = false
+
     fun bind(pct: Float?) {
         if (pct == percent) return
         percent = pct
         invalidate()
     }
 
-    private fun animating() = runCatching {
-        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
-    }.getOrDefault(true)
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        clip.reset()
+        clipRect.set(0f, 0f, w.toFloat(), h.toFloat())
+        clip.addRoundRect(clipRect, h / 2f, h / 2f, android.graphics.Path.Direction.CW)
+        val hw = w / 2f
+        sheen = LinearGradient(0f, 0f, hw, 0f, intArrayOf(Color.TRANSPARENT, highlight, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+    }
+
+    override fun onDetachedFromWindow() {
+        looping = false
+        super.onDetachedFromWindow()
+    }
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val r = h / 2f
         val save = canvas.save()
-        val clip = android.graphics.Path().apply { addRoundRect(RectF(0f, 0f, w, h), r, r, android.graphics.Path.Direction.CW) }
         canvas.clipPath(clip)
         paint.shader = null
         paint.color = track
         canvas.drawRect(0f, 0f, w, h, paint)
-        val anim = animating()
+        val anim = looping || AnimatorScale.animating(context)
         val t = ((SystemClock.uptimeMillis() - start) % 2500L) / 2500f
         val pct = percent
         paint.color = indicator
         if (pct != null) {
             val end = w * pct.coerceIn(0f, 100f) / 100f
             canvas.drawRect(0f, 0f, end, h, paint)
-            if (anim) {
-                // The loading highlight: half the bar wide, from -200 % to 200 % of its width, over 2.5 s.
-                val hw = w / 2f
-                val x = -2f * hw + 4f * hw * VacuumEase.inOut(t)
-                paint.shader = LinearGradient(x, 0f, x + hw, 0f, intArrayOf(Color.TRANSPARENT, lighter(indicator), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-                paint.alpha = 128
-                canvas.drawRect(x, 0f, minOf(x + hw, end), h, paint)
-                paint.alpha = 255
-                paint.shader = null
-            }
+            // The loading highlight (`.progress-bar::after`): half the bar wide, over the whole track (the bar's, not
+            // the indicator's), a gradient through the indicator color at OKLCH lightness 85 % at half opacity, from
+            // -200 % to 200 % of its width over 2.5 s. Without animations it stands where the keyframes leave it, at
+            // the bar's start (translateX 0), as HA's page draws it once the animation is cancelled (the device
+            // parity run's freeze, `more-info-update-installing`).
+            val hw = w / 2f
+            val x = if (anim) -2f * hw + 4f * hw * VacuumEase.inOut(t) else 0f
+            // The size's gradient moved to x: the same as one made from x to x + hw.
+            sheenAt.setTranslate(x, 0f)
+            paint.shader = sheen?.apply { setLocalMatrix(sheenAt) }
+            paint.alpha = 128
+            canvas.drawRect(x, 0f, x + hw, h, paint)
+            paint.alpha = 255
+            paint.shader = null
         } else {
             // wa-progress-indeterminate: a half-width indicator from -50 % to 100 % over the first 75 %.
             val p = if (anim) (t / 0.75f).coerceAtMost(1f) else 0f
@@ -575,16 +590,12 @@ internal class HaProgressBar(private val ctx: VitroCardContext) : View(ctx.conte
             canvas.drawRect(left, 0f, left + w / 2f, h, paint)
         }
         canvas.restoreToCount(save)
-        if (anim && isAttachedToWindow && visibility == VISIBLE) postInvalidateOnAnimation()
+        looping = anim && isAttachedToWindow && visibility == VISIBLE
+        if (looping) postInvalidateOnAnimation()
     }
 
-    private fun lighter(c: Int): Int {
-        val hsv = FloatArray(3)
-        Color.colorToHSV(c, hsv)
-        hsv[2] = 1f
-        hsv[1] *= 0.5f
-        return Color.HSVToColor(hsv)
-    }
+    /** `oklch(from var(--indicator-color) 85% c h)`. */
+    private val highlight = dev.glassworks.engine.vitro.theme.HaPalette.withOklchLightness(indicator, 0.85)
 }
 
 /** `cubic-bezier(0.37, 0, 0.63, 1)`, the progress bar's timing. */
@@ -617,6 +628,15 @@ internal class HaSpinner(private val ctx: VitroCardContext, private val sizeDp: 
         set(v) { field = v; invalidate() }
     private val start = SystemClock.uptimeMillis()
     private val periodMs = if (small) 2000L else 3500L
+    private val oval = RectF()
+
+    /** True while the spinner asks for its own next frame: the animator scale was read as the loop started. */
+    private var looping = false
+
+    override fun onDetachedFromWindow() {
+        looping = false
+        super.onDetachedFromWindow()
+    }
 
     override fun onDraw(canvas: Canvas) {
         val stroke = (if (small) 2f else 4f) * ctx.dp
@@ -627,70 +647,27 @@ internal class HaSpinner(private val ctx: VitroCardContext, private val sizeDp: 
         paint.color = if (small) CardSurface.withAlpha(color, 0.1f) else ctx.theme.dividerColor
         canvas.drawCircle(cx, cy, r, paint)
         paint.color = color
-        val anim = runCatching {
-            android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
-        }.getOrDefault(true)
-        val turn = if (anim) ((SystemClock.uptimeMillis() - start) % periodMs) / periodMs.toFloat() * 360f else 0f
-        canvas.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -90f + turn, 270f, false, paint)
-        if (anim && isAttachedToWindow && visibility == VISIBLE) postInvalidateOnAnimation()
-    }
-}
-
-/**
- * `ha-alert alert-type="error"`: 8 px around, `--error-color` at 12 % behind (4 px corners), the 24 px
- * `mdi:alert-circle-outline` in `--error-color`, the text 8 px from it at a normal line height.
- */
-internal class HaAlert(private val ctx: VitroCardContext, type: String = "error") : LinearLayout(ctx.context) {
-    // `ha-alert`'s icon and tint for its type: info, warning, error (and success).
-    private val error = when (type) {
-        "info" -> ThemeResolver.parseColor(ctx.theme.vars["info-color"]) ?: 0xFF039BE5.toInt()
-        "warning" -> ThemeResolver.parseColor(ctx.theme.vars["warning-color"]) ?: 0xFFFFA600.toInt()
-        "success" -> ThemeResolver.parseColor(ctx.theme.vars["success-color"]) ?: 0xFF43A047.toInt()
-        else -> ThemeResolver.parseColor(ctx.theme.vars["error-color"]) ?: 0xFFDB4437.toInt()
-    }
-    private val icon = when (type) {
-        "info" -> "mdi:information-outline"
-        "warning" -> "mdi:alert-outline"
-        "success" -> "mdi:checkbox-marked-circle-outline"
-        else -> "mdi:alert-circle-outline"
-    }
-    private val text = cssText(ctx, 14f, ctx.theme.primaryTextColor)
-
-    init {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(ctx.px(8f), ctx.px(8f), ctx.px(8f), ctx.px(8f))
-        background = GradientDrawable().apply {
-            cornerRadius = 4f * ctx.dp
-            setColor(CardSurface.withAlpha(error, 0.12f))
+        val anim = looping || AnimatorScale.animating(context)
+        oval.set(cx - r, cy - r, cx + r, cy + r)
+        if (anim) {
+            val turn = ((SystemClock.uptimeMillis() - start) % periodMs) / periodMs.toFloat() * 360f
+            canvas.drawArc(oval, -90f + turn, 270f, false, paint)
+        } else {
+            // Without animations, the arc webawesome's spinner draws at rest (its `.indicator` with no animation, as
+            // under `prefers-reduced-motion` or once HA's page cancels it): `stroke-dasharray: 0.597C 0.796C` from
+            // `stroke-dashoffset: -0.04C`, a circle's stroke starting at 3 o'clock, clockwise: 14.4° to 229.3°
+            // (device parity run, `more-info-update-installing`'s Update button).
+            canvas.drawArc(oval, REST_START_DEG, REST_SWEEP_DEG, false, paint)
         }
-        addView(MdiIconView(ctx.context).apply { setIcon(icon, error) }, LayoutParams(ctx.px(24f), ctx.px(24f)))
-        addView(text, LayoutParams(0, WRAP_CONTENT, 1f).apply {
-            marginStart = ctx.px(8f)
-            marginEnd = ctx.px(8f)
-        })
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        looping = anim && isAttachedToWindow && visibility == VISIBLE
+        if (looping) postInvalidateOnAnimation()
     }
 
-    fun bind(message: String) {
-        text.text = message
-        contentDescription = message
-    }
+    internal companion object {
+        /** Where the resting arc starts, degrees clockwise from 3 o'clock: the dash offset, 0.04 of the circle. */
+        const val REST_START_DEG = 0.04f * 360f
 
-    /** The alert's slot as Markdown (`<ha-markdown>` inside the alert), in place of its plain text. */
-    fun bindMarkdown(markdown: String, renderer: MarkdownRenderer) {
-        val body = LinearLayout(ctx.context).apply { orientation = VERTICAL }
-        val at = indexOfChild(text)
-        removeView(text)
-        addView(body, at, LayoutParams(0, WRAP_CONTENT, 1f).apply {
-            marginStart = ctx.px(8f)
-            marginEnd = ctx.px(8f)
-        })
-        val root = renderer.defaultRootStyle().apply {
-            lineHeight = -1f
-            lineHeightFactor = -1f
-        }
-        renderer.render(markdown, body, root, MdSheet.EMPTY, breaks = false)
-        contentDescription = markdown
+        /** The resting arc's length in degrees: the dash, 0.597 of the circle. */
+        const val REST_SWEEP_DEG = 0.597f * 360f
     }
 }

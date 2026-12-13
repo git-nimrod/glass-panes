@@ -4,6 +4,8 @@
 
 package dev.glassworks.engine.vitro.cards
 
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -50,9 +52,10 @@ internal fun lineBoxPx(ctx: VitroCardContext, sizeCss: Float, lineHeight: Float)
     Math.round(sizeCss * lineHeight * ctx.dp * ctx.theme.fontScale)
 
 /**
- * `ha-more-info-state-header`: the state (36 px, `--ha-line-height-condensed`) over the time row: when it last changed
- * (16 px / 500, `ha-relative-time capitalize`; a tap shows `ha-absolute-time` instead, and back), 20 px above what
- * follows, with an optional view at its end (the `after-time` slot, centred on the row).
+ * `ha-more-info-state-header`: the state (36 px, `--ha-line-height-condensed`; in the primary color with
+ * `stateAccent`) over the time row: when it last changed (16 px / 500, `ha-relative-time capitalize`; a tap shows
+ * `ha-absolute-time` instead, and back), or `changedTextOverride` in its place, 20 px above what follows, with an
+ * optional view at its end (the `after-time` slot, centred on the row).
  */
 internal class MoreInfoStateHeader(private val ctx: VitroCardContext) : LinearLayout(ctx.context) {
     private val stateText = cssLine(ctx, 36f, ctx.theme.primaryTextColor)
@@ -60,6 +63,7 @@ internal class MoreInfoStateHeader(private val ctx: VitroCardContext) : LinearLa
     private val timeRow = FrameLayout(ctx.context)
     private var absolute = false
     private var changedMs = 0L
+    private var changedText: String? = null
 
     init {
         orientation = VERTICAL
@@ -67,7 +71,7 @@ internal class MoreInfoStateHeader(private val ctx: VitroCardContext) : LinearLa
         // .last-changed: a 25.6 px line with 4 px above and below.
         timeRow.addView(timeText, FrameLayout.LayoutParams(WRAP_CONTENT, lineBoxPx(ctx, 16f, 1.6f) + ctx.px(8f), Gravity.CENTER))
         timeText.isClickable = true
-        timeText.setOnClickListener {
+        timeText.setOnGuardedClick {
             absolute = !absolute
             showTime()
         }
@@ -79,15 +83,29 @@ internal class MoreInfoStateHeader(private val ctx: VitroCardContext) : LinearLa
         timeRow.addView(v, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
     }
 
-    /** Shows [state] and [s]'s last change ([changedOverrideMs] in its place, as HA's `changedOverride`). */
-    fun bind(s: EntityState?, state: String, changedOverrideMs: Long? = null) {
+    /**
+     * Shows [state] and [s]'s last change ([changedOverrideMs] in its place, as HA's `changedOverride`), or
+     * [changedText] instead of the time (`changedTextOverride`: a cover's "Requested 50%"), which a tap doesn't
+     * change. [accent] draws the state in the primary color (`stateAccent`: what a drag will set).
+     */
+    fun bind(s: EntityState?, state: String, changedOverrideMs: Long? = null, changedText: String? = null, accent: Boolean = false) {
         if (stateText.text?.toString() != state) stateText.text = state
+        stateText.setTextColor(if (accent) ctx.theme.primaryColor else ctx.theme.primaryTextColor)
         changedMs = changedOverrideMs ?: ((s?.lastChanged ?: 0.0) * 1000).toLong()
+        this.changedText = changedText
+        timeText.isClickable = changedText == null
+        // HA's visually hidden `aria-live="polite"` span with the hint ("Requested 25%"): TalkBack hears it when it
+        // changes, and nothing while the row shows the time.
+        timeText.accessibilityLiveRegion = if (changedText != null) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
         showTime()
     }
 
+    /** The state's color now: a timer's finish pulse runs it through `--error-color` and back. */
+    fun setStateColor(color: Int) = stateText.setTextColor(color)
+
     private fun showTime() {
         val t = when {
+            changedText != null -> changedText.orEmpty()
             changedMs <= 0L -> if (absolute) HaText.ui("ui.components.absolute_time.never") else ""
             absolute -> absoluteTime(changedMs, ctx.now(), HaLocale.timeZone())
             else -> HaFormat.capitalize(HaFormat.relativeTime(changedMs, ctx.now()))
@@ -189,7 +207,7 @@ internal fun selectMenuFill(ctx: VitroCardContext): GradientDrawable = GradientD
 /**
  * `ha-control-select-menu` (no arrow): a 48 px row with `--ha-border-radius-lg` corners on `--disabled-color` at 20 %,
  * padded 6 × 10 px, its 20 px icon, then the label (12 px) over the selected option's label (14 px), 10 px apart. The
- * fill draws over the icon and the text, as HA's `.select-anchor::before` does ([HaSelectMenuBox]). A tap lists the
+ * fill draws over the text, as HA's `.select-anchor::before` does, and the icon over the fill ([HaSelectMenuBox]). A tap lists the
  * options ([PopupMenu], as HA's dropdown lists them), the selected one checked; picking one calls [onPick].
  */
 internal class HaControlSelectMenu(private val ctx: VitroCardContext, icon: String, label: String) :
@@ -229,7 +247,16 @@ internal class HaControlSelectMenu(private val ctx: VitroCardContext, icon: Stri
         isFocusable = true
         applyHaRipple(this, 12f * ctx.dp, ctx.theme.dark)
         contentDescription = label
-        setOnClickListener { open() }
+        setOnGuardedClick { open() }
+    }
+
+    /**
+     * The icon over the fill: the current option's (`iconPath`, or `renderIcon`'s attribute icon), else the `icon`
+     * slot's. Null: `renderIcon` drew nothing for the value (an attribute value without an icon), and the box stays.
+     */
+    fun setIcon(icon: String?) {
+        iconView.visibility = if (icon == null) INVISIBLE else VISIBLE
+        if (icon != null) iconView.setIcon(icon, iconView.tintColor)
     }
 
     /** HA's `label`: what the menu sets (the attribute's name). */
@@ -238,10 +265,15 @@ internal class HaControlSelectMenu(private val ctx: VitroCardContext, icon: Stri
         contentDescription = label
     }
 
-    /** `ha-more-info-control-select-container ::slotted(*)`: 120 to 160 px wide, its content's width between. */
+    /**
+     * `ha-more-info-control-select-container ::slotted(*)`: 120 to 160 px wide, its content's width between; the
+     * container's own width for it where it sets one ([SelectFlow]: 140 px, or at most 140).
+     */
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        super.onMeasure(MeasureSpec.makeMeasureSpec(ctx.px(160f), MeasureSpec.AT_MOST), heightMeasureSpec)
-        val w = measuredWidth.coerceIn(ctx.px(120f), ctx.px(160f))
+        if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val cap = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.AT_MOST) minOf(ctx.px(160f), MeasureSpec.getSize(widthMeasureSpec)) else ctx.px(160f)
+        super.onMeasure(MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST), heightMeasureSpec)
+        val w = measuredWidth.coerceIn(minOf(ctx.px(120f), cap), cap)
         super.onMeasure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), heightMeasureSpec)
     }
 
@@ -275,10 +307,95 @@ internal class HaControlSelectMenu(private val ctx: VitroCardContext, icon: Stri
                 isChecked = value == selected
             }
         }
+        // The menu is a window of its own: its pick runs outside the sheet's touch dispatch.
         menu.setOnMenuItemClickListener { item ->
-            shown.getOrNull(item.itemId)?.first?.let { v -> onPick?.invoke(v) }
+            sheetGuarded("action") { shown.getOrNull(item.itemId)?.first?.let { v -> onPick?.invoke(v) } }
             true
         }
         menu.show()
+    }
+}
+
+/**
+ * `ha-icon-button-group` with its `ha-icon-button-toggle`s ([items]: icon, label, value): a 48 px pill in
+ * `rgba(139, 145, 151, 0.1)`, the chosen toggle under a 40 px thumb in the text color, its icon in the background
+ * color. The thumb slides to a new choice over 150 ms. Disabled ([setToggles]), the toggles take no tap and their icons
+ * HA's disabled color.
+ */
+internal open class HaIconToggleGroup<T>(private val ctx: VitroCardContext, private val items: List<Triple<String, String, T>>) :
+    LinearLayout(ctx.context) {
+    private val toggles = items.map { (icon, label, value) -> toggle(icon, label, value) }
+    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ctx.theme.primaryTextColor }
+    private var thumbX = -1f
+    private var thumbAnimator: android.animation.ValueAnimator? = null
+    private var selected: T? = null
+    private var enabled = true
+    var onPick: ((T) -> Unit)? = null
+
+    init {
+        orientation = HORIZONTAL
+        setWillNotDraw(false)
+        background = GradientDrawable().apply {
+            cornerRadius = 28f * ctx.dp
+            setColor(0x1A8B9197)
+        }
+        toggles.forEach { addView(it, LayoutParams(ctx.px(48f), ctx.px(48f))) }
+    }
+
+    private fun toggle(icon: String, label: String, value: T) = FrameLayout(ctx.context).apply {
+        val view = MdiIconView(ctx.context).apply { setIcon(icon, ctx.theme.primaryTextColor) }
+        addView(view, FrameLayout.LayoutParams(ctx.px(24f), ctx.px(24f), Gravity.CENTER))
+        contentDescription = label
+        isClickable = true
+        isFocusable = true
+        tag = view
+        dev.glassworks.engine.vitro.ui.VitroAccess.role(this, dev.glassworks.engine.vitro.ui.A11yRole.TOGGLE_BUTTON, label) { selected == value }
+        setOnGuardedClick { if (enabled) onPick?.invoke(value) }
+    }
+
+    /** The toggles take taps ([on]) or not, their icons in the text or the disabled color. */
+    fun setToggles(on: Boolean) {
+        if (enabled == on) return
+        enabled = on
+        tint()
+    }
+
+    private fun tint() {
+        val background = ThemeResolver.parseColor(ctx.theme.vars["primary-background-color"]) ?: ctx.theme.backgroundColor
+        val idle = if (enabled) ctx.theme.primaryTextColor else ctx.theme.disabledTextColor
+        toggles.forEachIndexed { i, v -> (v.tag as MdiIconView).tintColor = if (items[i].third == selected) background else idle }
+    }
+
+    fun bind(value: T) {
+        if (selected == value) return
+        val first = selected == null
+        selected = value
+        tint()
+        val target = ctx.dp * (4f + 48f * items.indexOfFirst { it.third == value }.coerceAtLeast(0))
+        thumbAnimator?.cancel()
+        val animate = !first && thumbX >= 0f && runCatching {
+            android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
+        }.getOrDefault(true)
+        if (!animate) {
+            thumbX = target
+            invalidate()
+            return
+        }
+        thumbAnimator = android.animation.ValueAnimator.ofFloat(thumbX, target).apply {
+            duration = 150L
+            interpolator = android.view.animation.PathInterpolator(0.42f, 0f, 0.58f, 1f)
+            addUpdateListener {
+                thumbX = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (thumbX < 0f) return
+        val r = 20f * ctx.dp
+        canvas.drawCircle(thumbX + r, height / 2f, r, thumbPaint)
     }
 }

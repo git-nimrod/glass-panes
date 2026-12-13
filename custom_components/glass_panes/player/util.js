@@ -1,5 +1,11 @@
 // Small helpers shared by the player and the widgets. No dependencies.
 
+/** A pane's canvas { w, h, wide }: tall 1080x1920 unless it is wide 1920x1080. */
+export function paneSize(pane) {
+  const c = pane && pane.canvas;
+  return c && c.width === 1920 && c.height === 1080 ? { w: 1920, h: 1080, wide: true } : { w: 1080, h: 1920, wide: false };
+}
+
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
   'October', 'November', 'December'];
@@ -222,4 +228,19 @@ export function tileCss(look, S, radius) {
     texts: 'position:relative;min-width:0;display:flex;flex-direction:column;justify-content:center',
     name: 'font-size:' + px(0.5) + 'px;color:var(--gp-dim);line-height:1.2', value: 'font-size:' + S + 'px;color:var(--gp-fg);line-height:1.1', iconSize: px(0.9),
   };
+}
+
+// An uploaded picture's signed link dies when Home Assistant restarts (new signing key) and after 7 days. Ask for a fresh one when
+// it fails (at most once a minute), when the connection to Home Assistant is re-made, and every 6 hours.
+export function mediaImage(ctx, img, media, show) {
+  const load = (fresh) => Promise.resolve(ctx.data.mediaUrl && ctx.data.mediaUrl(media, fresh)).then(show).catch(() => {});
+  let lastTry = 0, gen = ctx.data.generation;
+  img.onerror = () => {
+    img.style.visibility = 'hidden';
+    if (Date.now() - lastTry > 60000) { lastTry = Date.now(); load(true); }
+  };
+  img.onload = () => { img.style.visibility = ''; };
+  load(false);
+  ctx.every(30000, () => { if (ctx.data.generation !== gen) { gen = ctx.data.generation; load(true); } });
+  ctx.every(6 * 3600000, () => load(true));
 }

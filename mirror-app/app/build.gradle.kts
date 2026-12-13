@@ -10,6 +10,11 @@ android {
     sourceSets["main"].res.srcDir("../vitro/src/main/res")
     sourceSets["main"].assets.srcDir("../vitro/src/main/assets")
     sourceSets["main"].resources.srcDir("../vitro/src/main/resources")   // Vitro's locale strings, theme variables and island scripts
+    // The Music Assistant player (Sendspin), Glassworks' MIT player compiled from its own folder (../sendspin, see its README.md),
+    // with its unit tests. It also holds the WebSocket client Vitro and the app use (dev.glassworks.sendspin.WsClient).
+    sourceSets["main"].java.srcDir("../sendspin/src/main/java")
+    sourceSets["test"].java.srcDir("../sendspin/src/test/java")
+    sourceSets["test"].resources.srcDir("../sendspin/src/test/resources")
 
     namespace = "com.nimrod.mirrorkiosk"
     compileSdk = 35
@@ -31,8 +36,8 @@ android {
         // 1.0.1 (Dec 1, 2026): Vitro updated; the 2AO image keeps 1.0.0 built in and is offered 1.0.1 as its first update.
         // 1.1.0 (Dec 2, 2026): swipes apart from presence, one-sweep gesture setup, up and down, presence zone. Its test builds were
         // 1.1.0.1 to 1.1.0.7 (1010001-1010007), so a mirror that ran one of those takes the next release above 1010007, not this one.
-        versionCode = 1020200
-        versionName = "1.2.2"
+        versionCode = 1030000
+        versionName = "1.3.0"
         ndk { abiFilters += listOf("arm64-v8a") }   // the mirror's CPU; we only ship the 64-bit engine
     }
 
@@ -66,6 +71,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Java's newer library classes (java.time, streams) on Android 6, which lacks them: the build copies in what the code
+        // uses. Vitro's energy dashboard and clock use java.time, and Glassworks builds Vitro the same way (desugar_jdk_libs below).
+        isCoreLibraryDesugaringEnabled = true
     }
     androidResources {
         noCompress += "tflite"          // the wake-word models are read as they are
@@ -98,5 +106,12 @@ dependencies {
     implementation("org.signal.forks:noise-java:0.1.1")
     // Runs the bundled wake-word models (WakeWord.kt). Apache-2.0; adds about 3.4 MB for the mirror's 64-bit CPU.
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    // Vitro's SVG pictures (picture cards, an SVG entity picture or theme image). Apache-2.0.
+    implementation("com.caverock:androidsvg-aar:1.4")
+    // the java.time and friends that isCoreLibraryDesugaringEnabled (above) copies in for Android 6. GPL-2.0 with the Classpath
+    // exception, from Google (Android's own build tools); same version Glassworks builds Vitro with.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     testImplementation("junit:junit:4.13.2")
+    // The Sendspin tests read and write JSON; Android's own org.json is only a stub in unit tests.
+    testImplementation("org.json:json:20250517")
 }

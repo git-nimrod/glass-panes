@@ -5,8 +5,9 @@ systemd runs this as gp-agent.service. It serves the control server and runs the
 Change a setting by hand on the mirror (the Linux version of the Android app's `adb ... --es webhook <id>`), then restart the agent:
     sudo glass-panes set presence_webhook <id>
     sudo systemctl restart gp-agent
-Names: presence_webhook, alive_webhook, button_webhook, key, pairing (on/off: accept /pair again), native_video (on/off),
-default_brightness (0-100), button_tap / button_double / button_hold (none, screen or reload),
+Names: presence_webhook, alive_webhook, key, pairing (on/off: accept /pair again), native_video (on/off),
+default_brightness (0-100), button_tap / button_double / button_hold (none, screen, reload, next or back; also on the mirror's
+device page in Home Assistant),
 presence_screen (on/off: the screen lights when someone is there and dims after the hold time), away_brightness (0-100).
 The value is never printed back.
 """
@@ -18,15 +19,16 @@ import threading
 import time
 
 from .agent import Agent
+from .button import ACTIONS
+from .gestures import ROTATIONS
 from .paths import Paths
 from .server import make_server
 from .settings import Settings
 
-SETTABLE = {"presence_webhook": str, "alive_webhook": str, "button_webhook": str, "key": str, "pairing": "bool",
+SETTABLE = {"presence_webhook": str, "alive_webhook": str, "key": str, "pairing": "bool",
             "native_video": "bool", "default_brightness": int, "presence_screen": "bool", "away_brightness": int,
-            "button_tap": ("none", "screen", "reload"), "button_double": ("none", "screen", "reload"),
-            "button_hold": ("none", "screen", "reload"),
-            "gesture_rot": ("0", "90", "180", "270"), "gesture_mirror": "bool"}      # which way swipes go (see the install guide)
+            "button_tap": ACTIONS, "button_double": ACTIONS, "button_hold": ACTIONS,
+            "gesture_rot": tuple(str(r) for r in ROTATIONS), "gesture_mirror": "bool"}      # which way swipes go (see the install guide)
 
 
 def set_setting(name: str, value: str) -> int:

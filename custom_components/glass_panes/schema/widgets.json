@@ -620,6 +620,11 @@
       "description": "A Lovelace dashboard view with all its cards, HACS ones too. Size it to the pane for a whole dashboard. Uses more memory.",
       "slots": {}
     },
+    "ha_card": {
+      "label": "Home Assistant card",
+      "description": "One card from your dashboards, built-in or HACS (Mushroom, mini-graph, button-card...), drawn by Home Assistant with your theme.",
+      "slots": {}
+    },
     "rss": {
       "label": "News from a web feed",
       "description": "Headlines from any RSS or Atom feed address. Home Assistant fetches the feed and keeps a copy; the display only asks Home Assistant.",

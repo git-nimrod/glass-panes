@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "about": "Integrations that feed Glass Panes widgets, shown in the builder's Add panel and on docs/works-with.md. Each entry was checked against the integration's own page (Nov 18, 2026; radar entries re-checked the same day). source: core (built into Home Assistant) or hacs.",
+  "about": "Integrations that feed Glass Panes widgets, shown in the builder's Add panel and on docs/works-with.md. Each entry was checked against the integration's own page (Nov 18, 2026; radar entries re-checked the same day; flights and moon entries Dec 11, 2026). source: core (built into Home Assistant) or hacs.",
   "widgets": {
     "sports": [
       { "name": "Team Tracker", "source": "hacs", "url": "https://github.com/vasqued2/ha-teamtracker", "gives": "one sensor per team: live score, opponent and the next game" }
@@ -34,6 +34,21 @@
       { "name": "Environment Canada", "source": "core", "url": "https://www.home-assistant.io/integrations/environment_canada/", "gives": "a radar map camera, rain, snow or precipitation type (Canada; switch the camera entity on first)" },
       { "name": "Buienradar", "source": "core", "url": "https://www.home-assistant.io/integrations/buienradar/", "gives": "a rain radar camera (Netherlands and Belgium; switch the camera entity on first)" },
       { "name": "Generic Camera", "source": "core", "url": "https://www.home-assistant.io/integrations/generic/", "gives": "a camera from any picture address, such as your weather service's radar image (a still image URL)" }
+    ],
+    "ha_card": [
+      { "name": "Mushroom", "source": "hacs", "url": "https://github.com/piitaya/lovelace-mushroom", "gives": "clean cards for lights, climate, people and chips, drawn by the 2AO app itself" },
+      { "name": "mini-graph-card", "source": "hacs", "url": "https://github.com/kalkih/mini-graph-card", "gives": "small history graphs of any sensor" },
+      { "name": "button-card", "source": "hacs", "url": "https://github.com/custom-cards/button-card", "gives": "fully styled buttons and tiles; its templates come along when you pick the card from its dashboard" },
+      { "name": "Power Flow Card Plus", "source": "hacs", "url": "https://github.com/flixlix/power-flow-card-plus", "gives": "an animated solar, battery and grid flow (shows in a browser box on the 2AO mirror)" },
+      { "name": "card-mod", "source": "hacs", "url": "https://github.com/thomasloven/lovelace-card-mod", "gives": "your own CSS on any card, kept on the mirror (install it the way its README says, as a frontend extra module)" }
+    ],
+    "flights": [
+      { "name": "FlightRadar24", "source": "hacs", "url": "https://github.com/AlexandrErohin/home-assistant-flightradar24", "gives": "a \"Current in area\" sensor with the planes near home" },
+      { "name": "Flights Above", "source": "hacs", "url": "https://github.com/Tobhs/flights_above", "gives": "a \"Flights Overhead\" sensor from free ADS-B data, no API key" }
+    ],
+    "moon": [
+      { "name": "Moon", "source": "core", "url": "https://www.home-assistant.io/integrations/moon/", "gives": "a sensor with tonight's phase name" },
+      { "name": "Lunar Phase", "source": "hacs", "url": "https://github.com/ngocjohn/lunar-phase", "gives": "the phase plus how much is lit, the next full and new moons, and moonrise and moonset" }
     ]
   }
 }

@@ -44,6 +44,10 @@ You need:
 
 **Pictures and videos:** select a picture or video widget and choose **Upload** in the panel on the right. You can pick a file from a computer, or a photo or file from a phone. Lemon Glass Panes stores uploads in protected storage, not a public folder. Limits: pictures up to 25 MB, videos up to 100 MB, no SVG files.
 
+**Finding a widget:** press **Add**. The **Widgets** tab shows every widget with a small live preview and what it needs (for example "a weather entity", with links to integrations that make one). Type in the search box (`camera`, `weather`, `calendar`) to look through all of them, or use the chips to browse by kind.
+
+**Saved sets:** select two or more widgets and press **Save as a set** to reuse them on any pane (**Add > Saved sets**). The download button next to a set saves it as a file to share: it holds only the widgets and their looks, never your entities or uploaded pictures. **Import a set…** adds a file someone shared. **Shared sets** lists sets other people made; **Add to my sets** copies one in, then you drop it into a pane and bind your own entities. To share yours there, see [Shared widget sets](../shared-sets/README.md).
+
 ### Themes, fonts and looks
 
 - **Theme** (the menu above the preview while you edit) restyles the whole pane: `moss`, `cream`, `creamnight`, `midnight`, `paper` or `slate`. **Original** removes the theme. A two-way mirror only shows dark colours well, so use **Cream Night** (cream text on a dark background) on a mirror. **Cream** and **Paper** are bright and suit a tablet or wall panel.
@@ -59,7 +63,7 @@ You need:
 A new mirror running the Lemon Glass Panes app (0.12.0 or newer) or the Linux kiosk shows a six-digit code and its address. To get the software onto a mirror first, follow the install guide for your board in the [README](../README.md#set-up-a-mirror) or on [lemon.glass](https://lemon.glass/guides/), which also covers the mirror's hardware and other projects.
 
 1. Press **Add mirror** in the top bar (it reads **Add mirror** until you have one; after that it is at the top of each mirror's page).
-2. Type the code and the address, and enter a name (for example "Hall mirror").
+2. Type the code and the address, and enter a name (for example "Hall mirror"). If the screen shows the code but no address, the mirror wasn't on Wi-Fi yet when it drew the screen. No restart needed: take the address from the installer window or your router's device list. The mirror shows up there as `android-` followed by its serial number (or just the serial number); an IP scanner finds it too. Restarting the mirror while it shows the code is fine as well.
 3. Press **Add and pair**. Home Assistant creates the mirror's login and sends it to the mirror. You do not see or copy a token.
 
 The mirror's page opens. Its first line shows the connection: **Connected**, **Signed in with a link**, or **Not connected yet** (pair again under **Connection**). More detail: [installing the app, step 7](mirror-app/install-app-lululemon-studio.md#7-start-the-app-and-point-it-at-your-display).
@@ -237,6 +241,7 @@ After a display is connected to a mirror, Home Assistant adds these entities to 
 | `time.glass_panes_<display>_screen_quiet_hours_start` / `..._end` | When quiet hours start and end | Used only in Auto. Home Assistant's time zone. Default 23:00 to 07:00. The same time for both means no quiet hours. |
 | `switch.glass_panes_<display>_bluetooth_proxy` | The mirror as a Bluetooth proxy (mirror app 0.13.0 and later) | Off by default. See [Voice and Bluetooth](voice-and-bluetooth.md). |
 | `switch.glass_panes_<display>_voice` | The mirror as a voice assistant (mirror app 0.13.0 and later) | Off by default. Its `voice_state` attribute shows what it is waiting for ([what each value means](voice-and-bluetooth.md#voice_state-values)). |
+| `switch.glass_panes_<display>_music_assistant_player` | The mirror as a Music Assistant speaker (Sendspin; the mirror app 1.3.0, the Linux kiosk 0.1.4) | Off by default. Its `state` attribute says where pairing stands. Home Assistant 2026.11 or newer pairs it with Music Assistant by itself. See [Audio](mirror-app/audio.md). |
 | `switch.glass_panes_<display>_wake_word` | Listen for a wake word on the mirror (mirror app 0.13.0 and later) | Off by default. Needs Voice on. |
 | `switch.glass_panes_<display>_esphome_lock` | Accept ESPHome connections only from the paired Home Assistant (mirror app 0.13.0 and later) | On by default. A setting, under **Configuration**. See [Voice and Bluetooth](voice-and-bluetooth.md#home-assistant-cannot-connect-on-port-6053). |
 | `media_player.glass_panes_<display>_speaker` | The mirror's speaker (mirror app 0.11.0 and later) | Sound only; Music Assistant can use it. See [Play music through the mirror](mirror-app/audio.md). |
@@ -250,6 +255,8 @@ After a display is connected to a mirror, Home Assistant adds these entities to 
 | `binary_sensor.glass_panes_<display>_page_loaded`, `sensor.glass_panes_<display>_memory_available`, `..._mirror_app_memory`, `..._mirror_app_running_for`, `..._mirror_app_version` | Diagnostic readings: whether the pane page loaded, memory, how long the app has run, its version | Under **Diagnostic** on the device. See [Keep the mirror running smoothly](performance.md). |
 | `switch.glass_panes_<display>_swipe_between_panes` | Swipe between panes (mirror app 1.0.0 and later) | Off by default. Needs presence detection on. See [Swipe between panes](swipes.md). |
 | `switch.glass_panes_<display>_startup_logo` | Start-up logo (mirror app 1.2.0 and later) | On by default: the lemon tree logo above the loading bar while the mirror starts. Off shows only the bar. Words show only when a step is slow. |
+| `select.glass_panes_<display>_screen_orientation` | Which way up the picture is: **Portrait**, **Landscape**, or either one upside down (mirrors whose app or kiosk can turn its picture) | Under **Configuration**. For a mirror hung on its side or upside down. Panes stay laid out tall. See [compatibility](compatibility.md). |
+| `button.glass_panes_<display>_reload_page` | Load the mirror's page again (any mirror app version, the Linux kiosk) | Under **Configuration**. For a page that looks stuck or out of date; the mirror shows its current pane again. Also **Reload page** under **Diagnostics** on the mirror's page in the builder. |
 | `button.glass_panes_<display>_forget_esphome_key` | Make the mirror forget its ESPHome encryption key (mirror app 0.13.0 and later) | Under **Configuration**. For when adding the mirror in ESPHome again fails with a key error. See [Voice and Bluetooth](voice-and-bluetooth.md#home-assistant-says-invalid-encryption-key). |
 
 These entities need mirror app 0.10.3 or newer, unless the table says otherwise. They appear when a display has a mirror address and disappear when it is removed. For a few seconds after Home Assistant starts they show an unknown value.
@@ -361,6 +368,7 @@ Every builder action is also available as a service, with the same checks. An AI
   - Home Assistant removes the pane `select` and button entities.
   - Your **panes, display list, bindings and uploaded pictures and videos are kept** (in `config/.storage/` and Lemon Glass Panes' media storage). If you add the integration again, they come back; pair each display again, or press **Set up a sign-in link…** on it.
   - To delete everything, stop Home Assistant and delete the `glass_panes.*` files and the uploaded media.
+  - If you used **Home Assistant card** widgets, the **Lemon Glass Panes cards** dashboard stays too. Delete it in **Settings > Dashboards** if you don't want it.
 
 ### Remove an old or doubled-up mirror
 

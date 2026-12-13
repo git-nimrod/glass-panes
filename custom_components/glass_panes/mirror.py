@@ -137,28 +137,32 @@ async def picture(hass: HomeAssistant, endpoint: str, key: str | None, path: str
 UPLOAD_TIMEOUT_S = 900          # sending a ~90 MB app file over a slow Wi-Fi
 
 
-async def upload(hass: HomeAssistant, endpoint: str, key: str | None, path: str, file_path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-    """POST a file to one fixed path on the mirror (only /update/install uses this) and return its JSON answer.
+async def upload(hass: HomeAssistant, endpoint: str, key: str | None, path: str, file_path: str | None, params: dict[str, Any] | None = None,
+                 *, content: bytes | None = None, what: str = "the update", verb: str = "install") -> dict[str, Any]:
+    """POST a file to one fixed path on the mirror (/update/install, /wakeword/custom) and return its JSON answer.
 
-    The file goes as the plain body with its Content-Length (the app's small server needs the length up front; aiohttp reads the
-    file in a worker thread). Same rules as `call`: no redirects, a capped answer, plain-language errors with no address or key."""
+    The file (file_path, or content already in memory) goes as the plain body with its Content-Length (the app's small server needs
+    the length up front; aiohttp reads a file in a worker thread). `what` and `verb` word the errors ("did not install the update").
+    Same rules as `call`: no redirects, a capped answer, plain-language errors with no address or key."""
     query = {k: str(v) for k, v in (params or {}).items()}
     if key:
         query["key"] = key
     url = endpoint + path + ("?" + urlencode(query) if query else "")
     session = async_get_clientsession(hass)
-    f = await hass.async_add_executor_job(open, file_path, "rb")
+    f = await hass.async_add_executor_job(open, file_path, "rb") if content is None else None
+    kind = "application/vnd.android.package-archive" if content is None else "application/octet-stream"
     try:
-        async with session.post(url, data=f, allow_redirects=False, headers={"Content-Type": "application/vnd.android.package-archive"},
+        async with session.post(url, data=f if content is None else content, allow_redirects=False, headers={"Content-Type": kind},
                                 timeout=aiohttp.ClientTimeout(total=UPLOAD_TIMEOUT_S)) as response:
             status = response.status
             body = await response.content.read(MAX_BYTES + 1)
     except TimeoutError:
-        raise MirrorError("Sending the update to the mirror took too long. Check that it is on and try again.") from None
+        raise MirrorError(f"Sending {what} to the mirror took too long. Check that it is on and try again.") from None
     except (aiohttp.ClientError, OSError):
-        raise MirrorError("Could not send the update to the mirror. Check that it is on and on the same network.") from None
+        raise MirrorError(f"Could not send {what} to the mirror. Check that it is on and on the same network.") from None
     finally:
-        await hass.async_add_executor_job(f.close)
+        if f is not None:
+            await hass.async_add_executor_job(f.close)
     if 300 <= status < 400:
         raise MirrorError("The mirror answered with a redirect. Redirects are never followed, so nothing was sent. Check the address.")
     try:
@@ -171,7 +175,7 @@ async def upload(hass: HomeAssistant, endpoint: str, key: str | None, path: str,
         raise MirrorError("The mirror refused the key. Pair the mirror again so Home Assistant has its key.")
     if status != 200 or data.get("ok") is False:
         reason = lib.clean_text(data.get("error"), 160)
-        raise MirrorError(f"The mirror did not install the update (code {int(status)}{': ' + reason if reason else ''}).")
+        raise MirrorError(f"The mirror did not {verb} {what} (code {int(status)}{': ' + reason if reason else ''}).")
     return data
 
 

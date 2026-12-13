@@ -39,6 +39,9 @@ internal enum class A11yRole(val className: String) {
 
     /** A button that stays pressed (`aria-pressed`): the light's mode buttons, a calendar's view buttons. */
     TOGGLE_BUTTON("android.widget.ToggleButton"),
+
+    /** An `img`, pressable or not: a picture header or footer. */
+    IMAGE("android.widget.ImageView"),
 }
 
 /**
@@ -148,6 +151,15 @@ internal object VitroAccess {
         for (i in 0 until g.childCount) applyDefaults(g.getChildAt(i))
     }
 
+    /**
+     * A name for a control that shows an icon and nothing else, where HA's page gives it none either (an icon has no
+     * title there): the icon's own words, `mdi:home-floor-1` as "Home floor 1". Empty for no icon.
+     */
+    fun iconWords(icon: String?): String {
+        val words = icon.orEmpty().substringAfter(':').replace('-', ' ').replace('_', ' ').trim()
+        return words.replaceFirstChar { it.uppercaseChar() }
+    }
+
     /** A view TalkBack and the keyboard treat as a control: it acts on a press and isn't hidden from them. */
     fun isControl(v: View): Boolean =
         (v.isClickable || v.isLongClickable) && v.isEnabled && v.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -208,6 +220,8 @@ internal class AdjustableAccess(
     /** An edit dropped (a cancelled key, focus gone): show HA's value again. */
     private val restore: () -> Unit = {},
     private val valueText: ((Int) -> CharSequence)? = null,
+    /** Whether the control is drawn right to left (a mirrored slider): the arrow keys swap, as HA's do in RTL. */
+    private val mirrored: () -> Boolean = { false },
 ) {
     private var pending = false
 
@@ -274,9 +288,11 @@ internal class AdjustableAccess(
     /** A key: true when it moved the value (the view keeps the key), false to let Android move focus. */
     fun keyDown(keyCode: Int): Boolean {
         val v = value()
+        // ha-control-slider's `_handleKeyDown`: ArrowRight lowers the value in RTL, ArrowLeft raises it ([mirrored]).
+        val right = if (mirrored()) -step() else step()
         val next = when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_RIGHT -> v + step()
-            KeyEvent.KEYCODE_DPAD_LEFT -> v - step()
+            KeyEvent.KEYCODE_DPAD_RIGHT -> v + right
+            KeyEvent.KEYCODE_DPAD_LEFT -> v - right
             KeyEvent.KEYCODE_PAGE_UP -> byTenth(v, 1)
             KeyEvent.KEYCODE_PAGE_DOWN -> byTenth(v, -1)
             KeyEvent.KEYCODE_MOVE_HOME -> min()

@@ -24,22 +24,36 @@ import org.json.JSONObject
  * - `{"values": [...]}`: one of these JSON scalars.
  * - `{"pattern": "regex"}`: a string the expression finds a match in.
  * - `{"range": [min, max]}`: a finite number in the range (a null bound is open), or text that is one in plain decimal
- *   notation.
+ *   notation. `"exclusive": ["min"]` (or `"max"`) leaves that bound out: `{"range": [0, null], "exclusive": ["min"]}`
+ *   is any positive number.
  * - `{"entity": ["light", ...]}`: an entity id of one of these domains (`"*"`: any).
  * - `{"keys": {"key": spec}, "required": ["key"]}`: an object; a key the spec doesn't list isn't drawn, and neither is
- *   an object without a `required` key. A null value counts as absent.
+ *   an object without a `required` key. A null value counts as absent, except for a key `"notNull": ["key"]` names:
+ *   HA reads that one's null as a value of its own (`{default, ...config}` keeps it), so it isn't drawn. `"others": spec` checks every key it doesn't
+ *   list instead (a card a container holds, whose own keys its own spec checks).
  * - `{"list": spec}`: a list whose items each pass `spec` (a single value that isn't a list is checked as one item).
+ *   With `"array": true` a single value isn't drawn: the card itself expects a list (bar-card's `severity.forEach`).
  * - `{"anyOf": [spec, ...]}`: passes when one of them does.
  * - `{"by": "field", "default": "value", "cases": {"value": spec}}`: an object whose `field` (or `default`, when it
  *   has none) picks the case that checks it; a value with no case isn't drawn.
+ * - `{"dataImage": {...}}`: a `data:` image Vitro draws exactly ([DataImages]: a raster within `maxChars`, or an SVG
+ *   made only of the `svg` list's elements, attributes and values); any other value is checked by its `otherwise`.
  * - `{"gap": "why"}`: never drawn exactly, so it always falls back.
  *
  * Any spec object may carry `"why"`, a short reason the checker quotes, and `"note"`, the longer evidence for whoever
  * edits the file, which nothing shows. Reasons go to logcat and the HUD, so they name keys and enum-like values only:
  * never a path, a URL, a template or an entity id (an entity is named by its domain).
+ *
+ * A key HA never reads is one HA ignores, so Vitro ignores it too: a key of a card's (or the view's) own config that
+ * its spec doesn't list passes when `ha-reads.json`, next to the declaration, lists the keys HA's code reads for that
+ * card type (or for a view) and doesn't list this one (an `id`, a history graph's `refresh_interval`, an iframe
+ * card's `name`). tools/vitro-parity/branches.mjs writes that file from HA's frontend at the harness's pin; a card it
+ * doesn't list (a custom card, or one whose config HA hands somewhere the extractor can't follow) has no such keys, and
+ * a key HA reads but Vitro doesn't claim still falls back.
  */
 object NativeOptions {
     private const val RESOURCE = "/dev/glassworks/engine/vitro/compat/native-options.json"
+    private const val READS = "/dev/glassworks/engine/vitro/compat/ha-reads.json"
 
     /** The declaration, read once. */
     internal val schema: JSONObject by lazy {
@@ -47,6 +61,20 @@ object NativeOptions {
             ?: error("$RESOURCE is missing from the engine")
         JSONObject(text)
     }
+
+    /** What HA's code reads from each built-in card's config and a view's (`ha-reads.json`), read once. */
+    internal val haReads: JSONObject by lazy {
+        val text = NativeOptions::class.java.getResourceAsStream(READS)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: error("$READS is missing from the engine")
+        JSONObject(text)
+    }
+
+    private fun keySet(a: JSONArray?): Set<String>? = a?.let { (0 until it.length()).map { i -> it.getString(i) }.toSet() }
+
+    /** The keys HA reads from a [type] card's config, or null when HA's reads aren't known for it. */
+    private fun cardReads(type: String): Set<String>? = keySet(haReads.optJSONObject("cards")?.optJSONArray(type))
+
+    private val viewReads: Set<String>? by lazy { keySet(haReads.optJSONArray("view")) }
 
     private val defs: JSONObject get() = schema.getJSONObject("defs")
     private val common: JSONObject get() = schema.getJSONObject("common")
@@ -60,7 +88,19 @@ object NativeOptions {
      */
     fun cardReasons(type: String, raw: JSONObject): List<String> {
         val spec = schema.getJSONObject("cards").opt(type) ?: return emptyList()
-        return Walk("`$type`").apply { check(raw, spec, "", common) }.reasons.toList()
+        return Walk("`$type`", cardReads(type)).apply { check(raw, spec, "", common) }.reasons.toList()
+    }
+
+    /**
+     * [raw], a `type` card's config, without the top-level keys HA never reads for that card type (`ha-reads.json`):
+     * HA ignores them, so the native card mustn't draw them either (a heading's `title`, a tile's `layout`). A copy, or
+     * [raw] itself when it has none or HA's reads aren't known for the type.
+     */
+    fun withoutUnread(type: String, raw: JSONObject): JSONObject {
+        val read = cardReads(type) ?: return raw
+        val unread = raw.keys().asSequence().filter { it !in read }.toList()
+        if (unread.isEmpty()) return raw
+        return JSONObject(raw.toString()).apply { unread.forEach { remove(it) } }
     }
 
     /**
@@ -68,10 +108,13 @@ object NativeOptions {
      * exactly natively.
      */
     fun viewReasons(raw: JSONObject): List<String> =
-        Walk("the view").apply { check(raw, schema.get("view"), "", null) }.reasons.toList()
+        Walk("the view", viewReads).apply { check(raw, schema.get("view"), "", null) }.reasons.toList()
 
-    /** One check: the reasons it found, worded for [subject] (the card's type, or the view). */
-    private class Walk(val subject: String) {
+    /**
+     * One check: the reasons it found, worded for [subject] (the card's type, or the view). [read]: the keys HA reads
+     * from the config's top level, or null when that isn't known (every key the spec doesn't list then falls back).
+     */
+    private class Walk(val subject: String, val read: Set<String>? = null) {
         val reasons = LinkedHashSet<String>()
 
         private fun fail(path: String, detail: String? = null, why: String? = null) {
@@ -107,13 +150,22 @@ object NativeOptions {
                     val allowed = spec.getJSONArray("values")
                     if ((0 until allowed.length()).none { same(allowed.opt(it), value) }) fail(join(path, shown(value)), why = why)
                 }
+                spec.has("dataImage") -> {
+                    val image = spec.getJSONObject("dataImage")
+                    if (DataImages.isDataUri(value)) DataImages.problem(value as String, image)?.let { fail(path, it, why) }
+                    else check(value, image.get("otherwise"), path, extra)
+                }
                 spec.has("pattern") -> {
                     if (value !is String || !Regex(spec.getString("pattern")).containsMatchIn(value)) fail(path, why = why)
                 }
                 spec.has("range") -> {
                     val r = spec.getJSONArray("range")
                     val n = (value as? Number)?.toDouble() ?: (value as? String)?.takeIf { NUMBER.matches(it) }?.trim()?.toDoubleOrNull()
-                    val ok = n != null && n.isFinite() && (r.isNull(0) || n >= r.getDouble(0)) && (r.isNull(1) || n <= r.getDouble(1))
+                    val ex = spec.optJSONArray("exclusive")
+                    fun out(bound: String) = ex != null && (0 until ex.length()).any { ex.opt(it) == bound }
+                    val ok = n != null && n.isFinite() &&
+                        (r.isNull(0) || if (out("min")) n > r.getDouble(0) else n >= r.getDouble(0)) &&
+                        (r.isNull(1) || if (out("max")) n < r.getDouble(1) else n <= r.getDouble(1))
                     // Never the value itself: a number that isn't one may be any text of the dashboard's.
                     if (!ok) fail(path, "not a number in range", why)
                 }
@@ -132,10 +184,18 @@ object NativeOptions {
                             if (!obj.has(k) || obj.isNull(k)) fail(if (path.isEmpty()) k else "$path.$k", "missing", why)
                         }
                     }
+                    val notNull = spec.optJSONArray("notNull")
                     for (k in obj.keys()) {
-                        if (obj.isNull(k)) continue
-                        val sub = keys.opt(k) ?: extra?.opt(k)
+                        if (obj.isNull(k)) {
+                            if (notNull != null && (0 until notNull.length()).any { notNull.optString(it) == k }) {
+                                fail(if (path.isEmpty()) k else "$path.$k", "null", why)
+                            }
+                            continue
+                        }
+                        val sub = keys.opt(k) ?: extra?.opt(k) ?: spec.opt("others")
                         val at = if (path.isEmpty()) k else "$path.$k"
+                        // A top-level key HA never reads: HA ignores it, and so does Vitro.
+                        if (sub == null && path.isEmpty() && read != null && k !in read) continue
                         if (sub == null) fail(if (SAFE.matches(k)) at else join(path, "an option"), why = why)
                         else check(obj.get(k), sub, at, null)
                     }
@@ -144,13 +204,15 @@ object NativeOptions {
                     val item = spec.get("list")
                     if (value is JSONArray) {
                         for (i in 0 until value.length()) if (!value.isNull(i)) check(value.get(i), item, "$path[$i]", null)
+                    } else if (spec.optBoolean("array")) {
+                        fail(join(path, "not a list"), why = why)
                     } else {
                         check(value, item, path, null)
                     }
                 }
                 spec.has("anyOf") -> {
                     val options = spec.getJSONArray("anyOf")
-                    val tries = (0 until options.length()).map { i -> Walk(subject).also { it.check(value, options.get(i), path, extra) } }
+                    val tries = (0 until options.length()).map { i -> Walk(subject, read).also { it.check(value, options.get(i), path, extra) } }
                     if (tries.any { it.reasons.isEmpty() }) return
                     // The option meant for this shape of value says best what's wrong with it.
                     val best = (0 until options.length()).firstOrNull { fits(value, options.get(it)) } ?: 0
@@ -176,6 +238,7 @@ object NativeOptions {
             is JSONObject -> when {
                 s.has("keys") || s.has("by") -> value is JSONObject
                 s.has("list") -> value is JSONArray
+                s.has("dataImage") -> DataImages.isDataUri(value) || fits(value, s.getJSONObject("dataImage").get("otherwise"))
                 s.has("anyOf") -> s.getJSONArray("anyOf").let { a -> (0 until a.length()).any { fits(value, a.get(it)) } }
                 else -> value !is JSONObject && value !is JSONArray
             }

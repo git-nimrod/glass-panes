@@ -2,15 +2,21 @@ package com.nimrod.mirrorkiosk.pane
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.SystemClock
 import android.view.View
 import dev.glassworks.engine.vitro.ui.MdiIcons
 
 /**
- * The decorations of fun.js, drawn natively: sparkles (twinkles and stars, optionally twinkling, new every day) and petals (falling
- * and swaying, or scattered still). The layouts are the player's own (the seeded generator `rng` and sparkleLayout / petalLayout,
+ * The decorations of fun.js, drawn natively: sparkles (twinkles and stars, optionally twinkling, new every day), petals (falling
+ * and swaying, or scattered still) and weather particles (rain, snow, hail, fog and wind, with the ground, frost and the sway). The layouts are the player's own (the seeded generator `rng` and sparkleLayout / petalLayout,
  * ported exactly and checked against the player's answers in pane/fun.cases.json); the motion follows the player's keyframes
  * (gp-twinkle, gp-fall, gp-sway). One view draws the whole decoration and animates only while the pane is not in "still" mode.
  */
@@ -128,12 +134,20 @@ object PaneFun {
     private const val EASE_STEPS = 512
     private val EASE = FloatArray(EASE_STEPS + 1) { easeExact(it / EASE_STEPS.toFloat()) }
 
-    /** CSS ease-in-out (cubic-bezier(.42, 0, .58, 1)), solved for y at x. */
-    fun easeExact(x: Float): Float {
+    /** CSS ease-out (cubic-bezier(0, 0, .58, 1)) at x, from a table like [ease]. */
+    fun easeOut(x: Float): Float {
+        val f = x.coerceIn(0f, 1f) * EASE_STEPS
+        val i = f.toInt().coerceAtMost(EASE_STEPS - 1)
+        return EASE_OUT[i] + (EASE_OUT[i + 1] - EASE_OUT[i]) * (f - i)
+    }
+    private val EASE_OUT = FloatArray(EASE_STEPS + 1) { easeExact(it / EASE_STEPS.toFloat(), 0f) }
+
+    /** CSS ease-in-out (cubic-bezier(.42, 0, .58, 1)), or another curve with y control points 0 and 1 ([x1] 0: ease-out), solved for y at x. */
+    fun easeExact(x: Float, x1: Float = 0.42f): Float {
         val t0 = x.coerceIn(0f, 1f)
         var lo = 0f; var hi = 1f; var t = t0
         repeat(20) {
-            val bx = 3 * (1 - t) * (1 - t) * t * 0.42f + 3 * (1 - t) * t * t * 0.58f + t * t * t
+            val bx = 3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * 0.58f + t * t * t
             if (bx < t0) lo = t else hi = t
             t = (lo + hi) / 2
         }
@@ -260,6 +274,558 @@ object PaneFun {
             v.still = still; v.boxH = h.toFloat()
             v.animating = !still
             v.invalidate()
+        }
+    }
+
+    // ---------------------------------------------------------------- weather particles (fun.js weatherParticles)
+
+    /** Weather conditions and the effect each shows (fun.js FX_OF_CONDITION). */
+    val FX_OF_CONDITION = mapOf("rainy" to "rain", "pouring" to "downpour", "lightning-rainy" to "storm", "lightning" to "lightning", "snowy" to "snow",
+        "snowy-rainy" to "sleet", "hail" to "hail", "fog" to "fog", "windy" to "wind", "windy-variant" to "wind")
+
+    /** Per effect (fun.js FX): how many of each particle at medium amount, in the player's order, and lightning, mist or wind. */
+    class FxSpec(val counts: Map<String, Int> = emptyMap(), val flash: Boolean = false, val mist: Boolean = false, val wind: Int = 0) {
+        val rain get() = "rain" in counts
+        val snow get() = "snow" in counts
+        val hail get() = "hail" in counts
+    }
+    val FX: Map<String, FxSpec> = mapOf(
+        "rain" to FxSpec(linkedMapOf("rain" to 55)), "downpour" to FxSpec(linkedMapOf("rain" to 100)),
+        "storm" to FxSpec(linkedMapOf("rain" to 85), flash = true), "lightning" to FxSpec(flash = true),
+        "snow" to FxSpec(linkedMapOf("snow" to 45)), "sleet" to FxSpec(linkedMapOf("rain" to 35, "snow" to 18)),
+        "hail" to FxSpec(linkedMapOf("hail" to 40, "rain" to 15)), "fog" to FxSpec(mist = true), "wind" to FxSpec(wind = 2),
+    )
+    private val FX_AMOUNT = mapOf("light" to 0.5, "medium" to 1.0, "heavy" to 1.6)
+    const val FX_MAX = 160
+    /** On the mirror (the player's own cap there, Dec 6 2026 stress test). */
+    const val FX_MAX_MIRROR = 90
+    private val FX_COLOR = mapOf("rain" to "#b8d0ff", "snow" to "#ffffff", "hail" to "#e6f2ff")
+
+    /** fun.js fxEffect: the effect to draw, null for nothing. [cond]: the bound weather entity's state (null: none). */
+    fun fxEffect(o: Map<String, Any?>, cond: String?): String? {
+        val e = o.str("effect") ?: "auto"
+        if (e != "auto") return if (e in FX) e else null
+        return FX_OF_CONDITION[cond]
+    }
+
+    private val MPH = mapOf("mph" to 1.0, "km/h" to 0.6214, "m/s" to 2.237, "kn" to 1.151, "ft/s" to 0.6818)
+    private fun jsNumber(v: Any?): Double = when (v) { null -> Double.NaN; is Number -> v.toDouble(); is Boolean -> if (v) 1.0 else 0.0
+        is String -> v.trim().let { t -> if (t.isEmpty()) 0.0 else t.toDoubleOrNull() ?: Double.NaN }; else -> Double.NaN }
+
+    /** fun.js fxWindMph: the wind in mph from a weather entity's attributes (0 when it gives none). */
+    fun fxWindMph(attrs: Map<String, Any?>?): Double {
+        val a = attrs ?: emptyMap(); val v = jsNumber(a["wind_speed"])
+        return if (v > 0) v * (MPH[a["wind_speed_unit"] as? String] ?: MPH.getValue("km/h")) else 0.0
+    }
+
+    /** fun.js fxTempC: the temperature in °C from a weather entity's attributes, or null. */
+    fun fxTempC(attrs: Map<String, Any?>?): Double? {
+        val a = attrs ?: emptyMap(); val t = jsNumber(a["temperature"])
+        if (a["temperature"] == null || t.isNaN()) return null
+        return if (((a["temperature_unit"] as? String) ?: "").contains('F')) (t - 32) * 5 / 9 else t
+    }
+
+    /** fun.js fxWindBand: 0 under 13 mph, 1 up to 24, 2 up to 38, 3 from 39. */
+    fun fxWindBand(mph: Double): Int = if (mph >= 39) 3 else if (mph >= 25) 2 else if (mph >= 13) 1 else 0
+
+    /** fun.js fxSlant: the rain's slant in degrees: the option, or with effect auto, from the wind (at most 25). */
+    fun fxSlant(o: Map<String, Any?>, attrs: Map<String, Any?>?): Double {
+        (o["slant"] as? Number)?.let { return maxOf(-30.0, minOf(30.0, it.toDouble())) }
+        val mph = fxWindMph(attrs)
+        if ((o.str("effect") ?: "auto") != "auto" || !(mph > 0)) return 0.0
+        return round(minOf(25.0, (mph * 1.609) / 2)).toDouble()
+    }
+
+    /** fun.js fxSeason: meteorological seasons, swapped in the south. [month]: 0 = January. */
+    fun fxSeason(month: Int, hemisphere: String?): String {
+        val north = listOf("winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "autumn", "winter")[month]
+        if (hemisphere != "south") return north
+        return mapOf("winter" to "summer", "summer" to "winter", "spring" to "autumn", "autumn" to "spring").getValue(north)
+    }
+
+    private val BLOW = mapOf(
+        "leaves" to listOf("#d9622b", "#e8a23a", "#b8432a", "#c9862f"), "leaves_green" to listOf("#5f9e3a", "#7cb342", "#4c8a2e"),
+        "leaves_dry" to listOf("#8a6a45", "#a0805a", "#6f5538"), "petals" to listOf("#ffd1dc", "#ffe4ec", "#f7b6c8"), "snow" to listOf("#ffffff"),
+    )
+
+    /** fun.js fxBlowing: what the wind blows across (null: nothing). */
+    fun fxBlowing(o: Map<String, Any?>, season: String, snowy: Boolean): String? {
+        val b = o.str("blowing") ?: "seasonal"
+        if (b == "off") return null
+        if (b != "seasonal") return if (b in BLOW) b else null
+        return mapOf("autumn" to "leaves", "spring" to "petals", "summer" to "leaves_green")[season] ?: if (snowy) "snow" else "leaves_dry"
+    }
+
+    /** fun.js groundStep: the ground ([snow], [water], 0 to 1 each) after [min] minutes of weather [cond] at [tempC]. */
+    fun groundStep(snow0: Double, water0: Double, cond: String?, tempC: Double?, min: Double): Pair<Double, Double> {
+        val c = cond ?: ""; val t = tempC ?: 10.0; val m = maxOf(0.0, minOf(min, 24.0 * 60))
+        var snow = snow0; var water = water0
+        val snowing = c == "snowy" || c == "snowy-rainy" || c == "hail"
+        val raining = c in setOf("rainy", "pouring", "lightning-rainy") || (c == "snowy-rainy" && t > 1)
+        val sunny = c == "sunny" || c == "clear-night"
+        if (snowing && t <= 1) snow += m / (if (c == "snowy") 120 else 240)
+        else {
+            val hours = if (t <= 0) 48 else if (t <= 5) 6 else 2
+            snow -= (m / (hours * 60)) * (if (raining) 2 else 1) * (if (sunny && t > 0) 1.5 else 1.0)
+        }
+        if (raining) water += m / (mapOf("pouring" to 15, "lightning-rainy" to 20)[c] ?: 40)
+        else if (t > 0) water -= m / ((if (sunny) 1 else 2) * 60)
+        return maxOf(0.0, minOf(1.0, snow)) to maxOf(0.0, minOf(1.0, water))
+    }
+
+    /** fun.js depthLevel: a snow depth sensor's state as a pile from 0 to 1 (20 cm is full), or null. */
+    fun depthLevel(st: Map<String, Any?>?): Double? {
+        if (st == null) return null
+        val raw = st["state"]; val v = jsNumber(raw)
+        if (v.isNaN() || raw == "unavailable" || raw == "unknown") return null
+        val unit = st["attributes"].obj().str("unit_of_measurement") ?: "cm"
+        val cm = v * (mapOf("in" to 2.54, "\"" to 2.54, "mm" to 0.1, "m" to 100.0, "ft" to 30.48)[unit] ?: 1.0)
+        return maxOf(0.0, minOf(1.0, cm / 20))
+    }
+
+    private fun fixed2(v: Double) = Math.round(v * 100) / 100.0
+
+    data class Drop(val kind: String, val x: Int, val s: Int, val len: Int, val dur: Double, val delay: Double, val dx: Int, val sway: Int, val swayDur: Double, val op: Double)
+
+    /** fun.js fxLayout: each falling particle in a w x h box, at most [max]. */
+    fun fxLayout(o: Map<String, Any?>, effect: String?, w: Double, h: Double, slant: Double, seed: String, max: Int = FX_MAX): List<Drop> {
+        val r = rng(seed); val out = ArrayList<Drop>(); val spec = FX[effect] ?: FxSpec()
+        val amount = FX_AMOUNT[o.str("amount")] ?: 1.0; val area = maxOf(0.35, minOf(1.6, (w * h) / (1000 * 1200)))
+        val speed = mapOf("slow" to 1.4, "medium" to 1.0, "fast" to 0.7)[o.str("speed")] ?: 1.0
+        val tan = Math.tan((slant * Math.PI) / 180); val shift = round((h + 120) * tan)
+        val left = minOf(0, -shift); val span = w + Math.abs(shift)
+        var budget = minOf(FX_MAX, max)
+        for ((kind, count) in spec.counts) {
+            val n = minOf(budget, round(count * amount * area))
+            budget -= n
+            val rain = kind == "rain"; val snow = kind == "snow"
+            for (i in 0 until n) {
+                val s = if (rain) (if (r() < 0.3) 3 else 2) else if (snow) round(6 + r() * 10) else round(5 + r() * 4)
+                val base = (if (rain) 0.55 + r() * 0.45 else if (snow) 8 + r() * 6 else 1 + r() * 0.5) * speed * (if (effect == "downpour") 0.8 else 1.0)
+                val dur = fixed2(base)
+                val x = round(left + ((i + r()) / n) * span)
+                val len = if (rain) round(36 + r() * 50) else s
+                val delay = -fixed2(r() * dur)
+                val dx = if (snow) round((r() - 0.5) * 60 + shift * 0.3) else shift
+                val sway = if (snow) round(6 + r() * 14) else 0
+                val swayDur = fixed1(2.5 + r() * 3)
+                val op = fixed2(if (rain) 0.5 + r() * 0.45 else 0.6 + r() * 0.4)
+                out.add(Drop(kind, x, s, len, dur, delay, dx, sway, swayDur, op))
+            }
+        }
+        return out
+    }
+
+    data class Blow(val x0: Int, val y: Int, val dy: Int, val s: Int, val dur: Double, val delay: Double, val spin: Int, val color: String, val w: Int)
+
+    /** fun.js blowLayout: what the wind blows across in wind band [band] (1 to 3), at most 18. */
+    fun blowLayout(kind: String?, band: Int, w: Double, h: Double, seed: String): List<Blow> {
+        val colors = BLOW[kind]
+        if (band == 0 || colors == null) return emptyList()
+        val r = rng(seed); val n = listOf(0, 4, 10, 18)[band]; val out = ArrayList<Blow>()
+        val (lo, hi) = listOf(0.0 to 0.0, 10.0 to 15.0, 5.0 to 8.0, 2.4 to 4.0)[band]
+        for (i in 0 until n) {
+            val dur = fixed1(lo + r() * (hi - lo))
+            val s = if (kind == "snow") round(4 + r() * 5) else round(18 + r() * 16)
+            val y = round((if (kind == "snow") 0.55 + r() * 0.45 else 0.08 + r() * 0.84) * h)
+            val dy = round((r() - 0.3) * 260)
+            val delay = -fixed2((i.toDouble() / n) * dur + r() * 0.5)
+            val sign = if (r() < 0.5) -1 else 1
+            val spin = round(sign * (180 + r() * 540))
+            val color = colors[Math.floor(r() * colors.size).toInt()]
+            out.add(Blow(-s * 2, y, dy, s, dur, delay, spin, color, round(w + s * 4)))
+        }
+        return out
+    }
+
+    /** fun.js pileProfile: the drifts along the top of a pile [ph] px high: (x, y below the pile's top) every eighth of the width. */
+    fun pileProfile(w: Double, ph: Int, seed: String): List<Pair<Int, Int>> {
+        val r = rng(seed)
+        return (0..8).map { i -> round((i / 8.0) * w) to round(ph * (0.25 + r() * 0.35)) }
+    }
+
+    /** fun.js pileSurface: how far below the pile's top its surface is at x. */
+    fun pileSurface(pts: List<Pair<Int, Int>>, x: Double): Int {
+        if (x <= pts[0].first) return pts[0].second
+        for (i in 1 until pts.size) {
+            if (x <= pts[i].first) {
+                val (x0, y0) = pts[i - 1]; val (x1, y1) = pts[i]
+                return round(y0 + ((x - x0) / (if (x1 - x0 == 0) 1 else x1 - x0)) * (y1 - y0))
+            }
+        }
+        return pts.last().second
+    }
+
+    /** fun.js pileHeight: a pile's height in px for a level from 0 to 1 in a box [h] high (0: none). */
+    fun pileHeight(level: Double, h: Double): Int = if (level > 0) round(level * minOf(150.0, h * 0.08)) + 6 else 0
+
+    /** fun.js pilePath: the pile's outline, [ph] px high across [w], with soft drifts (quadratic curves through the drift points). */
+    fun pilePath(w: Float, ph: Int, pts: List<Pair<Int, Int>>): Path = Path().apply {
+        moveTo(0f, ph.toFloat()); lineTo(0f, pts[0].second.toFloat())
+        for (i in 1 until pts.size) {
+            val mx = round((pts[i - 1].first + pts[i].first) / 2.0)
+            quadTo(pts[i - 1].first.toFloat(), pts[i - 1].second.toFloat(), mx.toFloat(), round((pts[i - 1].second + pts[i].second) / 2.0).toFloat())
+        }
+        lineTo(w, pts.last().second.toFloat()); lineTo(w, ph.toFloat()); close()
+    }
+
+    /** How much the pane's other widgets rock in each wind band (fun.js SWAY): degrees, px sideways, seconds a gust takes. */
+    private val SWAY = listOf(null, Triple(0.25f, 1.5f, 6f), Triple(0.5f, 3f, 4.2f), Triple(0.8f, 5f, 3f))
+
+    /** gp-gust at x (0 to 1 of a gust): (rotation, shift) as fractions of the band's, eased in and out between its keyframes. */
+    fun gust(x: Float): Pair<Float, Float> {
+        val keys = floatArrayOf(0f, 0.35f, 0.55f, 0.75f, 1f)
+        val rot = floatArrayOf(0f, 1f, -0.35f, 0.6f, 0f); val sh = floatArrayOf(0f, 1f, 0f, 0.5f, 0f)
+        var k = 0; while (k < 3 && x > keys[k + 1]) k++
+        val f = ease(((x - keys[k]) / (keys[k + 1] - keys[k])).coerceIn(0f, 1f))
+        return (rot[k] + (rot[k + 1] - rot[k]) * f) to (sh[k] + (sh[k + 1] - sh[k]) * f)
+    }
+
+    /** gp-flash at x (0 to 1 of its loop): the flash's opacity. */
+    fun flashAt(x: Float): Float {
+        val keys = floatArrayOf(0.88f, 0.89f, 0.90f, 0.915f, 0.94f); val op = floatArrayOf(0f, 0.5f, 0.08f, 0.38f, 0f)
+        if (x <= keys[0] || x >= keys[4]) return 0f
+        var k = 0; while (x > keys[k + 1]) k++
+        return op[k] + (op[k + 1] - op[k]) * (x - keys[k]) / (keys[k + 1] - keys[k])
+    }
+
+    /** gp-hop at x: (rise in px, opacity), eased out between its keyframes. */
+    fun hopAt(x: Float): Pair<Float, Float> {
+        val keys = floatArrayOf(0f, 0.55f, 0.6f, 0.75f, 0.95f, 1f)
+        // the transform's own keyframes are 55% (0), 75% (-34) and 95% (0); at 60% it is part way up
+        val y = when { x <= 0.55f -> 0f; x <= 0.75f -> -34f * easeOut((x - 0.55f) / 0.2f); x <= 0.95f -> -34f + 34f * easeOut((x - 0.75f) / 0.2f); else -> 0f }
+        val ops = floatArrayOf(0f, 0f, 0.9f, 0.8f, 0f, 0f)
+        var k = 0; while (k < 4 && x > keys[k + 1]) k++
+        val op = ops[k] + (ops[k + 1] - ops[k]) * easeOut(((x - keys[k]) / (keys[k + 1] - keys[k])).coerceIn(0f, 1f))
+        return y to op
+    }
+
+    private fun loop(t: Double, delay: Double, dur: Double): Float = if (dur <= 0) 0f else ((((t - delay) % dur) + dur) % dur / dur).toFloat()
+
+    /** '#rrggbb' at opacity [op] as an Android colour. */
+    private fun argb(hex: String, op: Double): Int = ((Math.round(op.coerceIn(0.0, 1.0) * 255).toInt()) shl 24) or ((PaneLook.parse(hex) ?: -1) and 0xFFFFFF)
+
+    /**
+     * The whole weather picture of one widget on one canvas: falling rain, snow and hail (each landing on the pile), lightning, mist,
+     * frost, what the wind blows, and the ground (puddles with rings, the pile, hopping hail). The layouts are the player's own; the
+     * motion follows the player's keyframes. Layers are rebuilt only when what they show changes, like the player's.
+     */
+    class WeatherView(ctx: Context, host: PaneView) : Animated(ctx, host) {
+        var fade = 0.8f
+        var boxW = 1080f; var boxH = 1920f
+        private class Fall(val d: Drop, val color: Int, val fall: Float, val dx: Float, val dur: Double, val delay: Double, val land: Boolean, val shader: Shader)
+        private var falls: List<Fall> = emptyList()
+        private var flashEvery = 0.0
+        private var flashShader: Shader? = null
+        private var mist = false
+        private var frost = false
+        private class Leaf(val b: Blow, val color: Int, val shape: Path, val flutter: Double)
+        private var leaves: List<Leaf> = emptyList()
+        private var blowKind: String? = null
+        private class Puddle(val rect: RectF, val fill: Int, val rim: Int)
+        private class Ring(val rect: RectF, val dur: Double, val delay: Double)
+        private class Hail(val x: Float, val bottom: Float, val s: Int, val dur: Double, val delay: Double, val shader: Shader)
+        private var puddles: List<Puddle> = emptyList(); private var rings: List<Ring> = emptyList(); private var hail: List<Hail> = emptyList()
+        private var pile: Path? = null; private var pileTop = 0f; private var pileColor = 0
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+        fun setFall(drops: List<Drop>, color: String?, slantDeg: Double, pile: Int, pts: List<Pair<Int, Int>>?) {
+            falls = drops.map { p ->
+                val c = argb(color ?: FX_COLOR.getValue(p.kind), p.op)
+                val full = boxH + p.len + 16
+                val land = if (pts != null) boxH - pile + pileSurface(pts, (p.x + p.dx).toDouble()) + 8 else full
+                val k = land / full
+                val shader: Shader = if (p.kind == "rain") LinearGradient(0f, 0f, 0f, p.len.toFloat(), c and 0xFFFFFF, c, Shader.TileMode.CLAMP)
+                    else RadialGradient(p.s / 2f, p.s / 2f, p.s * 0.7071f, intArrayOf(c, c, c and 0xFFFFFF), floatArrayOf(0f, 0.35f, 0.72f), Shader.TileMode.CLAMP)
+                Fall(p, c, land, Math.round(p.dx * (if (pts != null) k else 1f)).toFloat(), fixed2(p.dur * k), fixed2(p.delay * k), pts != null, shader)
+            }
+            slant = slantDeg.toFloat()
+        }
+        private var slant = 0f
+        fun setFlash(every: Double) { flashEvery = every; flashShader = null }
+        fun setMist(on: Boolean) { mist = on; mistShader = null }
+        fun setFrost(on: Boolean) { frost = on }
+        fun setBlow(kind: String?, list: List<Blow>) {
+            blowKind = kind
+            leaves = list.map { b ->
+                val h = if (kind == "snow") b.s.toFloat() else Math.round(b.s * 0.6f).toFloat()
+                val r = RectF(0f, 0f, b.s.toFloat(), h)
+                val shape = Path().apply {
+                    when (kind) {
+                        "snow" -> addOval(r, Path.Direction.CW)
+                        "petals" -> addRoundRect(r, floatArrayOf(b.s * .5f, h * .6f, b.s * .5f, h * .6f, b.s * .5f, h * .4f, b.s * .5f, h * .4f), Path.Direction.CW)
+                        else -> addRoundRect(r, floatArrayOf(0f, 0f, b.s * .8f, h * .8f, 0f, 0f, b.s * .8f, h * .8f), Path.Direction.CW)
+                    }
+                }
+                Leaf(b, argb(b.color, 0.85), shape, fixed1(0.8 + (b.s % 5) * 0.2))
+            }
+        }
+
+        /** The ground (fun.js drawGround): [sq] the pile in twentieths, [wq] the puddles in twentieths. */
+        fun setGround(sq: Int, wq: Int, icy: Boolean, slush: Boolean, rainingNow: Boolean, hailing: Boolean, seed: String) {
+            val r = rng(seed + "ground"); val W = boxW.toDouble(); val H = boxH.toDouble()
+            val ps = ArrayList<Puddle>(); val rs = ArrayList<Ring>(); val hs = ArrayList<Hail>()
+            if (wq > 0) {
+                val n = 2 + Math.floor(r() * 3).toInt()
+                for (i in 0 until n) {
+                    val pw = round((0.35 + 0.65 * wq / 20) * W * (0.2 + r() * 0.14)); val ph = maxOf(8, round(pw * 0.09))
+                    val cx = round(((i + 0.2 + r() * 0.6) / n) * W); val bottom = round(H * (0.005 + r() * 0.02))
+                    val rect = RectF((cx - pw / 2.0).toFloat(), (H - bottom - ph).toFloat(), (cx - pw / 2.0 + pw).toFloat(), (H - bottom).toFloat())
+                    ps.add(if (icy) Puddle(rect, argb("#d6e8ff", 0.34), argb("#ffffff", 0.5)) else Puddle(rect, argb("#96b4eb", 0.36), argb("#cddeff", 0.5)))
+                    if (rainingNow && !icy) for (k in 0 until 2) {
+                        val rw = round(pw * (0.25 + r() * 0.3)); val left = round(cx - pw / 2.0 + r() * (pw - rw)); val rh = maxOf(4, round(rw * 0.28))
+                        val b = bottom + round(ph * 0.2)
+                        rs.add(Ring(RectF(left.toFloat(), (H - b - rh).toFloat(), (left + rw).toFloat(), (H - b).toFloat()), fixed1(1.1 + r() * 0.9), -fixed1(r() * 2)))
+                    }
+                }
+            }
+            if (sq > 0) {
+                val ph = pileHeight(sq / 20.0, H)
+                pile = pilePath(boxW, ph, pileProfile(W, ph, seed + "pile")); pileTop = boxH - ph
+                pileColor = if (slush) argb("#b9c3cf", 0.7) else argb("#f3f7ff", 0.92)
+            } else pile = null
+            if (hailing) for (i in 0 until 12) {
+                val s = round(5 + r() * 4); val x = round(r() * W)
+                val bottom = round(H * 0.01 + (sq / 20.0) * minOf(150.0, H * 0.08) * 0.4)
+                val c = argb("#eef6ff", 1.0)
+                hs.add(Hail(x.toFloat(), bottom.toFloat(), s, fixed2(0.9 + r() * 0.6), -fixed2(r() * 1.5),
+                    RadialGradient(s / 2f, s / 2f, s * 0.7071f, intArrayOf(c, c, c and 0xFFFFFF), floatArrayOf(0f, 0.4f, 0.75f), Shader.TileMode.CLAMP)))
+            }
+            puddles = ps; rings = rs; hail = hs
+        }
+
+        /** Whether anything moves (else the view draws once and rests). */
+        val moving: Boolean get() = falls.isNotEmpty() || flashEvery > 0 || mist || leaves.isNotEmpty() || rings.isNotEmpty() || hail.isNotEmpty()
+
+        override fun draw(c: Canvas, t: Double) {
+            val a = fade
+            if (frost) drawFrost(c, a)
+            if (mist) drawMist(c, t, a)
+            for (f in falls) {
+                val p = f.d
+                val prog = loop(t, f.delay, f.dur)
+                c.save()
+                var sc = 1f
+                c.translate(p.x + f.dx * prog, -p.len - 8 + f.fall * prog)
+                if (f.land && prog > 0.86f) sc = 1f - 0.85f * (prog - 0.86f) / 0.14f
+                if (p.kind == "snow" && p.sway > 0) {
+                    val sp = loop(t, p.delay, p.swayDur * 2) * 2
+                    val e = if (sp < 1) ease(sp) else ease(2 - sp)
+                    c.translate(-p.sway + 2 * p.sway * e, 0f)
+                }
+                if (sc != 1f) c.scale(sc, sc, p.s / 2f, p.len / 2f)
+                fill.shader = f.shader; fill.alpha = Math.round(a * 255)
+                if (p.kind == "rain") { c.rotate(-slant, p.s / 2f, p.len / 2f); c.drawRect(0f, 0f, p.s.toFloat(), p.len.toFloat(), fill) }
+                else c.drawCircle(p.s / 2f, p.s / 2f, p.s / 2f, fill)
+                c.restore()
+            }
+            fill.shader = null
+            if (flashEvery > 0) {
+                val op = flashAt(loop(t, 0.0, flashEvery))
+                if (op > 0f) {
+                    val sh = flashShader ?: RadialGradient(width / 2f, height * 0.1f, maxOf(1f, width * 0.7071f), intArrayOf(Color.WHITE, Color.argb(64, 255, 255, 255)),
+                        floatArrayOf(0f, 0.7f), Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(1f, (height * 1.2728f) / maxOf(1f, width * 0.7071f), width / 2f, height * 0.1f) }) }.also { flashShader = it }
+                    fill.shader = sh; fill.alpha = Math.round(op * a * 255)
+                    c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill); fill.shader = null
+                }
+            }
+            for (l in leaves) {
+                val b = l.b; val prog = loop(t, b.delay, b.dur)
+                val h = if (blowKind == "snow") b.s.toFloat() else Math.round(b.s * 0.6f).toFloat()
+                c.save()
+                c.translate(b.x0 + b.w * prog, b.y + b.dy * prog)
+                c.rotate(b.spin * prog, b.s / 2f, h / 2f)
+                if (blowKind != "snow") {
+                    val fp = loop(t, 0.0, l.flutter); val e = if (fp < 0.5f) ease(fp * 2) else 1 - ease((fp - 0.5f) * 2)
+                    c.rotate(-30f + 60f * e, b.s / 2f, h / 2f); c.scale(1f - 0.45f * e, 1f, b.s / 2f, h / 2f)
+                }
+                fill.color = l.color; fill.alpha = Math.round(0.85f * a * 255)
+                c.drawPath(l.shape, fill)
+                c.restore()
+            }
+            for (p in puddles) {
+                fill.color = p.fill; fill.alpha = Math.round(Color.alpha(p.fill) * a); c.drawOval(p.rect, fill)
+                line.color = p.rim; line.alpha = Math.round(Color.alpha(p.rim) * a); line.strokeWidth = 2f
+                c.drawArc(p.rect, 180f, 180f, false, line)
+            }
+            for (r in rings) {
+                val x = easeOut(loop(t, r.delay, r.dur)); val sc = 0.15f + 0.85f * x
+                // the ring's own colour is 55 % opaque, and the ripple fades it from 70 % to nothing
+                line.color = argb("#d2e1ff", 1.0); line.alpha = Math.round(0.55f * 0.7f * (1 - x) * a * 255).coerceIn(0, 255); line.strokeWidth = 1.5f
+                c.save(); c.scale(sc, sc, r.rect.centerX(), r.rect.centerY()); c.drawOval(r.rect, line); c.restore()
+            }
+            pile?.let { path ->
+                fill.color = pileColor; fill.alpha = Math.round(Color.alpha(pileColor) * a)
+                c.save(); c.translate(0f, pileTop); c.drawPath(path, fill); c.restore()
+            }
+            for (hb in hail) {
+                val (y, op) = hopAt(loop(t, hb.delay, hb.dur))
+                if (op <= 0f) continue
+                c.save(); c.translate(hb.x, boxH - hb.bottom - hb.s + y)
+                fill.shader = hb.shader; fill.alpha = Math.round(op * a * 255)
+                c.drawCircle(hb.s / 2f, hb.s / 2f, hb.s / 2f, fill); c.restore()
+            }
+            fill.shader = null
+        }
+
+        private var mistShader: Shader? = null
+
+        private fun drawMist(c: Canvas, t: Double, a: Float) {
+            val bw = boxW * 1.6f; val bh = Math.round(boxH * 0.24f).toFloat()
+            // one soft band, the same for all three: a radial gradient squeezed to the band's shape (made once)
+            val sh = mistShader ?: RadialGradient(bw / 2f, bh / 2f, bw / 2f * 1.4142f,
+                intArrayOf(Color.argb(41, 230, 236, 245), Color.argb(15, 230, 236, 245), Color.argb(0, 230, 236, 245)), floatArrayOf(0f, 0.45f, 0.7f), Shader.TileMode.CLAMP)
+                .apply { setLocalMatrix(Matrix().apply { setScale(1f, bh / bw, bw / 2f, bh / 2f) }) }.also { mistShader = it }
+            fill.shader = sh; fill.alpha = Math.round(a * 255)
+            listOf(0.18f, 0.48f, 0.78f).forEachIndexed { i, y ->
+                val top = Math.round(y * boxH - boxH * 0.12f).toFloat()
+                // gp-drift: -25 % to +5 % of the band's width, eased, there and back (alternate), 70, 95 and 120 s, started 0, 20 and 40 s ago
+                val prog = loop(t, -(i * 20.0), (70.0 + i * 25) * 2) * 2
+                val e = if (prog < 1) ease(prog) else ease(2 - prog)
+                c.save(); c.translate(bw * (-0.25f + 0.30f * e), top); c.drawRect(0f, 0f, bw, bh, fill); c.restore()
+            }
+            fill.shader = null
+        }
+
+        private var frostShaders: List<Pair<Shader, RectF>> = emptyList()
+        private var frostSize = 0L
+
+        /** Pale ice in the corners and an inset glow along the edges (fun.js drawFrost), still: its shaders are made once per size. */
+        private fun drawFrost(c: Canvas, a: Float) {
+            val w = width.toFloat(); val h = height.toFloat()
+            if (frostSize != (width.toLong() shl 32 or height.toLong())) {
+                frostSize = width.toLong() shl 32 or height.toLong()
+                val diag = Math.hypot(w.toDouble(), h.toDouble()).toFloat()
+                // each corner's glow fills only the square its circle reaches, not the whole box: four full-screen gradients on every
+                // frame of falling rain would be a lot of pixels for the mirror's GPU
+                val corners = listOf(Triple(0f, 0f, 0.42f) to 0.22f, Triple(w, 0f, 0.36f) to 0.18f, Triple(0f, h, 0.36f) to 0.20f, Triple(w, h, 0.42f) to 0.24f).map { (k, pct) ->
+                    val r = maxOf(1f, diag * pct)
+                    RadialGradient(k.first, k.second, r, Color.argb(Math.round(k.third * 255), 225, 238, 255), Color.argb(0, 225, 238, 255), Shader.TileMode.CLAMP) to
+                        RectF(maxOf(0f, k.first - r), maxOf(0f, k.second - r), minOf(w, k.first + r), minOf(h, k.second + r))
+                }
+                val blur = maxOf(1f, minOf(w, h) * 0.06f); val edge = Color.argb(97, 215, 232, 255); val none = Color.argb(0, 215, 232, 255)
+                frostShaders = corners + listOf(
+                    LinearGradient(0f, 0f, 0f, blur, edge, none, Shader.TileMode.CLAMP) to RectF(0f, 0f, w, blur),
+                    LinearGradient(0f, h, 0f, h - blur, edge, none, Shader.TileMode.CLAMP) to RectF(0f, h - blur, w, h),
+                    LinearGradient(0f, 0f, blur, 0f, edge, none, Shader.TileMode.CLAMP) to RectF(0f, 0f, blur, h),
+                    LinearGradient(w, 0f, w - blur, 0f, edge, none, Shader.TileMode.CLAMP) to RectF(w - blur, 0f, w, h))
+            }
+            fill.alpha = Math.round(a * 255)
+            for ((sh, r) in frostShaders) { fill.shader = sh; c.drawRect(r, fill) }
+            fill.shader = null
+        }
+    }
+
+    /**
+     * weather_particles drawn natively (fun.js weatherParticles): `effect: auto` follows the bound weather entity (its condition picks
+     * the effect, its wind slants the rain and blows leaves, its temperature freezes puddles and brings frost); the ground grows and
+     * melts with time (kept across restarts, like the player's browser storage) unless a snow depth sensor is bound. In wind, the pane's
+     * other widgets sway (option sway). Capped at the player's mirror count (FX_MAX_MIRROR).
+     */
+    /** A widget that rocks in the wind: not the weather itself, and nothing a browser or video surface draws (those can't turn). */
+    private fun swayable(n: PaneView.Native): Boolean =
+        n !is PaneIsland.Island && n.spec.str("type") !in setOf("weather_particles", "ha_dashboard", "ha_card", "camera")
+
+    class Weather(spec: Map<String, Any?>, ctx: Context, host: PaneView) : PaneWidgets.Base(spec, WeatherView(ctx, host), host) {
+        private val v = view as WeatherView
+        private val prefs = com.nimrod.mirrorkiosk.Kiosk.prefs(ctx)
+        private val key = "gp-ground:" + host.paneId + ":" + id
+        private val seed = "fx" + host.paneId + id
+        private var shownKey: String? = null
+        private var lastStep = 0L
+        private var band = 0
+        private var swayStart = 0L
+
+        private fun load(): Triple<Double, Double, Long>? = try {
+            val t = prefs.getString(key, null)?.split(',') ?: emptyList()
+            if (t.size == 3) Triple(t[0].toDouble(), t[1].toDouble(), t[2].toLong()) else null
+        } catch (e: Exception) { null }
+        private fun save(snow: Double, water: Double, at: Long) = try { prefs.edit().putString(key, "$snow,$water,$at").apply() } catch (e: Exception) { }
+
+        override fun render(now: Long, zone: String?) {
+            val o = opts
+            val entity = host.entityOf(id, "weather"); val depthId = host.entityOf(id, "snow_depth")
+            val s = entity?.let { host.io.state(it) }
+            val stateText = s?.get("state") as? String
+            val cond = stateText?.takeIf { it != "unavailable" && it != "unknown" }
+            val attrs = s?.get("attributes").obj().takeIf { s != null }
+            val depth = depthId?.let { depthLevel(host.io.state(it)) }
+            val since = (s?.get("last_changed") as? Double)?.let { (it * 1000).toLong() }
+            // what it shows changes with the weather, or once a minute (the ground grows and melts with time)
+            val k = listOf(cond, attrs?.get("temperature"), attrs?.get("wind_speed"), attrs?.get("humidity"), depth, now / 60_000).joinToString("|")
+            if (k == shownKey) return
+            shownKey = k
+            show(o, fxEffect(o, cond), attrs, cond, since, depth, now)
+        }
+
+        private fun show(o: Map<String, Any?>, effect: String?, attrs: Map<String, Any?>?, cond: String?, since: Long?, depth: Double?, now: Long) {
+            val W = v.width.toDouble().takeIf { it > 0 } ?: spec.num("w")?.takeIf { it > 0 } ?: 1080.0
+            val H = spec.num("h")?.takeIf { it > 0 } ?: 1920.0
+            v.boxW = W.toFloat(); v.boxH = H.toFloat()
+            v.fade = ((o.num("opacity") ?: 80.0) / 100).toFloat()
+            val auto = (o.str("effect") ?: "auto") == "auto"; val fx = FX[effect] ?: FxSpec()
+            val tempC = if (auto) fxTempC(attrs) else null
+            band = if (auto) (if (effect == "wind") maxOf(1, fxWindBand(fxWindMph(attrs))) else fxWindBand(fxWindMph(attrs))) else fx.wind
+            var snow = 0.0; var water = 0.0
+            if (o["ground"] != false) {
+                if (auto && cond == null) {
+                    load()?.let { snow = it.first; water = it.second }          // nothing bound, or unavailable: keep what lies there
+                } else if (auto) {
+                    val was = load()
+                    val g = if (was != null && now - was.third < 6 * 3_600_000L) groundStep(was.first, was.second, cond, tempC, (now - was.third) / 60_000.0)
+                        else groundStep(0.0, 0.0, cond, tempC, if (since == null) 0.0 else minOf(600.0, (now - since) / 60_000.0))
+                    save(g.first, g.second, now)
+                    snow = g.first; water = g.second
+                } else { snow = if (fx.snow) 0.5 else 0.0; water = if (fx.rain) 0.5 else 0.0 }
+                if (depth != null) snow = depth
+            }
+            val slant = fxSlant(o, attrs)
+            val pile = if (o["ground"] != false) pileHeight(Math.round(snow * 10) / 10.0, H) else 0
+            val color = (o["color"] as? String)?.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }
+            v.setFall(fxLayout(o, effect, W, H, slant, seed + effect, FX_MAX_MIRROR), color, slant, pile, if (pile > 0) pileProfile(W, pile, seed + "pile") else null)
+            v.setFlash(if (fx.flash && o["lightning"] != false) 9 + rng("flash$id")() * 7 else 0.0)
+            v.setMist(fx.mist)
+            v.setFrost(o["frost"] != false && tempC != null && tempC <= 0 && jsNumber((attrs ?: emptyMap())["humidity"]) >= 60)
+            val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
+            val kind = fxBlowing(o, fxSeason(month, o.str("hemisphere")), snow > 0.1 || fx.snow)
+            v.setBlow(kind, if (kind != null && band > 0) blowLayout(kind, band, W, H, seed + kind) else emptyList())
+            val sq = Math.round(snow * 10).toInt() * 2; val wq = if (snow >= 0.15) 0 else Math.round(water * 20).toInt()
+            v.setGround(sq, wq, tempC != null && tempC <= 0, effect == "sleet", fx.rain, effect == "hail", seed)
+            v.animating = v.moving || (band > 0 && o["sway"] != false)
+            v.invalidate()
+            swayOthers()
+        }
+
+        /** In wind, the pane's other widgets rock gently from their bottom middle (fun.js gp-gust; off with sway: false). */
+        private fun swayOthers() {
+            val on = band > 0 && opts["sway"] != false
+            val others = host.widgetViews { swayable(it) }
+            if (!on) { others.forEach { it.rotation = 0f; it.translationX = 0f }; swayStart = 0L; return }
+            if (swayStart == 0L) { swayStart = SystemClock.uptimeMillis(); v.post(swayFrame) }
+        }
+
+        private val swayFrame = object : Runnable {
+            override fun run() {
+                val sw = SWAY.getOrNull(band)
+                if (swayStart == 0L || sw == null || opts["sway"] == false) return
+                if (!host.isStill) {
+                    val t = (SystemClock.uptimeMillis() - swayStart) / 1000.0
+                    host.widgetViews { swayable(it) }.forEachIndexed { i, w ->
+                        val delay = when (i % 3) { 0 -> 1.7; 1 -> 3.1; else -> 0.0 }      // nth-child(3n+1) and (3n+2), counted from 1
+                        val (rot, sh) = gust(loop(t, -delay, sw.third.toDouble()))
+                        w.pivotX = w.width / 2f; w.pivotY = w.height.toFloat()
+                        w.rotation = rot * sw.first; w.translationX = sh * sw.second
+                    }
+                }
+                v.postDelayed(this, if (host.isStill) 1000L else 50L)      // still mode: nothing moves, look again now and then
+            }
+        }
+
+        override fun destroy() {
+            swayStart = 0L
+            v.removeCallbacks(swayFrame)
+            host.widgetViews { swayable(it) }.forEach { it.rotation = 0f; it.translationX = 0f }
         }
     }
 }

@@ -33,7 +33,7 @@ class EspProtoTest {
 
     @Test fun helloResponseFields() {
         val f = EspProto.parse(EspProto.helloResponse("glass-panes-abcdef"))
-        assertEquals(1, f.int(1)); assertEquals(14, f.int(2)); assertEquals("glass-panes-abcdef", f.string(4))
+        assertEquals(1, f.int(1)); assertEquals(15, f.int(2)); assertEquals("glass-panes-abcdef", f.string(4))
     }
 
     @Test fun deviceInfoCarriesFlagsOnlyWhenOn() {

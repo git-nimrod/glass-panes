@@ -4,6 +4,7 @@
 # Run on the mirror over SSH, from this folder:   sudo sh install.sh
 # Undo everything:                                 sudo sh install.sh --uninstall
 # Inside an image being built (chroot):             sh install.sh --image   (mirror-linux/image/build-image.sh runs this)
+# Add the Music Assistant player (optional):        sudo sh install.sh --music
 #
 # It needs a mirror that already runs Linux (the NXP Lululemon mirror with LemonadeMirror). It does not touch the boot setup,
 # the partitions or the Wi-Fi. What it does:
@@ -17,6 +18,10 @@
 #   4. lets that user set the screen light (a udev rule) and write Glass Panes' own Chromium policy file
 #   5. stops any other kiosk.service found (remembered, so --uninstall can switch it back on)
 #   6. starts the agent and the kiosk: the mirror shows a pairing code
+#
+# --music adds only the Music Assistant player: the Open Home Foundation's `sendspin` (Apache-2.0) from PyPI, pinned to one version,
+# in its own folder /opt/sendspin (a Python venv), plus PortAudio from Debian. It needs the internet and about 150 MB. The agent
+# offers the "Music Assistant player" switch once /opt/sendspin/bin/sendspin is there; it stays off until switched on.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -25,6 +30,7 @@ STATE=/var/lib/glass-panes
 POLICY_DIR=/etc/chromium/policies/managed
 NOTE="$STATE/install-notes"
 
+SENDSPIN_VERSION=9.1.0                       # checked on Dec 11, 2026: Python 3.12+, works with Music Assistant 2.10.7 and newer
 IMAGE=0
 [ "${1:-}" = "--image" ] && IMAGE=1          # building the Mirror 1.1 image: nothing runs yet, so skip the board check and starting things
 
@@ -37,13 +43,35 @@ if [ "${1:-}" = "--uninstall" ]; then
   systemctl disable --now gp-kiosk.service gp-agent.service 2>/dev/null || true
   rm -f /etc/systemd/system/gp-kiosk.service /etc/systemd/system/gp-agent.service \
         /etc/udev/rules.d/99-glass-panes-backlight.rules /etc/pam.d/glass-panes-kiosk "$POLICY_DIR/glass-panes.json"         /usr/local/bin/glass-panes
-  rm -rf "$LIB" "$STATE/app"
+  rm -rf "$LIB" "$STATE/app" /opt/sendspin /opt/sendspin.old
   if [ -r "$NOTE" ] && grep -q '^other_kiosk=1$' "$NOTE"; then
     systemctl enable --now kiosk.service || true
     say "switched the earlier kiosk.service back on"
   fi
   systemctl daemon-reload
   say "removed. Settings and the diary stay in $STATE and /etc/glass-panes (delete them by hand to forget the pairing)."
+  exit 0
+fi
+
+if [ "${1:-}" = "--music" ]; then
+  say "adding the Music Assistant player (sendspin $SENDSPIN_VERSION)"
+  apt-get update -q
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-venv libportaudio2
+  # a venv can't be moved (its scripts name their folder), so the old one waits aside until the new one works
+  rm -rf /opt/sendspin.old
+  [ -d /opt/sendspin ] && mv /opt/sendspin /opt/sendspin.old
+  if python3 -m venv /opt/sendspin \
+     && /opt/sendspin/bin/pip install --no-cache-dir --prefer-binary "sendspin==$SENDSPIN_VERSION" \
+     && /opt/sendspin/bin/python -c "import sendspin.cli, sounddevice"; then
+    rm -rf /opt/sendspin.old
+  else
+    rm -rf /opt/sendspin
+    [ -d /opt/sendspin.old ] && mv /opt/sendspin.old /opt/sendspin
+    die "sendspin did not install; nothing was changed"
+  fi
+  find /opt/sendspin -name __pycache__ -type d -prune -exec rm -rf {} +
+  [ "${2:-}" = "--image" ] || systemctl restart gp-agent.service
+  say "done. Switch it on in Home Assistant: the mirror's page, Speaker, Music Assistant player."
   exit 0
 fi
 

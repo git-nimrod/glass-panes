@@ -51,6 +51,26 @@ class NativePaneHost(
         override fun fontFile(name: String): java.io.File? = fontDir()?.let { java.io.File(it, name) }?.takeIf { it.isFile }
         override fun cameraLogin(): Pair<String, String>? = haBase to token
         override fun islandUrl(paneId: String, widgetId: String): String? = PaneIsland.url(pageUrl, paneId, widgetId, token)
+        override val cornerCamera: Boolean get() = corner != null
+    }
+
+    // ---- a camera in a corner over the pane (glass_panes.show_camera; CornerCamera). Main thread.
+    private var corner: PaneView? = null
+    private var cornerKey: Map<String, Any?>? = null
+
+    /** Follow the select's camera_overlay. While the web player has the screen it draws the corner camera itself, so none here. */
+    private fun updateCorner() {
+        val want = if (drawing) client.selectState()?.get("attributes").obj().let { CornerCamera.from(it) } else null
+        if (want == cornerKey) return
+        corner?.let { try { it.clear() } catch (e: Exception) { }; root.removeView(it) }
+        corner = null; cornerKey = want
+        if (want == null) { Kiosk.log("native", "corner camera off"); return }
+        val v = PaneView(ctx, io)
+        root.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))   // on top of the panes
+        corner = v
+        try { v.showCorner(want) } catch (e: Exception) { Kiosk.log("native", "corner camera failed: " + e.javaClass.simpleName); root.removeView(v); corner = null; return }
+        Kiosk.log("native", "corner camera " + want.str("entity") + " " + (want.str("corner") ?: "") + " " + (want.str("size") ?: ""))
+        view.entitiesChanged()                       // the pane's own camera (if any) stops now
     }
 
     /**
@@ -251,13 +271,16 @@ class NativePaneHost(
                 }
             }
             Kiosk.shownPane = pane.str("id") ?: ""
-            Kiosk.browserBoxes = boxes.size
+            val paused = if (Kiosk.skipBoxes) boxes.size else 0       // PaneIsland.Island: no browser while memory stays critical
+            Kiosk.browserBoxes = boxes.size - paused; Kiosk.boxesPaused = paused
             val now = Kiosk.mono()
             Kiosk.pageOk = true; Kiosk.lastLoadMs = now; Kiosk.lastFinishedMs = now; Kiosk.lastAliveMs = now
             if (Kiosk.boot.reach(BootTimeline.Step.PAGE)) Kiosk.log("page_loaded", "native, " + Kiosk.boot.secondsTo(BootTimeline.Step.PAGE) + " s after the app started")
-            status = "showing " + Kiosk.shownPane + (if (boxes.isEmpty()) "" else " (in browser boxes: " + boxes.entries.joinToString("; ") { it.key + " - " + it.value } + ")")
+            status = "showing " + Kiosk.shownPane + (if (boxes.isEmpty()) "" else if (paused > 0) " (paused to save memory: " else " (in browser boxes: " + boxes.entries.joinToString("; ") { it.key + " - " + it.value } + ")")
             Kiosk.log("native", status)
             Kiosk.main.removeCallbacks(alive); Kiosk.main.post(alive)
+            updateCorner()
+            corner?.bringToFront()                         // a new pane view goes under the corner camera
             com.nimrod.mirrorkiosk.FrameWatch.watch("pane " + Kiosk.shownPane + (if (boxes.isEmpty()) "" else " (+" + boxes.size + " browser box)"))
             onShown()
         }
@@ -269,6 +292,8 @@ class NativePaneHost(
             if (!drawing) return@post
             if (style != null && style in changed) { still = client.state(style)?.get("state") == "still"; view.setStill(still) }
             view.entitiesChanged()
+            updateCorner()
+            corner?.entitiesChanged()
         }
     }
 
@@ -286,7 +311,7 @@ class NativePaneHost(
 
     /** Hand the current pane to the web player; the client keeps following the display, so the next pane it can draw comes back. */
     fun park(why: String) {
-        Kiosk.browserBoxes = 0              // the web player takes over: no browser boxes of ours on screen
+        Kiosk.browserBoxes = 0; Kiosk.boxesPaused = 0   // the web player takes over: no browser boxes of ours on screen
         if (!active) return
         status = "web player for this pane: $why"
         Kiosk.log("native", status)
@@ -297,6 +322,7 @@ class NativePaneHost(
         kept.values.filter { it !== view }.forEach { dispose(it) }   // the browser needs the memory more than the cache does
         kept.clear()
         retire(view)
+        updateCorner()                     // parked: the web player draws the corner camera itself
         toWeb(why)
     }
 
@@ -317,7 +343,7 @@ class NativePaneHost(
         } catch (e: Exception) { null }
 
         fun originOf(url: String): String {
-            val u = URI(url)
+            val u = URI(com.nimrod.mirrorkiosk.Origins.withoutHostDot(url))
             return u.scheme + "://" + u.rawAuthority
         }
     }

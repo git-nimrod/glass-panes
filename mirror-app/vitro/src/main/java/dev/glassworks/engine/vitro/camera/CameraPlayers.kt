@@ -4,23 +4,37 @@
 
 package dev.glassworks.engine.vitro.camera
 
+import android.util.Log
 import dev.glassworks.engine.vitro.clarity.ClarityCameras
 import dev.glassworks.engine.vitro.net.MjpegStreamPlayer
 
 /**
  * The players a dashboard's cameras use, one [CameraStreamFactory] per kind: what [CameraStreamFactories] has
  * registered for a kind, else Vitro's own HLS and MJPEG players. WebRTC has none until its player registers.
+ *
+ * Which factory a kind uses is looked up each time it's asked ([supports], [create], [prewarm]), so one set of players
+ * for a page's Home Assistant also takes a player registered after it was made (WebRTC registers lazily).
  */
-class CameraPlayers(private val factories: Map<CameraStreamKind, CameraStreamFactory>) : CameraStreamFactory {
-    /** True when [kind] has a player here. */
-    fun supports(kind: CameraStreamKind): Boolean = factories.containsKey(kind)
+class CameraPlayers private constructor(private val resolve: (CameraStreamKind) -> CameraStreamFactory?) : CameraStreamFactory {
+    /** Fixed players, one per kind (tests). */
+    constructor(factories: Map<CameraStreamKind, CameraStreamFactory>) : this({ kind -> factories[kind] })
 
-    override fun create(entityId: String, kind: CameraStreamKind): CameraStream? = factories[kind]?.create(entityId, kind)
+    /** True when [kind] has a player here. */
+    fun supports(kind: CameraStreamKind): Boolean = resolve(kind) != null
+
+    override fun create(entityId: String, kind: CameraStreamKind): CameraStream? = resolve(kind)?.create(entityId, kind)
 
     /** [kind]'s player gets ready ([CameraStreamFactory.prewarm]): a camera is about to play it. */
     fun prewarm(kind: CameraStreamKind) {
-        factories[kind]?.prewarm()
+        resolve(kind)?.prewarm()
     }
+
+    /**
+     * The factory a registered provider made for this host, kept as long as that provider stays registered for its
+     * kind: asked again, the same provider gives the same factory; a provider registered (or replaced) since makes a
+     * new one. [factory] null: the provider threw, and the kind uses Vitro's own player.
+     */
+    private class Made(val provider: (CameraStreamHost) -> CameraStreamFactory, val factory: CameraStreamFactory?)
 
     companion object {
         /**
@@ -28,24 +42,47 @@ class CameraPlayers(private val factories: Map<CameraStreamKind, CameraStreamFac
          * signed token the MJPEG stream carries (HA's `computeMJPEGStreamUrl` uses the same `access_token`).
          */
         fun forHost(host: CameraStreamHost, entityPicture: (String) -> String?): CameraPlayers {
-            val builtIn = mapOf(
-                CameraStreamKind.HLS to object : CameraStreamFactory {
+            val builtIn = java.util.EnumMap<CameraStreamKind, CameraStreamFactory>(CameraStreamKind::class.java).apply {
+                put(CameraStreamKind.HLS, measured(object : CameraStreamFactory {
                     override fun create(entityId: String, kind: CameraStreamKind): CameraStream = HlsCameraStream(host, entityId)
-                },
-                CameraStreamKind.MJPEG to object : CameraStreamFactory {
+                }))
+                put(CameraStreamKind.MJPEG, measured(object : CameraStreamFactory {
                     override fun create(entityId: String, kind: CameraStreamKind): CameraStream? {
                         val url = MjpegStreamPlayer.streamUrl(host.haBase, entityId, entityPicture(entityId)) ?: return null
                         return MjpegCameraStream(host.context, url, host.accessToken)
                     }
-                },
-            )
-            val out = java.util.EnumMap<CameraStreamKind, CameraStreamFactory>(CameraStreamKind::class.java)
-            for (kind in CameraStreamKind.values()) {
-                val registered = CameraStreamFactories.provider(kind)?.let { provider -> runCatching { provider(host) }.getOrNull() }
-                (registered ?: builtIn[kind])?.let { out[kind] = measured(it) }
+                }))
             }
-            return CameraPlayers(out)
+            val made = java.util.EnumMap<CameraStreamKind, Made>(CameraStreamKind::class.java)
+            return CameraPlayers { kind ->
+                val provider = CameraStreamFactories.provider(kind)
+                val registered = if (provider == null) {
+                    null
+                } else {
+                    synchronized(made) {
+                        made[kind]?.takeIf { it.provider === provider }
+                            ?: Made(provider, made(kind, provider, host)).also { made[kind] = it }
+                    }.factory
+                }
+                registered ?: builtIn[kind]
+            }
         }
+
+        /**
+         * The factory [provider] makes for [host], or null when it throws: the kind then uses Vitro's own player (none for
+         * WebRTC). Said in the log once per provider, since the result is kept until the provider changes. Any
+         * [Throwable]: a player module that can't load (a missing class or native library, a failed static init) is an
+         * Error, and it must not leave a card's build.
+         */
+        private fun made(kind: CameraStreamKind, provider: (CameraStreamHost) -> CameraStreamFactory, host: CameraStreamHost): CameraStreamFactory? =
+            try {
+                measured(provider(host))
+            } catch (e: Throwable) {
+                runCatching { Log.w(TAG, "The registered $kind camera player failed to start; $kind cameras use Vitro's own player, if any", e) }
+                null
+            }
+
+        private const val TAG = "Vitro"
 
         /** Every kind's factory reports its streams to Clarity's camera task while a run measures. */
         private fun measured(factory: CameraStreamFactory): CameraStreamFactory = ClarityCameras.measured(factory)
@@ -109,6 +146,9 @@ object CameraVideoBudget {
     /** The slots extras hold (tests). */
     val extrasInUse: Int get() = holders.values.count { it.extra }
 
+    /** True when [owner] holds a slot as a main player, not an extra. */
+    fun holdsMain(owner: Any): Boolean = holders[owner]?.extra == false
+
     /** Cameras waiting for a main player's slot (tests). */
     val waiting: Int get() = waiters.size
 
@@ -122,7 +162,9 @@ object CameraVideoBudget {
      *   take, it waits.
      * - An extra ([extra] true) takes a free slot only while no camera waits for a main player, and gives it up when
      *   one asks ([onYield], which must close the player and must not call [release]).
-     * - An extra already held and asked for as a main player becomes a main holder.
+     * - An extra already held and asked for as a main player becomes a main holder; a main player already held and
+     *   asked for as an extra becomes an extra holder, or, when a camera waits for its main player, gives its slot
+     *   back (false) and the waiters are told, as [release] tells them.
      */
     fun acquire(
         owner: Any,
@@ -136,6 +178,21 @@ object CameraVideoBudget {
             // An extra that became its camera's main player (HLS once WebRTC failed) is a main holder from now on:
             // it's never taken for another camera's main player.
             if (held.extra && !extra) holders[owner] = Holder(false, null, foreground, onPreempt, onFree)
+            // A main player that became its camera's extra (HLS once WebRTC can play) is an extra from now on, and
+            // gives way as one: when a camera waits for its main player, its slot goes back and the waiters are told.
+            if (!held.extra && extra) {
+                holders.remove(owner)
+                if (waiters.isNotEmpty()) {
+                    extraWaiters[owner] = onFree
+                    tellWaiters()
+                    return false
+                }
+                grant(owner, Holder(true, onYield, false, null, onFree).apply {
+                    // Still off screen: it gives way before an extra on screen does, as an extra (only its player closes).
+                    parked = held.parked
+                    parkedYield = if (held.parked) onYield else null
+                })
+            }
             return true
         }
         if (holders.size < max && (!extra || waiters.isEmpty())) {

@@ -13,8 +13,11 @@ You're changing hardware you own, at your own risk.
 Video plays in software on this mirror right now. If your video is slow or stuttery,
 open an issue at https://github.com/git-nimrod/glass-panes/issues and I'll personally reach out.
 
-You need: a Windows computer with internet, and a micro-USB DATA cable
+You need: a Windows, Mac or Linux computer with internet, and a micro-USB DATA cable
 (many cables only charge).
+
+Mac or Linux: skip step 2. Open a terminal in the extracted folder and run:
+   sh install-mirror.sh
 
 1. Right-click the zip you downloaded and choose "Extract All...", then open the folder.
    (Running it from inside the zip does not work.)

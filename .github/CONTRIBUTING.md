@@ -19,6 +19,8 @@ Lemon Glass Panes is built for the **Lululemon Studio mirror**. Reports from rea
 
 Small, focused pull requests are welcome. Open an issue first for anything bigger, so the approach can be agreed. Maintainers run the full automated test suite before every release (see [How Lemon Glass Panes is tested](../docs/testing.md)), and may ask for changes based on it.
 
+Pull requests aren't merged here. The code is developed in a separate repository and this one gets a snapshot of each release, so an accepted pull request is merged there, credited to you in the release notes, and comes back here in the next release. The pull request is closed with a note that says which release it's in.
+
 ## Versions
 
 The Home Assistant integration, the Android mirror app and the Linux kiosk have separate version numbers, because the apps change less often. [`docs/compatibility.md`](../docs/compatibility.md) says which app version each feature needs.

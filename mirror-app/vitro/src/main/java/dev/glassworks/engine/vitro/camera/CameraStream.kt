@@ -159,17 +159,32 @@ class CameraStreamHost(
 }
 
 /**
- * Where a stream kind's player plugs into Vitro. The engine builds one factory per kind and per connection from the
- * registered provider. Vitro registers HLS and MJPEG itself; `WEB_RTC` has no provider until the WebRTC player
- * registers one, and until then the choice treats WebRTC as unsupported and goes on to HLS.
+ * Where a stream kind's player plugs into Vitro. A page's [CameraPlayers] makes one factory per kind from the
+ * registered provider the first time a camera asks for that kind, and again only when another provider replaces it.
+ * Vitro registers HLS and MJPEG itself; `WEB_RTC` has no provider until the WebRTC player registers one, and until
+ * then the choice treats WebRTC as unsupported and goes on to HLS.
  */
 object CameraStreamFactories {
     private val providers = java.util.EnumMap<CameraStreamKind, (CameraStreamHost) -> CameraStreamFactory>(CameraStreamKind::class.java)
 
-    /** Registers (or replaces) the player for [kind]. Any thread; it applies to cameras that start afterwards. */
+    /** Told of each [register], on the registering thread. */
+    private val watchers = java.util.concurrent.CopyOnWriteArrayList<(CameraStreamKind) -> Unit>()
+
+    /**
+     * Registers (or replaces) the player for [kind]. Any thread. Cameras that start afterwards use it, and a camera
+     * that runs already hears of it through [watch] (Vitro's cameras choose again: one on HLS for want of WebRTC
+     * takes WebRTC up).
+     */
     @JvmStatic
     fun register(kind: CameraStreamKind, provider: (CameraStreamHost) -> CameraStreamFactory) {
         synchronized(providers) { providers[kind] = provider }
+        for (w in watchers) runCatching { w(kind) }
+    }
+
+    /** [onRegistered] hears of each player registered from now on, on the thread that registers it. */
+    @JvmStatic
+    fun watch(onRegistered: (CameraStreamKind) -> Unit) {
+        watchers += onRegistered
     }
 
     /** Removes the player for [kind] (tests). */

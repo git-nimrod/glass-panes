@@ -136,7 +136,7 @@ class DisplayPaneView(HomeAssistantView):
 
 
 class DisplayGestureView(HomeAssistantView):
-    """POST {"gesture": "swipe_up"}: a gesture made in front of a display's mirror (swipe_left, swipe_right, swipe_up, swipe_down).
+    """POST {"gesture": "swipe_up"}: a gesture made in front of a display's mirror (mirror_lib.GESTURES: swipes and button presses).
     The display's Gesture event entity fires, so automations can act on it. Like the pane address, a display's own login may call
     it for its own display only, and administrators for any."""
 

@@ -1,0 +1,85 @@
+blueprint:
+  name: "Lemon Glass Panes: show a camera in a corner for a while"
+  description: >
+    When something happens (the doorbell rings, motion at the door, a button), the mirror shows a camera live in a corner, over
+    whatever pane is on it, then takes it away by itself. Nothing to make first: pick the camera. The camera has to play live in
+    Home Assistant's own camera card. A second ring while it is up starts the time again.
+  domain: automation
+  input:
+    trigger_entity:
+      name: What starts it
+      description: A doorbell, motion or occupancy sensor, a button or event entity. It starts when this turns on or fires.
+      selector:
+        entity:
+          domain:
+            - binary_sensor
+            - event
+            - input_button
+            - button
+            - input_boolean
+    display:
+      name: The display's pane selector
+      description: Look for the display's pane select, for example select.glass_panes_hall_mirror.
+      selector:
+        entity:
+          integration: glass_panes
+          domain: select
+    camera:
+      name: The camera
+      selector:
+        entity:
+          domain: camera
+    corner:
+      name: Corner
+      default: bottom_right
+      selector:
+        select:
+          options:
+            - label: Top left
+              value: top_left
+            - label: Top right
+              value: top_right
+            - label: Bottom left
+              value: bottom_left
+            - label: Bottom right
+              value: bottom_right
+    size:
+      name: Size
+      default: medium
+      selector:
+        select:
+          options:
+            - label: Small
+              value: small
+            - label: Medium
+              value: medium
+            - label: Large
+              value: large
+    seconds:
+      name: Keep it up for (seconds)
+      default: 45
+      selector:
+        number:
+          min: 5
+          max: 600
+          unit_of_measurement: s
+
+mode: restart
+
+triggers:
+  - trigger: state
+    entity_id: !input trigger_entity
+    to: "on"
+  - trigger: state
+    entity_id: !input trigger_entity
+    not_from: unavailable
+    not_to: [unavailable, unknown, "on", "off"]
+
+actions:
+  - action: glass_panes.show_camera
+    data:
+      display: !input display
+      entity: !input camera
+      corner: !input corner
+      size: !input size
+      seconds: !input seconds

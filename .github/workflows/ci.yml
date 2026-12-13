@@ -6,6 +6,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 4 * * *"   # daily, so a new HACS or hassfest rule shows up before a release does
+  workflow_dispatch:
 
 permissions:
   contents: read

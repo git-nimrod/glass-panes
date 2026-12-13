@@ -1,0 +1,75 @@
+blueprint:
+  name: "Lemon Glass Panes: show a camera pane for a while, then go back"
+  description: >
+    When something happens (the doorbell rings, motion at the door, a button), the mirror switches to a pane that shows a camera,
+    keeps it up for a while, then goes back to the pane it showed before. Make that pane first: a new pane with a camera widget on it
+    (set its Live option to "Whenever it is on screen"). If someone picks another pane while the camera is up, that choice is kept.
+    A second ring while the camera pane is up is ignored, so the mirror always goes back to the right pane.
+  domain: automation
+  input:
+    trigger_entity:
+      name: What starts it
+      description: A doorbell, motion or occupancy sensor, a button or event entity. It starts when this turns on or fires.
+      selector:
+        entity:
+          domain:
+            - binary_sensor
+            - event
+            - input_button
+            - button
+            - input_boolean
+    display:
+      name: The display's pane selector
+      description: Look for the display's pane select, for example select.glass_panes_hall_mirror.
+      selector:
+        entity:
+          integration: glass_panes
+          domain: select
+    camera_pane:
+      name: The camera pane
+      description: The id of the pane with the camera widget (as it is listed in the display's pane selector).
+      selector:
+        text:
+    show_for:
+      name: Keep it up for
+      default:
+        seconds: 45
+      selector:
+        duration:
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input trigger_entity
+    to: "on"
+  - trigger: state
+    entity_id: !input trigger_entity
+    not_from: unavailable
+    not_to: [unavailable, unknown, "on", "off"]
+
+variables:
+  display: !input display
+  camera_pane: !input camera_pane
+  before: "{{ states(display) }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ before != camera_pane and camera_pane in state_attr(display, 'options') }}"
+
+actions:
+  - action: select.select_option
+    target:
+      entity_id: !input display
+    data:
+      option: !input camera_pane
+  - delay: !input show_for
+  - condition: state
+    entity_id: !input display
+    state: !input camera_pane
+  - action: select.select_option
+    target:
+      entity_id: !input display
+    data:
+      option: "{{ before }}"

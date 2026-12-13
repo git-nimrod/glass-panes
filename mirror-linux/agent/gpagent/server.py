@@ -7,7 +7,8 @@ Rules kept from the Android app:
 - A call this mirror does not have (not in /status `capabilities`) answers 404 {"ok":false,"error":"not found"}.
 - With a control key set, calls from other devices need ?key=..., compared in constant time. /pair is the exception (its credential is
   the code on the screen). Calls from the mirror itself never need the key.
-Linux-only additions, answered to the mirror itself only: /start (where Chromium goes) and /setup/state (the pairing screen's poll).
+Linux-only additions, answered to the mirror itself only: /start (where Chromium goes: the pairing screen, or the start-up screen),
+/setup/state (the pairing screen's poll) and /boot/state (the start-up screen's poll). /boot/tree.png is the start-up screen's tree.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import probes, recovery
 from .agent import Agent
 from .audio import clean_text
+from .bootpage import TREE_PNG, boot_page
 from .cast import KINDS as CAST_KINDS, kind_of as cast_kind_of, url_problem as cast_url_problem
 from .pairing import LOCKED, OK, payload_problem, pretty
 from .system import local_address
@@ -80,10 +82,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if path == "/start":
             return self._start(local)
+        if path == "/boot/state":
+            if not local:
+                return self._err(403, "only the mirror itself")
+            return self._json(200, a.boot_state())
+        if path == "/boot/tree.png":
+            return self._send(200, TREE_PNG, "image/png")
+        if path == "/boot/screen":
+            logo = args.get("logo")
+            if logo is not None and logo not in ("0", "1"):
+                return self._err(400, "logo must be 0 or 1")
+            if logo is not None:
+                a.settings.update(boot_logo=logo == "1")
+                a.log("settings", "start-up logo " + ("on" if logo == "1" else "off"))
+            return self._json(200, a.boot_screen_json())
         if path == "/setup/state":
             if not local:
                 return self._err(403, "only the mirror itself")
-            return self._json(200, {"ok": True, "paired": a.paired(), "code": pretty(a.pairing.code),
+            return self._json(200, {"ok": True, "paired": not a.pairing_open(), "code": pretty(a.pairing.code),
                                     "address": local_address(), "locked": a.pairing.locked(a.now())})
         if path == "/pair":
             return self._pair(args)
@@ -114,18 +130,27 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True, "external": a.presence.external_on()})
         if path.startswith("/presence") and "presence" in caps:
             return self._presence(path, args)
+        if path == "/button" and "button" in caps:
+            why = a.button.set({k: v for k, v in args.items() if k != "key"})
+            return self._err(400, why) if why else self._json(200, {"ok": True, "button": a.button.json()})
         if path == "/gesture" and "swipes" in caps:
             return self._json(200, a.gestures.json())
         if path == "/gesture/tune" and "gesture_tuning" in caps:
             return self._gesture_tune(args)
         if path == "/gesture/swipes" and "swipes" in caps:
             return self._swipes(args)
+        if path == "/gesture/setup" and "gesture_setup" in caps:
+            return self._gesture_setup(args)
         if path.startswith("/rotation/") and "rotation" in caps:
             value = path[len("/rotation/"):]
             ok, why = a.set_rotation(value)
             return self._json(200, {"ok": True, "orientation": value}) if ok else self._err(400, why)
         if path.startswith("/audio") and "audio" in caps:
             return self._audio(path, args)
+        if path in ("/music", "/music/on", "/music/off") and "music_player" in caps:
+            if path != "/music":
+                a.music.set(path == "/music/on", args.get("name"))
+            return self._json(200, {"ok": True, "music": a.music.json()})
         if path.startswith("/cast") and "cast" in caps:
             return self._cast(path, args)
         if path == "/mic/test" and "mic_test" in caps:
@@ -139,7 +164,8 @@ class Handler(BaseHTTPRequestHandler):
                 a.video.stop()
                 return self._json(200, {"ok": True})
         if path == "/sign":                       # the player asks every second whether to show the mic sign (Linux kiosks only)
-            return self._json(200, {"ok": True, "sign": a.esp.sign(), "swipes": a.gestures.swipes, "last": a.gestures.last})
+            return self._json(200, {"ok": True, "sign": a.esp.sign(), "swipes": a.gestures.swipes, "last": a.gestures.last,
+                                    "setup": a.gestures.setup.screen()})
         if path == "/esphome" and "esphome" in caps:
             return self._json(200, {"ok": True, "esphome": a.esp.json()})
         if path.startswith("/esphome/") and "esphome" in caps:
@@ -167,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _esphome(self, parts: list[str], caps: list[str]) -> None:
         a = self.agent
-        need = {"bt": "bluetooth_proxy", "voice": "voice", "wake": "wake_word", "lock": "esphome"}
+        need = {"bt": "bluetooth_proxy", "voice": "voice", "wake": "wake_word", "lock": "esphome", "chime": "wake_chime"}
         if parts == ["key", "forget"]:
             a.esp.forget_key()
             return self._json(200, {"ok": True, "esphome": a.esp.json()})
@@ -176,7 +202,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(404, "not found")
             a.esp.set(parts[0], parts[1] == "on")
             return self._json(200, {"ok": True, "esphome": a.esp.json()})
-        return self._err(400, "use /esphome/bt/on, /esphome/voice/off, /esphome/wake/on, /esphome/lock/on and so on")
+        return self._err(400, "use /esphome/bt/on, /esphome/voice/off, /esphome/wake/on, /esphome/lock/on, /esphome/chime/off and so on")
 
     def _result(self, data: dict[str, Any]) -> None:
         return self._json(200 if data.get("ok") else 400, data)
@@ -316,6 +342,21 @@ class Handler(BaseHTTPRequestHandler):
         why = self.agent.gestures.tune(flags["arms"], flags["hands"], sens, rot, flags["mirror"])
         return self._err(400, why) if why else self._json(200, self.agent.gestures.json())
 
+    def _gesture_setup(self, args: dict[str, str]) -> None:
+        """One sweep at a time, as the Android app's /gesture/setup: start=1, stop=1, forget=1, step=<gesture>, keep=1, redo=1,
+        finish=1 (one per call). None of them answers the /gesture JSON (its `setup` block). Refused: 409 with why."""
+        a = self.agent
+        setup = a.gestures.setup
+        asked = [k for k in ("start", "stop", "forget", "keep", "redo", "finish") if args.get(k) == "1"] + (["step"] if "step" in args else [])
+        if len(asked) > 1:
+            return self._err(409, "give one of start, stop, forget, step, keep, redo or finish")
+        if any(k in args for k in ("place", "mark", "skip")):
+            return self._err(409, "this kiosk has no place steps (it has no body-outline model)")
+        do = {"start": lambda: setup.start(a.presence.source is not None), "stop": setup.stop, "forget": setup.forget,
+              "step": lambda: setup.pick(args["step"]), "keep": setup.keep, "redo": setup.redo, "finish": setup.finish}
+        why = do[asked[0]]() if asked else None
+        return self._err(409, why) if why else self._json(200, a.gestures.json())
+
     def _cast(self, path: str, args: dict[str, str]) -> None:
         """Home Assistant's Screen media player, with the Android app's answers (ControlService.kt /cast*)."""
         a = self.agent
@@ -399,10 +440,9 @@ class Handler(BaseHTTPRequestHandler):
     def _start(self, local: bool) -> None:
         if not local:
             return self._err(403, "only the mirror itself")
-        url = self.agent.start_url()
-        if url:
-            return self._send(302, b"", "text/plain", {"Location": url})
-        return self._send(200, pairing_page().encode(), "text/html; charset=utf-8")
+        if self.agent.pairing_open():     # not paired yet, or `pairing` set on the mirror to pair it again
+            return self._send(200, pairing_page().encode(), "text/html; charset=utf-8")
+        return self._send(200, boot_page().encode(), "text/html; charset=utf-8")   # the start-up screen, then the player (bootpage.py)
 
     def _pair(self, args: dict[str, str]) -> None:
         a = self.agent

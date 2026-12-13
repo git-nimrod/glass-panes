@@ -20,6 +20,12 @@ from . import icons as icons_lib
 from .const import DOMAIN
 
 STATIC_FOLDERS = ("player", "panes", "schema", "panel")
+# people's own widgets: /glass_panes/widgets/<name>/widget.js is config/glass_panes/widgets/<name>/widget.js (custom_widgets.py).
+# Served without a login like config/www is at /local/, so only these kinds of file, never a stray secrets file left in the folder.
+CUSTOM_FOLDER = "widgets"
+CUSTOM_SUFFIXES = {".js", ".mjs", ".css", ".json", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".woff", ".woff2", ".ttf"}
+# the registry and schema the builder and player read include the custom widgets, so they come from the manager, not the disk
+LIVE_SCHEMA = ("schema", "pane.schema.json"), ("schema", "widgets.json")
 
 
 class AssetsView(HomeAssistantView):
@@ -35,15 +41,24 @@ class AssetsView(HomeAssistantView):
 
     def _find(self, folder: str, path: str) -> Path | None:
         """The file to send, or None. Runs off the event loop because it touches the disk."""
-        if folder not in STATIC_FOLDERS:
+        if folder == CUSTOM_FOLDER:
+            if Path(path).suffix.lower() not in CUSTOM_SUFFIXES:
+                return None
+            root = Path(self._hass.config.path(DOMAIN, CUSTOM_FOLDER)).resolve()
+        elif folder in STATIC_FOLDERS:
+            root = (self._base / folder).resolve()
+        else:
             return None
-        root = (self._base / folder).resolve()
         target = (root / path).resolve()
         if root != target and root not in target.parents:       # a path that climbs out of the folder
             return None
         return target if target.is_file() else None
 
     async def get(self, request: web.Request, folder: str, path: str) -> web.StreamResponse:
+        manager = self._hass.data.get(DOMAIN, {}).get("manager")
+        if (folder, path) in LIVE_SCHEMA and manager is not None and manager.pane_schema:
+            body = manager.pane_schema if path == "pane.schema.json" else {"schema_version": 1, "widgets": manager.registry}
+            return web.json_response(body, headers={"Cache-Control": "no-cache"})
         target = await self._hass.async_add_executor_job(self._find, folder, path)
         if target is None:
             raise web.HTTPNotFound()

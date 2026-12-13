@@ -14,9 +14,29 @@ from typing import Any
 
 from .schema_check import SchemaChecker
 
-CANVAS_WIDTH = 1080
+CANVAS_WIDTH = 1080            # a tall pane, the default: a mirror standing up
 CANVAS_HEIGHT = 1920
+# the two canvases a pane may have: tall (the panel stood up, as shipped) and wide (a mirror hung on its side)
+ORIENTATIONS = {"tall": (1080, 1920), "wide": (1920, 1080)}
 MAX_USER_PANES = 100
+
+
+def canvas_size(pane: Any) -> tuple[int, int]:
+    """(width, height) of a pane's canvas: tall 1080 x 1920 unless it is a wide 1920 x 1080 pane."""
+    canvas = pane.get("canvas") if isinstance(pane, dict) else None
+    size = (canvas.get("width"), canvas.get("height")) if isinstance(canvas, dict) else None
+    return size if size in ORIENTATIONS.values() else ORIENTATIONS["tall"]
+
+
+def orientation_of(pane: Any) -> str:
+    """"tall" or "wide"."""
+    return "wide" if canvas_size(pane) == ORIENTATIONS["wide"] else "tall"
+
+
+def canvas_for(orientation: Any) -> dict[str, int]:
+    """The canvas object for "tall" or "wide" (anything else is tall)."""
+    width, height = ORIENTATIONS.get(orientation, ORIENTATIONS["tall"])
+    return {"width": width, "height": height}
 
 
 # The sports widget's old "bug" layout and its bug_* options were taken out in 1.0.0. A pane or group saved with them would fail the
@@ -60,18 +80,28 @@ def load_json(path: Path) -> Any:
         return json.load(handle)
 
 
+# An ha_card's card plus the templates it brings, as saved (the paste box takes 64 KB of YAML; JSON of the same card is about as big)
+HA_CARD_MAX = 64 * 1024
+
+
 def semantic_errors(pane: dict[str, Any]) -> list[str]:
     """What is wrong with a pane beyond its structure. Assumes the structure already passed the schema."""
     errors: list[str] = []
     widgets = {}
+    width, height = canvas_size(pane)
     for widget in pane.get("widgets", []):
         wid = widget.get("id")
         if wid in widgets:
             errors.append(f"duplicate widget id '{wid}'")
         widgets[wid] = widget
+        if widget.get("type") == "ha_card":
+            opts = widget.get("options") or {}
+            size = len(json.dumps([opts.get("card"), opts.get("templates")], separators=(",", ":")))
+            if size > HA_CARD_MAX:
+                errors.append(f"widget '{wid}': its card and templates are {size // 1024} KB, more than {HA_CARD_MAX // 1024} KB")
         try:
-            if widget["x"] + widget["w"] > CANVAS_WIDTH or widget["y"] + widget["h"] > CANVAS_HEIGHT:
-                errors.append(f"widget '{wid}' runs off the {CANVAS_WIDTH}x{CANVAS_HEIGHT} canvas")
+            if widget["x"] + widget["w"] > width or widget["y"] + widget["h"] > height:
+                errors.append(f"widget '{wid}' runs off the {width}x{height} canvas")
         except (KeyError, TypeError):
             pass
 
@@ -270,6 +300,7 @@ def summarize(pane: dict[str, Any], source: str, customized: bool) -> dict[str, 
         "source": source,
         "customized": customized,
         "widgets": len(pane.get("widgets", [])),
+        "wide": orientation_of(pane) == "wide",
     }
 
 
@@ -278,7 +309,7 @@ DASHBOARD_PATH = re.compile(r"^[a-z0-9][a-z0-9_-]*(/[A-Za-z0-9_-]+)?$")
 DASHBOARD_LOOK = {"hide_header", "transparent", "dark", "zoom", "fit"}
 
 
-def dashboard_pane(path: Any, options: Any = None) -> tuple[list[str], dict[str, Any] | None]:
+def dashboard_pane(path: Any, options: Any = None, orientation: Any = "tall") -> tuple[list[str], dict[str, Any] | None]:
     """A new pane showing a Home Assistant dashboard view: one dashboard widget filling the whole canvas (New pane, From a dashboard).
     The pane's schema check runs on it afterwards like any other, so the look options are checked there too."""
     clean = path.strip().strip("/") if isinstance(path, str) else None
@@ -289,10 +320,11 @@ def dashboard_pane(path: Any, options: Any = None) -> tuple[list[str], dict[str,
     extra = sorted(set(options or {}) - DASHBOARD_LOOK)
     if extra:
         return [f"dashboard_options: unknown setting '{extra[0]}'"], None
-    # fit: the biggest size (up to 2x) at which the whole view fits the tall 1080 x 1920 pane, cards laid out again for that size and
+    # fit: the biggest size (up to 2x) at which the whole view fits the pane (tall 1080 x 1920 or wide 1920 x 1080), cards laid out again for that size and
     # drawn sharp, so a dashboard made for a desktop or a phone fills the mirror in big readable cards and nothing is cut off
     look = {"hide_header": True, "transparent": True, "dark": True, "fit": True, **(options or {})}
-    widget = {"id": "dashboard", "type": "ha_dashboard", "x": 0, "y": 0, "w": CANVAS_WIDTH, "h": CANVAS_HEIGHT,
+    canvas = canvas_for(orientation)
+    widget = {"id": "dashboard", "type": "ha_dashboard", "x": 0, "y": 0, "w": canvas["width"], "h": canvas["height"],
               "options": {"path": clean, **look}}
-    return [], {"schema_version": 1, "id": "", "name": "", "canvas": {"width": CANVAS_WIDTH, "height": CANVAS_HEIGHT},
+    return [], {"schema_version": 1, "id": "", "name": "", "canvas": canvas,
                 "background": "#000000", "widgets": [widget]}

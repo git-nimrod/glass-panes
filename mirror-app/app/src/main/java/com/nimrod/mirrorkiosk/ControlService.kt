@@ -58,11 +58,17 @@ import kotlin.concurrent.thread
  *   All OFF by default; Home Assistant's Glass Panes switches call these:
  *   GET /esphome               -> the state (switches, encryption, counts; never a key, an address or audio)
  *   GET /esphome/bt/on | /off  -> Bluetooth proxy     GET /esphome/voice/on | /off -> voice     GET /esphome/wake/on | /off -> wake word
+ *   GET /music                 -> the Music Assistant player (MusicPlayer; never a key or token)
+ *   GET /music/on[?name=] | /music/off -> switch it (off by default); name = what Music Assistant lists it as
  *   GET /esphome/lock/on | /off -> accept 6053 only from the paired Home Assistant host (default on)
  *   GET /esphome/key/forget    -> forget the encryption key Home Assistant handed over (it hands over a new one on its next connection)
  *   GET /voice/test?source=vr|vc|mic&aec=0|1 -> start one voice turn now (the source and aec choices are remembered)
  *   GET /voice/timer/stop -> stop a finished voice timer's ring ({"ok":true,"was_ringing":true|false})
  *   GET /wake/selftest         -> run the bundled test sound through each wake-word model (no mic) and compare with a PC's answers
+ *   GET /wakeword              -> the custom wake word, if any (CustomWake.kt; capability custom_wake_word)
+ *   POST /wakeword/custom?phrase=Hey%20Mirror&cutoff=0.97&window=5&language=en&sha256=<hex> -> body = a microWakeWord .tflite model,
+ *                                 sent by Home Assistant with the control key. Checked, kept, and listed as the wake word "custom".
+ *   GET /wakeword/custom/forget -> remove it again (the mirror goes back to Okay Nabu if it was listening for it)
  *   GET /recovery              -> the settings for getting unstuck and for the "still alive" messages
  *   GET /recovery/tune?load_timeout=90&restart_after=15&reload_hours=0&alive_report=60 -> change them (ranges in Recovery.kt)
  *   GET /update                -> the self-updater: can this mirror install updates by itself, what it is doing (AppUpdate.kt)
@@ -98,6 +104,7 @@ class ControlService : Service() {
     override fun onDestroy() {
         running = false
         AudioPlayer.stop()
+        MusicPlayer.shutdown()
         Presence.stop()
         wake?.let { if (it.isHeld) it.release() }
         super.onDestroy()
@@ -113,6 +120,7 @@ class ControlService : Service() {
         serverThread = thread(name = "mirror-control-http", isDaemon = true) { serve() }
         Presence.sync(this)                       // the camera: for presence, or for swipes alone
         EspServer.init(this)                      // starts nothing unless a switch is on
+        MusicPlayer.init(this)                    // the Music Assistant player: nothing unless switched on (after EspServer: it runs the server)
         CastServer.start(this)                    // casting from phones: nothing unless switched on (setting "fcast")
         AppUpdate.watchHealth(this)               // a new version that keeps falling over goes back to the last good one
     }
@@ -210,8 +218,8 @@ class ControlService : Service() {
                     return
                 }
 
-                if (method != "GET" && !(method == "POST" && path == "/update/install")) {
-                    reply(s, 405, """{"ok":false,"error":"only GET (and POST for /update/install)"}""")
+                if (method != "GET" && !(method == "POST" && (path == "/update/install" || path == "/wakeword/custom"))) {
+                    reply(s, 405, """{"ok":false,"error":"only GET (and POST for /update/install and /wakeword/custom)"}""")
                     return
                 }
 
@@ -461,6 +469,20 @@ class ControlService : Service() {
                     }
                     path == "/voice/timer/stop" -> reply(s, 200, "{\"ok\":true,\"was_ringing\":" + EspServer.stopTimerRing() + "}")
                     path == "/wake/selftest" -> reply(s, 200, WakeWord.selftest(this))
+                    path == "/wakeword" -> reply(s, 200, CustomWake.json(this))
+                    path == "/wakeword/custom/forget" -> { CustomWake.forget(this); reply(s, 200, CustomWake.json(this)) }
+                    path == "/wakeword/custom" -> {
+                        // like an update: only Home Assistant, with the control key, may send a model (never a page, never the mirror itself)
+                        if (method != "POST") reply(s, 405, """{"ok":false,"error":"send the model with POST"}""")
+                        else if (wantedKey.isEmpty()) reply(s, 403, """{"ok":false,"error":"this mirror has no control key yet; pair it first"}""")
+                        else if (fromThisDevice || origin.isNotEmpty()) reply(s, 403, """{"ok":false,"error":"wake words come only from Home Assistant"}""")
+                        else {
+                            s.soTimeout = 30_000
+                            val problem = CustomWake.receive(this, reader, contentLength, params(query))
+                            if (problem != null) reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem) + "\"}")
+                            else reply(s, 200, CustomWake.json(this))
+                        }
+                    }
                     path == "/cast" -> reply(s, 200, CastPlayer.json())
                     path == "/cast/fcast" -> {
                         val on = params(query)["on"]
@@ -494,6 +516,11 @@ class ControlService : Service() {
                         val v = params(query)["v"]?.toIntOrNull()
                         if (v == null || v !in 0..100) reply(s, 400, """{"ok":false,"error":"give ?v= from 0 to 100"}""")
                         else { Kiosk.main.post { CastPlayer.changeVolume(v / 100.0) }; reply(s, 200, """{"ok":true}""") }
+                    }
+                    path == "/music" -> reply(s, 200, "{\"ok\":true,\"music\":" + MusicPlayer.json() + "}")
+                    path == "/music/on" || path == "/music/off" -> {
+                        MusicPlayer.set(this, path == "/music/on", params(query)["name"])
+                        reply(s, 200, "{\"ok\":true,\"music\":" + MusicPlayer.json() + "}")
                     }
                     path == "/audio" -> reply(s, 200, AudioPlayer.json())
                     path == "/audio/play" -> {
@@ -765,7 +792,7 @@ class ControlService : Service() {
         val up = (now - Kiosk.startedMs) / 1000
         val since = if (Kiosk.lastLoadMs == 0L) -1L else (now - Kiosk.lastLoadMs) / 1000
         return "{\"ok\":true,\"app\":\"mirror-kiosk\",\"version\":\"" + Kiosk.versionName(this) + "\"," +
-            KioskContract.statusFields(android.os.Build.BOARD, if (AppUpdate.canInstall(this)) listOf("app_update") else emptyList()) + "," +
+            KioskContract.statusFields(Board.currentStatusName, if (AppUpdate.canInstall(this)) listOf("app_update") else emptyList()) + "," +
             "\"page_ok\":" + Kiosk.pageOk + "," +
             "\"seconds_since_page_load\":" + since + "," +
             "\"engine_restarts\":" + Kiosk.engineRestarts + "," +
@@ -787,6 +814,7 @@ class ControlService : Service() {
             "\"recovery\":" + Kiosk.recoveryJson(this) + "," +
             "\"alive_report\":\"" + AliveReport.last.replace("\"", "'") + "\"," +
             "\"audio\":" + AudioPlayer.json() + "," +
+            "\"music\":" + MusicPlayer.json() + "," +
             "\"presence\":" + Presence.json() + "," +
             "\"esphome\":" + EspServer.json() + "," +
             "\"cast\":" + CastPlayer.json() + "," +
@@ -816,7 +844,7 @@ class ControlService : Service() {
             return
         }
         val check = args.containsKey("check")
-        val url = args["url"] ?: ""
+        val url = Origins.withoutHostDot(args["url"] ?: "")
         val token = args["token"] ?: ""
         val key = args["key"] ?: ""
         if (!check) {

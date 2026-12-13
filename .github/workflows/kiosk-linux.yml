@@ -102,7 +102,7 @@ jobs:
         run: |
           find mirror-linux -name __pycache__ -prune -exec rm -rf {} +
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' \
-              --exclude='mirror-linux/agent/tests' --exclude='mirror-linux/TESTING.md' -czf "out/glass-panes-kiosk-linux-v$VERSION-install.tar.gz" mirror-linux
+              --exclude='mirror-linux/agent/tests' --exclude='mirror-linux/recovery' --exclude='mirror-linux/TESTING.md' -czf "out/glass-panes-kiosk-linux-v$VERSION-install.tar.gz" mirror-linux
           cd out && sha256sum * | tee SHA256SUMS
 
       - name: Dry run only - put the files on a DRAFT release (not published)

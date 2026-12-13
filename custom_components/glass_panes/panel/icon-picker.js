@@ -3,6 +3,7 @@
 
 import { loadIcon, iconNode, cleanIconName } from '/glass_panes/player/icons.js';
 import { searchIcons } from './ops.js';
+import { h } from './dom.js';
 
 let names = null;
 async function allNames() {
@@ -22,7 +23,7 @@ async function drawInto(host, name, size) {
  * options = { value, onPick(name | ''), auto: bool (offer "the entity's own icon"), emptyLabel }
  * value is an icon name, 'auto', or ''. Returns the element.
  */
-export function iconField(h, { value, onPick, auto = false, emptyLabel = 'No icon' }) {
+export function iconField({ value, onPick, auto = false, emptyLabel = 'No icon' }) {
   const shown = h('span', { class: 'iconpreview', style: 'display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center' });
   const label = value === 'auto' ? 'The entity’s own icon' : cleanIconName(value) || emptyLabel;
   if (cleanIconName(value)) drawInto(shown, value, 24);
