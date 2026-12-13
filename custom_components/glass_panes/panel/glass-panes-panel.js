@@ -410,7 +410,10 @@ class GlassPanesPanel extends HTMLElement {
     this.client.onChange((id) => this.renderer.notify(id));       // live values: a changed entity refreshes the widgets showing it
     try {
       await this._reload();
-      const first = this.state.panes.find((p) => p.id === 'mirror') || this.state.panes[0];
+      // open the pane a mirror is showing right now (the first display's), so the builder starts on what is on the glass
+      const onGlass = this._showingNow().find((s) => s.known);
+      const first = (onGlass && this.state.panes.find((p) => p.id === onGlass.pane))
+        || this.state.panes.find((p) => p.id === 'mirror') || this.state.panes[0];
       if (first) await this._select(first.id);
     } catch (e) {
       this.toast('Could not load Lemon Glass Panes: ' + (e.message || e), true);
