@@ -26,6 +26,10 @@ class Paths:
         return self._p("etc", "glass-panes", "kiosk.json")
 
     @property
+    def kiosk_defaults(self) -> Path:    # the owner's GP_OUTPUT / GP_TRANSFORM for kiosk-session.sh (optional, sourced by the shell)
+        return self._p("etc", "default", "glass-panes-kiosk")
+
+    @property
     def state_dir(self) -> Path:         # the diary and the boot counter
         return self._p("var", "lib", "glass-panes")
 

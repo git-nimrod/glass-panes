@@ -53,7 +53,7 @@ async def async_setup_entry(
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DISPLAY_ADDED, display_added))
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DISPLAY_REMOVED, display_removed))
     await async_setup_controls(hass, entry, async_add_entities, "select", DisplayScreenMode.suffix, DisplayScreenMode)
-    for cls in (PresenceSensitivity, PresenceHold, UpdateStyle, FadeIn, WalkUpPane, WalkUpAfter):
+    for cls in (PresenceSensitivity, PresenceHold, UpdateStyle, FadeIn, WalkUpPane, WalkUpAfter, ScreenOrientation):
         await async_setup_controls(hass, entry, async_add_entities, "select", cls.suffix, cls)
 
 
@@ -181,6 +181,33 @@ class PresenceHold(MirrorControl, SelectEntity):
         if option not in mirror_lib.PRESENCE_HOLD:
             raise ServiceValidationError("Choose 30 seconds, 1, 2, 5 or 10 minutes")
         await self._command(lambda: self._manager.mirror_tune(self._display_id, {"hold": mirror_lib.PRESENCE_HOLD[option]}))
+
+
+class ScreenOrientation(MirrorControl, SelectEntity):
+    """Which way up the mirror's picture is: portrait (the panel stood up, as shipped), landscape for a mirror mounted on its side, or
+    either one upside down. The mirror applies it at once and keeps it. A setting, so it sits under Configuration. Only a kiosk with
+    the rotation capability (every Android app, and the Linux kiosk when wlr-randr is installed). Panes keep their tall 1080x1920
+    layout: on a wide screen the player shows them as a tall strip in the middle."""
+
+    suffix = "orientation"
+    _attr_name = "Screen orientation"
+    _attr_icon = "mdi:phone-rotate-landscape"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_options = list(mirror_lib.ORIENTATIONS)
+    _attr_translation_key = "orientation"
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or mirror_lib.can(self._status, "rotation"))
+
+    @property
+    def current_option(self) -> str | None:
+        return (self._status or {}).get("orientation")
+
+    async def async_select_option(self, option: str) -> None:
+        if option not in mirror_lib.ORIENTATIONS:
+            raise ServiceValidationError("Screen orientation must be one of " + ", ".join(mirror_lib.ORIENTATIONS))
+        await self._command(lambda: self._manager.mirror_set_orientation(self._display_id, option))
 
 
 class UpdateStyle(MirrorControl, SelectEntity):

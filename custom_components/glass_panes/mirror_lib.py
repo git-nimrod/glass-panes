@@ -87,6 +87,9 @@ UPDATE_STYLES = ("live", "calm", "still")   # how often a display redraws what c
 # how long the pane takes to fade in when the screen light comes on (player/fadein.js has the same choices in milliseconds)
 FADE_INS = ("off", "half", "s1", "s2", "s3")
 FADE_MS = {"off": 0, "half": 500, "s1": 1000, "s2": 2000, "s3": 3000}
+# which way up the picture is (/rotation/<value>, capability `rotation`): the Android app's names, which the Linux kiosk takes too.
+# "auto" lets Android follow the sensor; the Linux kiosk treats it as portrait. The panel is landscape-native, so "portrait" stands it up.
+ORIENTATIONS = ("auto", "portrait", "portrait_reverse", "landscape", "landscape_reverse")
 
 
 def fade_to_send(status: dict[str, Any] | None, fade_in: str | None) -> int | None:
@@ -437,6 +440,8 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
         "seconds_since_page_load": _num(raw.get("seconds_since_page_load")),
         "brightness": _num(raw.get("brightness")),                 # the level asked for
         "brightness_now": _num(raw.get("brightness_now")),         # presence_screen kiosks: what the screen shows right now
+        # which way up the picture is (one of ORIENTATIONS). The Linux kiosk before 0.1.4 always says "portrait", whatever it shows.
+        "orientation": raw["orientation"] if raw.get("orientation") in ORIENTATIONS else None,
         "uptime_s": _num(raw.get("uptime_s")),
         "presence": {
             "present": _bool(presence_raw.get("present")),

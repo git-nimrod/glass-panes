@@ -1247,6 +1247,8 @@ class GlassPanesPanel extends HTMLElement {
         own.length ? (own.length === 1 ? own[0].name + ' sets' : own.length + ' panes set') + ' a brightness of ' + (own.length === 1 ? 'its' : 'their') + ' own. The last one set wins: showing that pane, or moving this slider.' : null].filter(Boolean).join(' ');
       card.append(this._row('Brightness', h('div', { class: 'row', style: 'gap:6px' }, r, out), hint || null));
     }
+    const turn = this._orientation(d);
+    if (turn) card.append(turn);
     card.append(this._fold('screen',
       this._slider(this._ent(d, 'fade_in'), 'Screen fade-in', { off: 'Off', half: '0.5 s', s1: '1 s', s2: '2 s', s3: '3 s' },
         choice === 'walkup' ? 'How long the screen takes to brighten.' : 'The pane fades in as the screen lights up.'),
@@ -1255,6 +1257,26 @@ class GlassPanesPanel extends HTMLElement {
       choice === 'walkup' ? this._percent(this._ent(d, 'away_brightness'), 'Brightness while nobody is there', '0 is as dark as the screen goes.') : null,
       this._startupLogo(d)));
     return card;
+  }
+
+  /** Orientation (select, capability `rotation`): which way up the picture is, for a mirror mounted on its side or upside down. */
+  _orientation(d) {
+    const e = this._ent(d, 'orientation');
+    if (!e) return null;
+    const ok = !!(e.st && e.st.state !== 'unavailable');
+    const words = { auto: 'Automatic', portrait: 'Portrait', portrait_reverse: 'Portrait, upside down', landscape: 'Landscape',
+      landscape_reverse: 'Landscape, upside down' };
+    const opts = (e.st && e.st.attributes.options) || Object.keys(words);
+    const now = e.st ? e.st.state : '';
+    const known = opts.includes(now);
+    const sel = h('select', { class: 'field', style: 'width:auto;max-width:240px', 'data-settings': 'orientation', 'aria-label': 'Orientation',
+      disabled: !ok, onChange: () => this._svc('select', 'select_option', { entity_id: e.id, option: sel.value }) },
+      known ? null : h('option', { value: '', selected: true, disabled: true, text: ok ? 'Not reported' : 'Not available' }),
+      opts.map((o) => h('option', { value: o, selected: o === now, text: words[o] || o })));
+    const wide = now === 'landscape' || now === 'landscape_reverse';
+    return this._row('Orientation', sel, !ok ? 'This mirror’s app can’t turn its picture.'
+      : wide ? 'Panes are laid out tall, so on a wide screen they show as a tall strip in the middle.'
+        : 'For a mirror hung on its side or upside down. It turns at once and stays after a restart.');
   }
 
   /** Start-up logo (switch, Mirror app 1.2.0): the logo above the loading bar while the mirror starts. */

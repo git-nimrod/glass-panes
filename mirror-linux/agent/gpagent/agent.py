@@ -151,17 +151,48 @@ class Agent:
         transform = self.ROTATIONS.get(value)
         if transform is None:
             return False, "use auto, portrait, portrait_reverse, landscape or landscape_reverse"
+        was_wide = self.orientation().startswith("landscape")
         try:
             (self.paths.state_dir / "transform").write_text(transform + "\n", encoding="utf-8")
         except OSError as e:
             return False, "could not save it (" + type(e).__name__ + ")"
         screen = wayland_socket()
         output = os.environ.get("GP_OUTPUT", "LVDS-1")
+        turned = False
         if screen is not None and self._tool("wlr-randr"):
             env = dict(os.environ, XDG_RUNTIME_DIR=screen[0], WAYLAND_DISPLAY=screen[1])
-            subprocess.run(["wlr-randr", "--output", output, "--transform", transform], env=env, capture_output=True, timeout=10, check=False)
+            done = subprocess.run(["wlr-randr", "--output", output, "--transform", transform], env=env, capture_output=True, timeout=10, check=False)
+            turned = done.returncode == 0
         self.log("settings", "rotation " + value)
+        if not turned:
+            # No way onto cage's screen from here: gp-agent.service before ProtectHome=read-only hides /run/user, where its socket
+            # is. Start the kiosk again instead, so kiosk-session.sh turns it from the file saved above (a few seconds of black).
+            self.restart_browser("rotation " + value + " applied by starting the kiosk again")
+        elif was_wide != value.startswith("landscape"):
+            # Turned between tall and wide: cage turns the screen, but Chromium keeps the window size it started with, so the page
+            # would stay cropped to the middle. Starting the kiosk again gives it a window the new shape (a few seconds of black).
+            # Flipping upside down keeps the shape and needs none of this.
+            self.restart_browser("rotation " + value + ": the kiosk starts again for the new screen shape")
         return True, ""
+
+    def orientation(self) -> str:
+        """Which way up the picture is, worked out as kiosk-session.sh does it: the transform Home Assistant chose wins, then
+        GP_TRANSFORM in /etc/default/glass-panes-kiosk, then the kiosk's own 90 (portrait). For /status."""
+        transform = ""
+        try:
+            transform = (self.paths.state_dir / "transform").read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
+        if not transform:
+            try:
+                for line in self.paths.kiosk_defaults.read_text(encoding="utf-8").splitlines():
+                    name, _, value = line.strip().partition("=")
+                    if name == "GP_TRANSFORM":
+                        transform = value.strip().strip("\"'")
+            except OSError:
+                pass
+        names = {"90": "portrait", "270": "portrait_reverse", "normal": "landscape", "0": "landscape", "180": "landscape_reverse"}
+        return names.get(transform, "portrait")
 
     def camera_rate_changed(self) -> None:
         """Swipes went on or off: the ffmpeg camera reader picks its frame rate when it starts, so it starts again (OpenCV needs nothing)."""
@@ -391,7 +422,7 @@ class Agent:
             "blocked_loads": 0,
             "brightness": int(self.settings.get("brightness")),        # the level asked for (-1 = default)
             "brightness_now": self.light_now() if self.backlight.available() else -1,   # what the screen shows right now
-            "orientation": "portrait",
+            "orientation": self.orientation(),
             "video": self.video.refresh() if self.video.available() else "unsupported",
             "update": self.updater.json(),
             "button": self.button.json(),

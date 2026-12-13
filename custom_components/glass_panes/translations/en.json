@@ -897,6 +897,15 @@
           "m5": "5 minutes",
           "m10": "10 minutes"
         }
+      },
+      "orientation": {
+        "state": {
+          "auto": "Automatic",
+          "portrait": "Portrait",
+          "portrait_reverse": "Portrait, upside down",
+          "landscape": "Landscape",
+          "landscape_reverse": "Landscape, upside down"
+        }
       }
     }
   },
