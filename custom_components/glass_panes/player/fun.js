@@ -749,6 +749,7 @@ function pilePath(w, ph, seed) {
 }
 
 const WFX_CSS = `
+@keyframes gp-mist { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(var(--mx), 0, 0); } }
 @keyframes gp-blow { from { transform: translate3d(0, 0, 0) rotate(0deg); } to { transform: translate3d(var(--bx), var(--by), 0) rotate(var(--spin)); } }
 @keyframes gp-flutter { 0%, 100% { transform: rotate(-30deg) scaleX(1); } 50% { transform: rotate(30deg) scaleX(.55); } }
 @keyframes gp-ripple { 0% { transform: scale(.15); opacity: .7; } 100% { transform: scale(1); opacity: 0; } }
@@ -830,16 +831,19 @@ export function weatherParticles(ctx) {
     }
   });
 
-  // fog: three wide, faint bands drifting slowly across (no blur filter: a soft gradient costs nothing to move)
-  const drawMist = (on) => put(L.mist, on ? 'mist' : null, (d) => {
-    [0.18, 0.48, 0.78].forEach((y, i) => {
-      const band = el('div');
-      band.style.cssText = 'position:absolute;left:0;top:' + Math.round(y * H - H * 0.12) + 'px;width:160%;height:' + Math.round(H * 0.24) + 'px;' +
-        'background:radial-gradient(ellipse at center,rgba(230,236,245,.16),rgba(230,236,245,.06) 45%,transparent 70%);' +
-        'animation:gp-drift ' + (70 + i * 25) + 's ease-in-out ' + -(i * 20) + 's infinite alternate;will-change:transform';
-      d.appendChild(band);
+  // fog: a still body of mist with wisps drifting across it (fog.js, loaded only now). Until Dec 13 2026
+  // this was three large, faint bands meant to drift that used gp-drift, the 6 px burn-in shift, so they sat still and read as a grey
+  // glow on the mirror rather than fog (owner).
+  let mistStop = null;
+  const drawMist = (on) => {
+    if (!on && mistStop) { mistStop(); mistStop = null; }
+    put(L.mist, on ? 'mist' : null, (d) => {
+      let done = false;
+      mistStop = () => { done = true; };
+      import('./fog.js').then((m) => { if (!done) mistStop = m.drawFog(d, W, H, o, { seed: rng(seed + 'fog')() }); }).catch(() => {});
     });
-  });
+  };
+  ctx.onDestroy(() => { if (mistStop) mistStop(); });
 
   // frost: pale ice in the corners and along the edges, still (it costs nothing once drawn)
   const drawFrost = (on) => put(L.frost, on ? 'frost' : null, (d) => {
