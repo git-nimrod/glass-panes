@@ -1,0 +1,23 @@
+Lemon Glass Panes on a Mirror 1.1 (NXP board, stock Android 10)
+
+EXPERIMENTAL: not yet tried on a real Mirror 1.1. Keep the backup it makes.
+
+You need:
+- a 1.8 V USB serial adapter on the mirror's A53_UART header (see docs/mirror-app/install-android-mirror-1.1.md)
+- a USB data cable from this computer to the mirror's micro-USB port
+- about 17 GB free on this computer for the backup
+
+Windows: double-click "Install Lemon Glass Panes Mirror 1.1.cmd".
+Mac/Linux: in a terminal in this folder, run: sh install-mirror11.sh
+
+It checks the board first and stops if it differs, then backs up the mirror's whole storage. Next it starts Android with
+the app from memory only (a RAM test, nothing written). If the mirror shows Lemon Glass Panes, type INSTALL to write it
+for good. Your Mirror account and downloaded classes on the mirror are cleared then.
+
+Windows: the first time, the mirror's fastboot may need a driver. The installer says what to click.
+
+Undo (puts the mirror back exactly as it was, from the backup):
+  Windows: powershell -ExecutionPolicy Bypass -File install-mirror11.ps1 -Undo "<folder>\mirror11-emmc.img"
+  Mac/Linux: sh install-mirror11.sh undo --backup "<folder>/mirror11-emmc.img"
+
+Keep the backup folder. Without it there is no undo.

@@ -172,7 +172,7 @@ Update the integration through HACS. Updating keeps your panes, uploads and logi
 | Fix something that isn't working | [Troubleshooting and FAQ](docs/troubleshooting.md) |
 | Check whether my mirror works | [Which mirrors work](docs/compatibility.md#which-mirrors-work), [Mirror hardware and what works](docs/mirror-app/hardware.md) |
 | Put Lemon Glass Panes on a Lululemon Studio mirror (2AO) | [Part 1: install Android and the Lemon Glass Panes app](docs/mirror-app/install-android-lululemon-studio.md) ([Part 2](docs/mirror-app/install-app-lululemon-studio.md) is only for mirrors on images 1 or 2) |
-| Put Lemon Glass Panes on a Mirror 1.1 (VPY) | [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md) |
+| Put Lemon Glass Panes on a Mirror 1.1 (VPY) | [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md) (experimental: [keep its own Android and add the app](docs/mirror-app/install-android-mirror-1.1.md)) |
 | Update the app on a mirror | [Update the mirror app](docs/mirror-app/update-app.md) |
 | Know what the camera does | [The mirror's camera](docs/camera.md) |
 | Talk to the mirror, or use it as a Bluetooth proxy | [Voice assistant, wake word and Bluetooth proxy](docs/voice-and-bluetooth.md) |

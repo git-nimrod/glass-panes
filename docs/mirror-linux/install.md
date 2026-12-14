@@ -10,6 +10,8 @@ Summary: get the mirror to its U-Boot prompt (this means opening the case), run 
 the mirror and write the **lemon glass VPY** image, then pair the mirror in Home Assistant. If the mirror already runs LemonadeMirror, use
 [one command over SSH](#already-running-lemonademirror) instead.
 
+Want to keep the mirror's own Android 10 instead? There is an [experimental Android route](../mirror-app/install-android-mirror-1.1.md), not yet tried on a real mirror.
+
 > [!IMPORTANT]
 > This has run on only a few mirrors so far. If something goes wrong, report it on
 > [lemon.glass Discord](https://discord.gg/ueUDvpYGU) or [open an issue](https://github.com/git-nimrod/glass-panes/issues/new/choose).
@@ -231,6 +233,10 @@ followed by `sudo systemctl restart gp-agent`. A value is never printed back.
   a few minutes, reboot the mirror once (`sudo reboot`).
 - **Presence says "camera error".** Some cameras send their picture in the other byte order. Run `sudo systemctl edit gp-agent`, add
   `[Service]` and `Environment=GP_CAMERA_FORMAT=yuyv422`, save, then `sudo systemctl restart gp-agent`.
+- **The camera never starts** (no `/dev/video10`). Some Mirror 1.1 units have an OV5645 camera instead of the OV5640 the image expects.
+  `sudo sh /var/lib/glass-panes/installer/mirror-linux/tools/fix-ov5645-camera.sh --check` says which one you have. If it says OV5645, run it again without
+  `--check` and reboot. It keeps every original file (`--undo` puts them back) and leaves an OV5640 alone. Run it again after reflashing.
+  Tested on one mirror so far (kiosk 0.1.4, worked out by tonyvan222, [#46](https://github.com/git-nimrod/glass-panes/issues/46)).
 - **Wi-Fi is spotty, or Bluetooth devices drop, while Bluetooth is busy.** Wi-Fi and Bluetooth share one radio and get in each
   other's way on 2.4 GHz. Put the mirror on a 5 GHz network.
 - **You need to pair it again** (Home Assistant was lost or reinstalled, or the mirror moves to another one). `sudo glass-panes set pairing on`,

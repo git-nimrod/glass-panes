@@ -38,6 +38,8 @@ You need:
    The align and distribute buttons line up a selection. Undo and redo are in the top bar.
 6. Press **Save**. The builder warns about widgets that may be hard to read (low contrast, or text too small to read across a room). A warning does not block saving.
 
+**A mirror hung on its side:** set the mirror's **Screen orientation** to **Landscape** (or **Orientation** on the Screen card of its page), then make wide panes: pick **Wide** under **Shape** when you make the pane, or in **This pane** for an existing one. Turning a pane keeps widget sizes, so tidy the layout afterwards. A tall pane on a sideways mirror shows as a strip in the middle. Needs Lemon Glass Panes 1.3.0; on the Android app the web player draws wide panes ([compatibility](compatibility.md)).
+
 **Home Assistant dashboards:** choose **Start from > A dashboard** when you make a pane, or press **Add** and pick **Home Assistant dashboard** on the **Widgets** tab. See [Show a Home Assistant dashboard on the mirror](dashboards.md).
 
 **Live cameras:** search for a camera entity and place the **camera** widget. It plays live only while it is on screen and, by default, while someone is at the mirror. See [Live cameras on a pane](cameras.md).
@@ -255,7 +257,7 @@ After a display is connected to a mirror, Home Assistant adds these entities to 
 | `binary_sensor.glass_panes_<display>_page_loaded`, `sensor.glass_panes_<display>_memory_available`, `..._mirror_app_memory`, `..._mirror_app_running_for`, `..._mirror_app_version` | Diagnostic readings: whether the pane page loaded, memory, how long the app has run, its version | Under **Diagnostic** on the device. See [Keep the mirror running smoothly](performance.md). |
 | `switch.glass_panes_<display>_swipe_between_panes` | Swipe between panes (mirror app 1.0.0 and later) | Off by default. Needs presence detection on. See [Swipe between panes](swipes.md). |
 | `switch.glass_panes_<display>_startup_logo` | Start-up logo (mirror app 1.2.0 and later) | On by default: the lemon tree logo above the loading bar while the mirror starts. Off shows only the bar. Words show only when a step is slow. |
-| `select.glass_panes_<display>_screen_orientation` | Which way up the picture is: **Portrait**, **Landscape**, or either one upside down (mirrors whose app or kiosk can turn its picture) | Under **Configuration**. For a mirror hung on its side or upside down. Panes stay laid out tall. See [compatibility](compatibility.md). |
+| `select.glass_panes_<display>_screen_orientation` | Which way up the picture is: **Portrait**, **Landscape**, or either one upside down (mirrors whose app or kiosk can turn its picture) | Under **Configuration**. For a mirror hung on its side or upside down. Make the panes wide to fill a sideways screen (step 3). See [compatibility](compatibility.md). |
 | `button.glass_panes_<display>_reload_page` | Load the mirror's page again (any mirror app version, the Linux kiosk) | Under **Configuration**. For a page that looks stuck or out of date; the mirror shows its current pane again. Also **Reload page** under **Diagnostics** on the mirror's page in the builder. |
 | `button.glass_panes_<display>_forget_esphome_key` | Make the mirror forget its ESPHome encryption key (mirror app 0.13.0 and later) | Under **Configuration**. For when adding the mirror in ESPHome again fails with a key error. See [Voice and Bluetooth](voice-and-bluetooth.md#home-assistant-says-invalid-encryption-key). |
 

@@ -116,8 +116,9 @@ What it does, in order:
 2. Downloads the image if you didn't give `-ImageDir`, and checks both images against `SHA256SUMS`.
 3. Reads **your** adb public key (`%USERPROFILE%\.android\adbkey.pub`; it makes one if you've never used `adb`) and writes it into a **copy** of the userdata image, `userdata-yours.sparse`. Your download isn't changed, and your private key never leaves your computer.
 4. Waits for the mirror in fastboot (helping with the driver if Windows needs one, see step 2), flashes `system.img` and your userdata, then restarts the mirror. If a flash step fails it stops there and says so.
-5. Waits for the first boot (up to about 5 minutes), then finishes the setup over the cable: it confirms the app is built in, allows the camera, microphone and location, gets the screen-off switch ready, hides Android's stock launcher where the image still has one (and says whether that worked) and joins your Wi-Fi. If the mirror never shows up over USB after it starts, the installer says so and what to do instead (see [If something goes wrong](#if-something-goes-wrong)).
-6. Prints the mirror's address. The mirror shows its six-digit pairing code.
+5. As soon as the mirror answers over the cable, checks that `system` was written in full (about a minute). If some files came out wrong, it offers to write `system` again: type **AGAIN**. If it still doesn't match, it stops and says what to send in an issue. The mirror still goes into fastboot, so nothing is broken for good.
+6. Waits for the first boot (up to about 5 minutes), then finishes the setup over the cable: it confirms the app is built in, allows the camera, microphone and location, gets the screen-off switch ready, hides Android's stock launcher where the image still has one (and says whether that worked) and joins your Wi-Fi. If the mirror never shows up over USB after it starts, the installer says so and what to do instead (see [If something goes wrong](#if-something-goes-wrong)).
+7. Prints the mirror's address. The mirror shows its six-digit pairing code.
 
 To test the installer without changing the mirror, run it with `-NoFlash` first: it checks the files and writes `userdata-yours.sparse`, then stops.
 
