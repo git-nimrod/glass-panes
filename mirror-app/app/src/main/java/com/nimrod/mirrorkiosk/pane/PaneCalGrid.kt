@@ -319,7 +319,8 @@ object PaneCalGrid {
                         else if (col > 0 || wk > 0) { p.color = line; c.drawRect(x, top, x + 1, top + rowH, p) }
                     } else if (L.useTitles && !poster) { p.style = Paint.Style.FILL; p.color = line2; c.drawRect(x, top, x + cellW, top + 1, p) }
                     if (isToday && block) { p.style = Paint.Style.FILL; p.color = fg; p.alpha = Math.round(alpha * 255); c.drawRect(x, top, x + cellW, top + rowH, p) }
-                    val ink = if (isToday) invert else fg
+                    // calgrid.js inverts only today's number (.gp-cal-today .gp-cal-num) and a poster month's filled today cell; today's names keep the text colour
+                    val ink = if (isToday && block) invert else fg
                     val num = if (view != "month" && dp.d == 1 && L.longDays) PaneText.MONTHS[dp.mo - 1] + " 1" else dp.d.toString()
                     val padL = if (poster) 0.06f * f + (if (o.bool("grid_lines")) 0.1f * f else 0f) else 0f
                     val numTop = top + (if (poster) 0.04f else 0.12f) * f
@@ -337,7 +338,7 @@ object PaneCalGrid {
                         val tw = p.measureText(num); val bw = maxOf(ns * 1.5f, tw + 0.4f * ns)
                         val bx = if (L.useTitles) x else x + (cellW - bw) / 2
                         if (isToday) { p.style = Paint.Style.FILL; p.color = fg; p.alpha = Math.round(alpha * 255); c.drawRoundRect(RectF(bx, numTop, bx + bw, numTop + numH), 0.75f * ns, 0.75f * ns, p) }
-                        text(c, num, bx + (bw - tw) / 2, numTop, numH, ns, ink, alpha)
+                        text(c, num, bx + (bw - tw) / 2, numTop, numH, ns, if (isToday) invert else fg, alpha)
                     }
                     val evs = byDay[i]
                     var ly = numTop + numH + numGap
