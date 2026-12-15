@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 
+from . import pageaddr
 from .agent import Agent
 from .button import ACTIONS
 from .gestures import ROTATIONS
@@ -78,7 +79,7 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8099)
     args = ap.parse_args()
 
-    agent = Agent(Paths.from_env())
+    agent = Agent(Paths.from_env(), probe=pageaddr.probe)
     server = make_server(agent, args.host, args.port)
     agent.boot.reach("server")
     agent.log("server_up", f"port {args.port}")

@@ -227,6 +227,14 @@ async def ws_mirror_pair(hass: HomeAssistant, connection, msg: dict[str, Any]) -
 
 
 @websocket_api.require_admin
+@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/mirror/show_code", Required("display_id"): str})
+@websocket_api.async_response
+async def ws_mirror_show_code(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Pair again without a cable: the mirror shows a new pairing code (its pair_again capability, app 1.3.1 / Linux kiosk 0.1.5)."""
+    _send_mirror(connection, msg, *await _manager(hass).mirror_show_code(msg["display_id"]))
+
+
+@websocket_api.require_admin
 @websocket_api.websocket_command({Required("type"): f"{DOMAIN}/mirror/status", Required("display_id"): str})
 @websocket_api.async_response
 async def ws_mirror_status(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -542,7 +550,7 @@ COMMANDS = (
     ws_panes_list, ws_panes_get, ws_panes_save, ws_panes_create, ws_panes_update, ws_panes_delete, ws_preview_pane,
     ws_displays_list, ws_displays_save, ws_displays_delete, ws_login_create, ws_login_revoke,
     ws_bindings_get, ws_bindings_set, ws_widgets_list, ws_widgets_reload, ws_groups_list, ws_groups_save, ws_groups_delete, ws_shared_sets_list, ws_shared_sets_add, ws_cards_status, ws_cards_sync, ws_cards_parse,
-    ws_mirror_connect, ws_mirror_pair, ws_mirror_status, ws_mirror_presence, ws_mirror_tune, ws_mirror_swipe_panes, ws_mirror_gesture_tune, ws_mirror_gesture_setup, ws_mirror_custom_wake_word, ws_mirror_brightness, ws_mirror_measure, ws_mirror_audio,
+    ws_mirror_connect, ws_mirror_pair, ws_mirror_show_code, ws_mirror_status, ws_mirror_presence, ws_mirror_tune, ws_mirror_swipe_panes, ws_mirror_gesture_tune, ws_mirror_gesture_setup, ws_mirror_custom_wake_word, ws_mirror_brightness, ws_mirror_measure, ws_mirror_audio,
     ws_mirror_screen_capture, ws_mirror_log,
 )
 

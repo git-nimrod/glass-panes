@@ -10,13 +10,14 @@ import asyncio
 import base64
 import copy
 import hashlib
+import ipaddress
 import json
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from homeassistant.auth.const import GROUP_ID_READ_ONLY
 from homeassistant.auth.models import TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN
@@ -103,6 +104,7 @@ class Manager:
         self._checker = checker
         self.group_store = GroupStore(hass)                    # loaded the first time a group is asked for
         self._last_seen: dict[str, datetime] = {}           # when each paired mirror last answered (for the offline repair issue)
+        self._page_moves: dict[str, float] = {}          # when Home Assistant last sent each mirror its own address (monotonic seconds)
         self._status_reads: dict[str, asyncio.Task] = {}      # the /status read under way for each display, so the controls of one display share it
         self._photo_lock = asyncio.Lock()                    # one picture is shrunk at a time, so a big folder cannot starve Home Assistant
         self._cards_lock = asyncio.Lock()                    # cards_dashboard.sync, one at a time
@@ -1169,6 +1171,8 @@ class Manager:
         problem = mirror_lib.code_problem(code)
         if problem:
             return problem
+        if (not isinstance(endpoint, str) or not endpoint.strip()) and record.get("endpoint"):
+            endpoint = record["endpoint"]          # pairing again: the mirror's address stays the one Home Assistant already has
         address, problem = mirror_lib.parse_endpoint(endpoint)
         if problem:
             return f"mirror address: {problem}"
@@ -1323,7 +1327,57 @@ class Manager:
         problem, result = await self._mirror_run(display_id, work)
         if not problem and result and result.get("ok"):
             self._send_fade_if_needed(display_id, result)
+            self._move_page_if_needed(display_id, result)
         return problem, result
+
+    def _move_page_if_needed(self, display_id: Any, status: dict[str, Any]) -> None:
+        """The mirror answers Home Assistant, but its page has not reached Home Assistant for a while: most likely Home Assistant's own
+        address changed (a router restart gave it a new IP) and the mirror still tries the one it was paired with. Send it the address
+        Home Assistant has now. The mirror only takes it after loading the page from it worked, so a wrong guess changes nothing."""
+        now = asyncio.get_running_loop().time()
+        if not isinstance(display_id, str) or not mirror_lib.page_move_due(status, self._page_moves.get(display_id), now):
+            return
+        self._page_moves[display_id] = now
+        self.hass.async_create_task(self.mirror_move_page(display_id, (status.get("page_address") or {}).get("origin")))
+
+    async def _home_assistant_origins(self, endpoint: str, current: str | None) -> list[str]:
+        """Where the mirror at `endpoint` can reach Home Assistant now (see mirror_lib.home_assistant_origins)."""
+        api = self.hass.config.api
+        source_ip = api.local_ip if api else None
+        host = urlsplit(endpoint).hostname or ""
+        try:
+            ipaddress.ip_address(host)                   # only an IP: a name would have to be looked up, which can block
+            from homeassistant.components.network.util import async_get_source_ip
+            source_ip = async_get_source_ip(host) or source_ip       # the address this machine reaches the mirror from, read now
+        except ValueError:
+            pass
+        return mirror_lib.home_assistant_origins(self.hass.config.internal_url, source_ip, api.port if api else None,
+                                                 bool(api and api.use_ssl), current)
+
+    async def mirror_move_page(self, display_id: str, current: str | None) -> str | None:
+        """Send the mirror Home Assistant's current address, trying each candidate until the mirror takes one. Returns the origin it
+        moved to, or None. Logged either way (the address only, never the key or the token)."""
+        problem, endpoint, key = self._mirror_target(display_id)
+        if problem or not endpoint:
+            return None
+        tried = []
+        for origin in await self._home_assistant_origins(endpoint, current):
+            try:
+                await mirror.call(self.hass, endpoint, key, "/page/address", {"origin": origin})
+            except mirror.MirrorError as err:
+                tried.append(f"{origin} ({err})")
+                continue
+            LOGGER.warning("The mirror of display %s could not reach Home Assistant at %s; it now uses %s", display_id, current, origin)
+            return origin
+        LOGGER.warning("The mirror of display %s cannot reach Home Assistant at %s, and no other address worked%s", display_id, current,
+                       (": " + "; ".join(tried)) if tried else " (Home Assistant found none to offer: set its internal URL in Settings > System > Network)")
+        return None
+
+    async def mirror_show_code(self, display_id: Any) -> tuple[str | None, dict[str, Any] | None]:
+        """Pair again without a cable: the mirror shows a new pairing code (its pair_again capability). The code still pairs it."""
+        async def work(endpoint, key):
+            return {"ok": True, **(await mirror.call(self.hass, endpoint, key, "/pair/open") or {})}
+        return await self._mirror_run(display_id, work)
 
     def _send_fade_if_needed(self, display_id: Any, status: dict[str, Any]) -> None:
         """A mirror that dims itself raises its own light over the display's Fade in time: send it when the mirror has another one."""
@@ -1344,6 +1398,11 @@ class Manager:
         if problem is None and isinstance(display_id, str):              # a problem means no mirror set up: nothing to warn about
             self._note_reachable(display_id, bool(result and result.get("ok")))
         return problem, result
+
+    @callback
+    def forget_status_read(self, display_id: str) -> None:
+        """The next mirror_status_cached starts a fresh read instead of joining one that may predate a change just made."""
+        self._status_reads.pop(display_id, None)
 
     OFFLINE_AFTER = timedelta(minutes=15)
 

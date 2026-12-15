@@ -103,6 +103,20 @@ class Handler(BaseHTTPRequestHandler):
                                     "address": local_address(), "locked": a.pairing.locked(a.now())})
         if path == "/pair":
             return self._pair(args)
+        if path == "/page/address":
+            if "origin" not in args:
+                return self._json(200, {"ok": True, "page_address": a.page_address_json()})
+            if not want_key or local or origin:              # only Home Assistant, with the key: never a page, never the mirror itself
+                return self._err(403, "only Home Assistant may move the page")
+            code, body = a.move_page(args["origin"])
+            return self._json(code, body)
+        if path == "/pair/open":
+            if not want_key:
+                return self._err(409, "this mirror is not set up yet: it already shows a code")
+            if local or origin:
+                return self._err(403, "only Home Assistant may ask for a new code")
+            a.pair_again()
+            return self._json(200, {"ok": True, "note": "the mirror shows a new code in a few seconds"})
         if path == "/reload":
             a.restart_browser("asked for by /reload")
             return self._json(200, {"ok": True})

@@ -26,6 +26,7 @@ object Kiosk {
     @Volatile var loadStartedMs = 0L       // when the latest page load was started (0 = none yet)
     @Volatile var lastFinishedMs = 0L      // when a page load last finished, well or badly. A load started after this has not ended yet
     @Volatile var shownPane = ""           // the pane the player last said it is showing
+    @Volatile var cantReachSinceMs = 0L    // the first failed try to reach Home Assistant since the page last showed (0 = none)
     @Volatile var browserBoxes = 0         // browser boxes on the native pane now showing (0 on the web engine or with none)
     @Volatile var boxesPaused = 0          // widgets on the native pane now showing that would need a browser box, skipped for memory
     @Volatile var criticalRounds = 0       // MemoryWatch rounds in a row at critical memory
@@ -46,6 +47,16 @@ object Kiosk {
      *  forward when Wi-Fi sets the time, which used to make every timer think the start had taken forever (app 0.12.0).
      *  The wall clock is kept only for showing people when something happened (the "ms" in the diary). */
     fun mono(): Long = android.os.SystemClock.elapsedRealtime()
+
+    /** A try to reach Home Assistant failed (the page did not load, or the native renderer lost Home Assistant). */
+    fun noteCantReach() { if (cantReachSinceMs == 0L) cantReachSinceMs = mono() }
+
+    /** Seconds the page has failed to reach Home Assistant, or 0 while it shows (or nothing has failed yet). */
+    fun cantReachS(): Long {
+        if (pageOk) { cantReachSinceMs = 0L; return 0L }
+        val since = cantReachSinceMs
+        return if (since == 0L) 0L else (mono() - since) / 1000
+    }
 
     val startedMs = mono()
 

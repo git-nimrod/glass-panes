@@ -82,6 +82,9 @@ class PairLogic(
          *  (both on this device) are not limited by this. */
         fun openBeforePairing(path: String): Boolean = path == "/pair" || path == "/status" || path == "/"
 
+        /** A Lemon Glass Panes player address, as pairing accepts it (also checked when Home Assistant moves the page, PageAddress). */
+        fun isPlayerAddress(url: String): Boolean = PLAYER.matches(url)
+
         /** Null when everything Home Assistant sent is acceptable; otherwise a short reason. */
         fun payloadProblem(url: String, token: String, key: String): String? {
             if (!PLAYER.matches(url)) return "the page address is not a Lemon Glass Panes player address"

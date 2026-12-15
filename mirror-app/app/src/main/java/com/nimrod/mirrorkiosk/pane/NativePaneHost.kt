@@ -261,13 +261,18 @@ class NativePaneHost(
             view.visibility = View.VISIBLE
             outgoing?.let { change(it, keep) }
             viewLight = keep
-            // the pane's own brightness, as the web player sets it (player.js: /brightness/<pane.brightness> inside the kiosk app)
-            (pane["brightness"] as? Double)?.let { b ->
-                val pct = Math.round(b).toInt()
-                if (pct in 0..100) {
-                    Kiosk.brightnessPct = pct
-                    Kiosk.prefs(Kiosk.activity ?: return@let).edit().putInt("brightness", pct).apply()
-                    Kiosk.activity?.applyBrightness()
+            // the pane's own brightness, as the web player sets it (player.js): only when a different pane or a new brightness comes
+            // up, so a redraw, a restart or a re-save of the same pane never undoes the Brightness slider (Discord, Dec 14)
+            Kiosk.activity?.let { act ->
+                val b = pane["brightness"] as? Double
+                val lit = (pane.str("id") ?: "") + ":" + (b?.let { Math.round(it).toString() } ?: "")
+                val prefs = Kiosk.prefs(act)
+                if (prefs.getString("lit_pane", null) != lit) {
+                    val pct = b?.let { Math.round(it).toInt() }?.takeIf { it in 0..100 }
+                    val edit = prefs.edit().putString("lit_pane", lit)
+                    if (pct != null) edit.putInt("brightness", pct)
+                    edit.apply()
+                    if (pct != null) { Kiosk.brightnessPct = pct; act.applyBrightness() }
                 }
             }
             Kiosk.shownPane = pane.str("id") ?: ""
@@ -300,6 +305,7 @@ class NativePaneHost(
     override fun onProblem(why: String) {
         status = "reconnecting: $why"
         Kiosk.log("native", status)
+        if (!drawing) Kiosk.noteCantReach()          // nothing on screen yet: the loading screen names the address
     }
 
     /** A swipe on the mirror itself: show [id] at once (Gestures.switchPane reports it to Home Assistant). */

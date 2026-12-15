@@ -268,6 +268,7 @@ class SettingsPage {
       h('div', { class: 'name', style: 'margin-top:12px', text: 'Sign-in link' }), login,
       h('div', { class: 'row', style: 'margin-top:12px;gap:8px;flex-wrap:wrap' },
         h('a', { class: 'btn sm ghost', href: PLAYER + '?display=' + encodeURIComponent(d.id), target: '_blank', rel: 'noopener', text: 'Open this mirror’s page in a tab' }),
+        h('button', { class: 'btn sm', 'data-settings': 'rename', onClick: () => this._renameDisplay(d) }, 'Rename…'),
         h('button', { class: 'btn sm danger', onClick: () => this._removeDisplay(d) }, icon('trash'), 'Remove this mirror')));
     if (st.connecting || !d.has_mirror) fine.open = true;
     card.append(fine);
@@ -420,7 +421,8 @@ class SettingsPage {
     const banner = h('div', { 'data-settings': 'needs' });
     inner.append(banner, this._statusCard(d));
     if (!d.has_mirror || !d.entities || !d.entities.screen) inner.append(this._connectionCard(d));
-    else inner.append(this._showsCard(d), this._screenCard(d), this._presenceCard(d), this._gesturesCard(d), this._buttonCard(d), this._speakerCard(d), this._connectionCard(d), this._diagnosticsCard(d));
+    // the bottom button card is null on a Gen 1 (no button): append() would write the word "null" on the page
+    else inner.append(...[this._showsCard(d), this._screenCard(d), this._presenceCard(d), this._gesturesCard(d), this._buttonCard(d), this._speakerCard(d), this._connectionCard(d), this._diagnosticsCard(d)].filter(Boolean));
     if (this._needs.size) {
       // name only the newest version needed: installing it brings everything older too
       const num = (v) => (v.match(/\d+/g) || []).map(Number);
@@ -1351,7 +1353,8 @@ class SettingsPage {
     const cfg = this._hass.config || {};
     let base = cfg.internal_url || location.origin;
     const code = h('input', { class: 'field', 'data-field': 'pair-code', type: 'text', inputmode: 'numeric', maxlength: 7, placeholder: '482 913', autocomplete: 'off' });
-    const mirror = h('input', { class: 'field', 'data-field': 'pair-mirror', type: 'text', maxlength: 100, placeholder: 'As shown, e.g. mirror.local', autocomplete: 'off', spellcheck: 'false' });
+    const mirror = h('input', { class: 'field', 'data-field': 'pair-mirror', type: 'text', maxlength: 100, autocomplete: 'off', spellcheck: 'false',
+      placeholder: d.has_mirror ? 'Same as now' : 'As shown, e.g. mirror.local' });
     const go = h('button', { class: 'btn sm primary', 'data-field': 'pair-go', onClick: async () => {
       go.disabled = true;
       try {
@@ -1363,11 +1366,45 @@ class SettingsPage {
       } catch (e) { this.fail(e); go.disabled = false; }
     } }, 'Pair');
     return h('div', { class: 'rulecard', style: 'margin-top:10px', 'data-pair': d.id },
+      d.has_mirror ? this._showCodeRow(d) : null,
       h('label', { class: 'lbl', text: 'The code on the mirror' }), code,
-      h('label', { class: 'lbl', text: 'The address under the code' }), mirror,
+      h('label', { class: 'lbl', text: d.has_mirror ? 'The address under the code (only if it changed)' : 'The address under the code' }), mirror,
       this._haAddressField(base, (ev) => { base = ev.target.value; }, 'pair-base'),
       h('div', { class: 'row', style: 'margin-top:8px' }, go, h('button', { class: 'btn sm ghost', onClick: () => { this.state.pairing = null; this._renderRail(true); } }, 'Cancel')),
       h('div', { class: 'hint', text: 'Home Assistant sends the mirror its login over your home network. You never see it.' }));
+  }
+
+  /**
+   * Pair again without a cable (the mirror's pair_again capability): Home Assistant, which holds the mirror's key, asks it to show a
+   * new code. Every state: still reading the mirror, can't reach it, an older app or kiosk (the cable or SSH way), and ready.
+   */
+  _showCodeRow(d) {
+    const m = this._mirrorSt(d.id);
+    const st = m.status;
+    if (!st && !m.requested) { m.requested = true; this._mirrorRefresh(d); }
+    const caps = st && st.kiosk && st.kiosk.capabilities;
+    const linux = this._isLinux(d);
+    const can = Array.isArray(caps) && caps.includes('pair_again');
+    const btn = h('button', { class: 'btn sm', 'data-field': 'pair-show', disabled: !can, onClick: async () => {
+      btn.disabled = true;
+      try {
+        await this.ws({ type: 'glass_panes/mirror/show_code', display_id: d.id });
+        this.toast('The mirror shows a new code in a few seconds.');
+      } catch (e) { this.fail(e); }
+      btn.disabled = false;
+    } }, 'Show a code on the mirror');
+    const offline = !st && !!m.error;
+    let hint;
+    if (offline) hint = 'Home Assistant can’t reach the mirror right now (' + m.error + '), so it can’t ask for a code. If the mirror shows one, type it below.';
+    else if (!st) hint = 'Asking the mirror…';
+    else if (!can) {
+      this._need(linux ? LINUX_NEEDS : 'Mirror app 1.3.1');
+      hint = linux ? 'Until then, over SSH: sudo glass-panes set pairing on, then restart it.'
+        : 'Until then, with a cable: adb shell "am start -n com.nimrod.mirrorkiosk/.MainActivity --es pair 1"';
+    } else hint = 'Then type the code below. The mirror keeps working until the new pairing replaces the old one.';
+    return h('div', { style: 'margin-bottom:8px' },
+      h('div', { class: 'row' }, btn, can ? null : h('span', { class: 'pill', 'data-show-code': offline ? 'offline' : !st ? 'checking' : 'needs', text: offline ? 'Offline' : !st ? 'Checking' : linux ? 'Not on this kiosk yet' : 'Needs a newer app' })),
+      h('div', { class: 'hint', 'data-field': 'pair-show-hint', text: hint }));
   }
 
   /** The time zone of one display: type a place, or leave it empty to follow Home Assistant's own zone (so a daylight-saving change just works). */
@@ -1439,6 +1476,14 @@ class SettingsPage {
         h('li', { text: 'Copy it and paste it on the display’s sign-in screen.' })),
       h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn primary', onClick: () => modal.remove() }, 'Done'))));
     this.shadowRoot.querySelector('.app').append(modal);       // the top level, so it also shows over the mirror page
+  }
+
+  // only the shown name changes: entity ids and the device's "Glass Panes <name>" id prefix were made from the first name and stay
+  async _renameDisplay(d) {
+    const name = (prompt('New name for "' + d.name + '"', d.name) || '').trim();
+    if (!name || name === d.name) return;
+    try { await this.ws({ type: 'glass_panes/displays/save', display: { id: d.id, name } }); this.toast('Renamed to ' + name); } catch (e) { this.fail(e); }
+    await this._reload();
   }
 
   async _removeDisplay(d) {

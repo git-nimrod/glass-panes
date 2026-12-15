@@ -326,7 +326,7 @@ REQUIRED_CAPABILITIES = frozenset({"status", "reload", "log", "pair", "brightnes
 KNOWN_CAPABILITIES = REQUIRED_CAPABILITIES | frozenset({
     "screen", "presence", "presence_screen", "presence_external", "presence_zone", "swipes", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test",
     "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "custom_wake_word", "wake_chime", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone", "boot_screen", "button",
-    "music_player"})
+    "music_player", "page_address", "pair_again"})
 PLATFORMS = ("android", "linux")
 _BOARD = re.compile(r"^[a-z0-9_.-]{1,40}\Z")
 
@@ -458,8 +458,82 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
         # app 1.2.0: the start-up screen ({logo}). None from an older app.
         "button": shape_button(raw.get("button")),          # Linux kiosk (Gen 2) with the bottom button; None elsewhere
         "music": shape_music(raw.get("music")),             # the Music Assistant player (music_player kiosks); None from older ones
+        "page_address": shape_page_address(raw.get("page_address")),     # page_address kiosks (app 1.3.1, Linux kiosk 0.1.5); None from older ones
         "boot_screen": {"logo": raw["boot_screen"]["logo"]} if isinstance(raw.get("boot_screen"), dict) and isinstance(raw["boot_screen"].get("logo"), bool) else None,
     }
+
+
+def shape_page_address(raw: Any) -> dict[str, Any] | None:
+    """The kiosk's `page_address` block: the Home Assistant address its page loads from (`http(s)://host[:port]`, nothing more) and
+    for how many seconds it has failed to reach it (0 while the page shows). None when the kiosk sent none or it is not that shape."""
+    if not isinstance(raw, dict):
+        return None
+    origin = raw.get("origin")
+    origin = origin if isinstance(origin, str) and _ORIGIN.fullmatch(origin) else None
+    seconds = _num(raw.get("cant_reach_s"))
+    return {"origin": origin, "cant_reach_s": int(seconds) if seconds is not None and seconds >= 0 else 0}
+
+
+_ORIGIN = re.compile(r"https?://(?:[A-Za-z0-9.\-]{1,253}|\[[0-9A-Fa-f:.]{2,45}\])(?::\d{1,5})?", re.IGNORECASE)
+MOVE_PAGE_AFTER_S = 120          # the page has failed this long before Home Assistant sends its own address
+MOVE_PAGE_EVERY_S = 600          # and tries again at most this often per mirror
+
+
+def same_origin(a: Any, b: Any) -> bool:
+    """`http://Host:80` and `http://host` are the same place; anything that is not an origin is never the same."""
+    def norm(value: Any) -> tuple[str, str, int] | None:
+        if not isinstance(value, str) or not _ORIGIN.fullmatch(value.strip().rstrip("/")):
+            return None
+        scheme, rest = value.strip().rstrip("/").split("://", 1)
+        scheme = scheme.lower()
+        if rest.startswith("["):
+            host, _, port = rest[1:].partition("]")
+            port = port.lstrip(":")
+        else:
+            host, _, port = rest.partition(":")
+        return scheme, host.lower().rstrip("."), int(port) if port else (443 if scheme == "https" else 80)
+    na, nb = norm(a), norm(b)
+    return na is not None and na == nb
+
+
+def page_move_due(status: dict[str, Any] | None, last_try_s: float | None, now_s: float) -> bool:
+    """Should Home Assistant send this mirror its own current address? Only a kiosk that can take one (`page_address`), whose page
+    is NOT showing and has failed to reach Home Assistant for MOVE_PAGE_AFTER_S, and not more often than MOVE_PAGE_EVERY_S.
+    A page that loads is never touched, whatever address it uses (a reverse proxy, a name, https)."""
+    if not can(status, "page_address") or (status or {}).get("page_ok"):
+        return False
+    block = (status or {}).get("page_address") or {}
+    if not block.get("origin") or (block.get("cant_reach_s") or 0) < MOVE_PAGE_AFTER_S:
+        return False
+    return last_try_s is None or now_s - last_try_s >= MOVE_PAGE_EVERY_S
+
+
+def home_assistant_origins(internal_url: Any, source_ip: Any, port: Any, ssl: bool, current: Any) -> list[str]:
+    """Where a mirror could reach Home Assistant now, best first, without the address it already fails on: Home Assistant's own
+    internal URL (Settings > System > Network) when one is set, then this machine's IP on the network it reaches the mirror over.
+    Each is just `http(s)://host:port`, and never an address that means "this computer"."""
+    found: list[str] = []
+    if isinstance(internal_url, str) and internal_url.strip():
+        text = internal_url.strip().rstrip("/")
+        if "://" in text:
+            scheme, rest = text.split("://", 1)
+            found.append(scheme.lower() + "://" + rest.split("/", 1)[0])
+    if isinstance(source_ip, str) and source_ip and isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536:
+        try:
+            ip = ipaddress.ip_address(source_ip)
+        except ValueError:
+            ip = None
+        if ip is not None and not ip.is_loopback and not ip.is_unspecified and not ip.is_link_local:
+            host = f"[{ip}]" if ip.version == 6 else str(ip)
+            found.append(f"{'https' if ssl else 'http'}://{host}:{port}")
+    out: list[str] = []
+    for origin in found:
+        if not _ORIGIN.fullmatch(origin) or origin.split("://", 1)[1].lower().startswith(_LOCAL_HOSTS):
+            continue
+        if same_origin(origin, current) or any(same_origin(origin, o) for o in out):
+            continue
+        out.append(origin)
+    return out
 
 
 VOICE_STATES = ("off", "waiting_for_key", "waiting_for_home_assistant", "waiting_for_assist", "ready")

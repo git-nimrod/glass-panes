@@ -69,6 +69,7 @@ class MirrorControl(Entity):
             raise HomeAssistantError(problem)
         if not result or not result.get("ok"):
             raise HomeAssistantError((result or {}).get("error") or "The mirror did not accept that.")
+        self._manager.forget_status_read(self._display_id)     # a read already running started before this change: don't join it
         await self.async_update()
         self.async_write_ha_state()
 

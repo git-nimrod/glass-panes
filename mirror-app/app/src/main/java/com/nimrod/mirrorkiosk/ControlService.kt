@@ -280,6 +280,19 @@ class ControlService : Service() {
                         }
                     }
                     path == "/pair" -> pair(s, params(query))
+                    path == "/pair/open" -> {
+                        // Pair again without adb (app 1.3.1): Home Assistant, holding this mirror's key, asks it to show a new code. The code is
+                        // still the credential for the pairing itself; the old login and key keep working until the new pairing replaces them.
+                        if (wantedKey.isEmpty()) reply(s, 409, """{"ok":false,"error":"this mirror is not set up yet: it already shows a code"}""")
+                        else if (fromThisDevice || origin.isNotEmpty()) reply(s, 403, """{"ok":false,"error":"only Home Assistant may ask for a new code"}""")
+                        else {
+                            Kiosk.prefs(this).edit().putBoolean("pairing", true).commit()
+                            Kiosk.log("pairing_again", "asked for by Home Assistant")
+                            reply(s, 200, """{"ok":true,"note":"the mirror shows a new code in a few seconds"}""")
+                            Kiosk.main.postDelayed({ Kiosk.activity?.restartForSettings("pairing again: show the code") }, 500)
+                        }
+                    }
+                    path == "/page/address" -> pageAddress(s, params(query)["origin"], wantedKey.isNotEmpty() && !fromThisDevice && origin.isEmpty())
                     path == "/" || path == "/status" -> reply(s, 200, statusJson())
                     path == "/alive" -> {
                         // the player page says it is running. Only the page on the mirror itself may say so.
@@ -794,6 +807,7 @@ class ControlService : Service() {
         return "{\"ok\":true,\"app\":\"mirror-kiosk\",\"version\":\"" + Kiosk.versionName(this) + "\"," +
             KioskContract.statusFields(Board.currentStatusName, if (AppUpdate.canInstall(this)) listOf("app_update") else emptyList()) + "," +
             "\"page_ok\":" + Kiosk.pageOk + "," +
+            "\"page_address\":" + pageAddressJson() + "," +
             "\"seconds_since_page_load\":" + since + "," +
             "\"engine_restarts\":" + Kiosk.engineRestarts + "," +
             "\"memory_frees\":" + Kiosk.memoryFrees + "," +
@@ -867,6 +881,49 @@ class ControlService : Service() {
             }
         }
     }
+
+    /**
+     * GET /page/address: the Home Assistant address the page is loaded from, and how long it has failed. With `origin=http(s)://host:port`
+     * (only from Home Assistant, with the key: [fromHomeAssistant]) the page moves there, keeping its path and query (which display it
+     * is), but only while the page is NOT loading at its saved address, and only after loading it from the new one worked. Home
+     * Assistant sends this by itself when its own address changed (a router restart gave it a new IP). The app then restarts on it.
+     */
+    private fun pageAddress(s: Socket, newOrigin: String?, fromHomeAssistant: Boolean) {
+        val p = Kiosk.prefs(this)
+        val saved = p.getString("url", "") ?: ""
+        if (newOrigin == null) { reply(s, 200, "{\"ok\":true,\"page_address\":" + pageAddressJson() + "}"); return }
+        if (!fromHomeAssistant) { reply(s, 403, """{"ok":false,"error":"only Home Assistant may move the page"}"""); return }
+        if (Kiosk.pageOk) { reply(s, 409, """{"ok":false,"error":"the page loads at its address now: nothing to move"}"""); return }
+        val (next, problem) = PageAddress.withOrigin(saved, newOrigin)
+        if (next == null) { reply(s, 400, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem ?: "not understood") + "\"}"); return }
+        val tried = PageAddress.hostPort(next)
+        val failed = probe(next)
+        if (failed != null) {
+            Kiosk.log("page_address", "not moved to " + tried + ": " + failed)
+            reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape("the mirror could not load the page from " + tried + ": " + failed) + "\"}")
+            return
+        }
+        p.edit().putString("url", next).commit()
+        Kiosk.log("page_address", "moved from " + PageAddress.hostPort(saved) + " to " + tried + " (asked for by Home Assistant)")
+        reply(s, 200, "{\"ok\":true,\"origin\":\"" + AudioLogic.jsonEscape(PageAddress.origin(next)) + "\",\"note\":\"the app restarts on the new address\"}")
+        Kiosk.main.postDelayed({ Kiosk.activity?.restartForSettings("Home Assistant moved to " + tried) }, 500)
+    }
+
+    /** `{"origin":"http://192.0.2.5:8123","cant_reach_s":0}` for /status and /page/address ("" with no page yet). */
+    private fun pageAddressJson(): String =
+        "{\"origin\":\"" + AudioLogic.jsonEscape(PageAddress.origin(Kiosk.prefs(this).getString("url", ""))) + "\",\"cant_reach_s\":" + Kiosk.cantReachS() + "}"
+
+    /** Load [url] once (the player page, a few KB): null when Home Assistant answered 200, else a short reason. Never follows a redirect. */
+    private fun probe(url: String): String? = try {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.instanceFollowRedirects = false
+        c.connectTimeout = 3_000
+        c.readTimeout = 2_000
+        try {
+            val code = c.responseCode
+            if (code == 200) null else "it answered $code"
+        } finally { c.disconnect() }
+    } catch (e: Exception) { e.javaClass.simpleName }
 
     /** The ?a=1&b=2 part of an address as a map, with the values decoded. Used by the newer calls. */
     /** The start-up screen settings for /status and /boot/screen: `{"logo":true}`. */

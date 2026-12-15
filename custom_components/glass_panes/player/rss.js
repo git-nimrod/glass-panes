@@ -36,10 +36,11 @@ export function rss(ctx) {
     const pick = feedStories(r.items, o);
     pick.forEach((n, i) => {
       const d = el('div', 'gp-story');
-      const h = el('div', 'gp-headline', n.title);
-      if (i > 0) h.style.fontSize = Math.round(S * 0.85) + 'px';
+      const h = el('div', 'gp-headline', n.title), hs = i > 0 ? S * 0.85 : S;
+      if (i > 0) h.style.fontSize = Math.round(hs) + 'px';
       d.appendChild(h);
-      if (o.show_summary && n.summary) d.appendChild(el('div', 'gp-dim gp-summary', n.summary));
+      // the summary a step under its own headline (it was the box's full size, so after the first story it outgrew the headline)
+      if (o.show_summary && n.summary) { const sm = el('div', 'gp-dim gp-summary', n.summary); sm.style.fontSize = Math.round(hs * 0.78) + 'px'; d.appendChild(sm); }
       const meta = [o.show_source ? r.title : '', o.show_time ? storyAge(n.time, Date.now()) : ''].filter(Boolean).join(' · ');
       if (meta) d.appendChild(el('div', 'gp-label', meta));
       ctx.root.appendChild(d);

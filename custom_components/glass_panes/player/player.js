@@ -134,10 +134,10 @@ async function showPane(id) {
   if (cfg.force) renderer.setForce(cfg.force);          // ?force=: look at both layouts of a pane with rules
   // a pane with no video should never sit under a video the app is still playing (an older page may have started one)
   if (cfg.kiosk && !(pane.widgets || []).some((w) => w.type === 'video')) fetch(cfg.appUrl + '/video/stop', { mode: 'cors' }).catch(() => {});
-  if (cfg.kiosk && pane.brightness != null) {
-    // only inside the kiosk app, which listens on the device itself; this is not sent anywhere else
-    fetch(cfg.appUrl + '/brightness/' + pane.brightness, { mode: 'cors' }).catch(() => {});
-  }
+  // kiosk only, for a new pane or level: a reload keeps the Brightness slider
+  const lit = pane.id + ':' + pane.brightness; let was;
+  try { was = localStorage['gp-lit']; localStorage['gp-lit'] = lit; } catch (e) { }
+  if (cfg.kiosk && pane.brightness != null && lit != was) fetch(cfg.appUrl + '/brightness/' + pane.brightness, { mode: 'cors' }).catch(() => {});
   measureFrames(pane.id);
   if (beating) beat();            // a pane change reaches the mirror app now, not up to 30 s later
 }

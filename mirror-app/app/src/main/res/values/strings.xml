@@ -5,6 +5,7 @@
     <string name="splash_starting">Starting up…</string>
     <string name="voice_listening">Listening…</string>
     <string name="voice_thinking">Thinking…</string>
+    <string name="splash_cant_reach_help">If Home Assistant\'s address changed, it sends the mirror the new one by itself. If not, use Pair again in the builder.</string>
     <string name="splash_waiting">Waiting for Wi-Fi or Home Assistant…\nThis can take a few minutes after power-on.</string>
     <string name="splash_pairing">Not set up yet.\nIn Home Assistant open Lemon Glass Panes, Mirrors,\nAdd mirror, and enter this code:\n\n%1$s</string>
     <string name="splash_pairing_address">Mirror address: %1$s</string>

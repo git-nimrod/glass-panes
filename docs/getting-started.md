@@ -337,10 +337,10 @@ Each group shows the few settings people change most. **Fine-tune** under a grou
 | **Presence** | **Notice people** | Presence range, **Also use a sensor**, and with Mirror app 1.1 **Ignore part of the view** and **Only notice something tall** |
 | **Gestures** | Swipe between panes, **Set up gestures**, the panes to swipe through | Sensitivity, arm and hand swipes, how the camera is turned, and with Mirror app 1.1 the **Gesture zone** |
 | **Speaker and voice** | What the mirror is playing, volume, Pause, Resume and Stop | Voice assistant, Wake word, Bluetooth proxy |
-| **Connection** | Pair again, time zone | Address and key, sign-in link, the player page, **Remove this mirror** |
+| **Connection** | Pair again, time zone | Address and key, sign-in link, the player page, **Rename…**, **Remove this mirror** |
 | Diagnostics (closed) | Memory, app version and update, swipe counts, exact presence numbers, **Measure what presence costs…** | |
 
-**Brightness:** a pane can set its own brightness (**Brightness while this pane shows**, in the pane's settings). Whichever happened last wins: showing that pane, or moving the mirror's Brightness slider. The Screen group says how many panes set their own.
+**Brightness:** a pane can set its own brightness (**Brightness while this pane shows**, in the pane's settings). Whichever happened last wins: switching to that pane, or moving the mirror's Brightness slider. The mirror reloading its page or a save of the same pane doesn't count, so your slider setting stays. The Screen group says how many panes set their own.
 | Section | What it holds |
 |---|---|
 | Status | Whether the page is loaded, which pane is showing, and whether someone is there |

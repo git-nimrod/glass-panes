@@ -15,7 +15,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from . import APP, VERSION, ha, recovery, system
+from . import APP, VERSION, ha, pageaddr, recovery, system
 from .alive import AliveReport
 from .audio import AudioPlayer
 from .button import Button
@@ -81,7 +81,8 @@ PNG_MAGIC = bytes([0x89]) + b"PNG"         # how every PNG file starts
 class Agent:
     def __init__(self, paths: Paths, now: Callable[[], int] = mono_ms, restart: Callable[[], None] = default_restart,
                  address: Callable[[], str] = system.local_address, tool: Callable[[str], bool] = has_tool,
-                 camera: Callable[[], bool] = lambda: os.path.exists(camera_device())):
+                 camera: Callable[[], bool] = lambda: os.path.exists(camera_device()),
+                 probe: Callable[[str], str | None] | None = None):
         self.paths = paths
         self.now = now
         self._restart_browser = restart
@@ -107,6 +108,12 @@ class Agent:
         self.last_restart_ms = 0
         self.next_try_ms = 0
         self.last_reload_ms = now()
+        # Can Chromium reach Home Assistant at the saved address? Asked (probe: load the player page once) only while the page is
+        # not showing. None = not asked / not known. __main__ passes pageaddr.probe; tests pass a fake, or none to skip it.
+        self._probe = probe
+        self.reach_ok: bool | None = None
+        self.cant_reach_since_ms = 0
+        self.next_probe_ms = 0
         self.presence = Presence(self.settings, now, self.page_origin, log=self.log)
         self.presence.on_change = self._someone_there
         self.gestures = Gestures(self.settings, now, log=self.log)
@@ -124,7 +131,7 @@ class Agent:
         self.log("started", f"{APP} {VERSION}")
 
     def capabilities(self) -> list[str]:
-        caps = list(REQUIRED) + ["recovery", "boot_screen"]
+        caps = list(REQUIRED) + ["recovery", "boot_screen", "page_address", "pair_again"]
         if self.backlight.available():
             caps.append("screen")
         if self._camera() and (self._tool("ffmpeg") or _has_opencv()):
@@ -296,6 +303,62 @@ class Agent:
             self.page_started_ms = self.now()
         return f"{url}#t={token}" if token else url
 
+    def cant_reach_s(self) -> int:
+        """Seconds the saved Home Assistant address has failed to answer (0 while the page shows, or nothing has failed)."""
+        if self.page_ok():
+            self.cant_reach_since_ms, self.reach_ok = 0, None
+            return 0
+        since = self.cant_reach_since_ms
+        return 0 if since == 0 else (self.now() - since) // 1000
+
+    def page_address_json(self) -> dict[str, Any]:
+        return {"origin": pageaddr.origin(self.settings.get("url")), "cant_reach_s": self.cant_reach_s()}
+
+    def check_reach(self, now: int) -> None:
+        """While the page is not showing, ask every 15 s whether Home Assistant answers at the saved address, so the start-up screen
+        can say so (instead of Chromium's error page) and Home Assistant can see for how long (page_address in /status)."""
+        if self._probe is None or not self.paired() or self.pairing_open() or self.page_ok() or now < self.next_probe_ms:
+            return
+        if self.boot.seconds_to("network") < 0:
+            return                                 # no network yet: that is the slow step, not Home Assistant
+        self.next_probe_ms = now + 15_000
+        failed = self._probe(self.settings.get("url") or "")
+        if failed is None:
+            self.reach_ok, self.cant_reach_since_ms = True, 0
+            return
+        if self.reach_ok is not False:
+            self.log("cant_reach", pageaddr.host_port(self.settings.get("url")) + ": " + failed)
+        self.reach_ok = False
+        if self.cant_reach_since_ms == 0:
+            self.cant_reach_since_ms = now
+
+    def move_page(self, new_origin: str) -> tuple[int, dict[str, Any]]:
+        """GET /page/address?origin=: Home Assistant's new address. Taken only while the page is not showing, and only after loading
+        the page from it worked. Answers (HTTP status, JSON)."""
+        if self.page_ok():
+            return 409, {"ok": False, "error": "the page loads at its address now: nothing to move"}
+        saved = self.settings.get("url") or ""
+        nxt, problem = pageaddr.with_origin(saved, new_origin)
+        if nxt is None:
+            return 400, {"ok": False, "error": problem}
+        tried = pageaddr.host_port(nxt)
+        failed = (self._probe or pageaddr.probe)(nxt)
+        if failed is not None:
+            self.log("page_address", f"not moved to {tried}: {failed}")
+            return 409, {"ok": False, "error": f"the mirror could not load the page from {tried}: {failed}"}
+        self.settings.update(url=nxt)
+        self.reach_ok, self.cant_reach_since_ms = None, 0
+        self.write_browser_policy()                 # Chromium may now open the new address (and only it)
+        self.log("page_address", f"moved from {pageaddr.host_port(saved)} to {tried} (asked for by Home Assistant)")
+        self.restart_browser("Home Assistant moved to " + tried)
+        return 200, {"ok": True, "origin": pageaddr.origin(nxt), "note": "the kiosk restarts on the new address"}
+
+    def pair_again(self) -> None:
+        """GET /pair/open: show a new pairing code, as `glass-panes set pairing on` does. The code still pairs it."""
+        self.settings.update(pairing=True)
+        self.log("pairing_again", "asked for by Home Assistant")
+        self.restart_browser("pairing again: show the code")
+
     def boot_screen_json(self) -> dict[str, Any]:
         return {"logo": bool(self.settings.get("boot_logo"))}
 
@@ -303,10 +366,14 @@ class Agent:
         """What the start-up screen (bootpage.py) shows now, and `go`: the player's address once the network is up (the page then
         moves on). Only for the page on the mirror itself: `go` carries the display's login."""
         b = self.boot
-        go = self.start_url() if not self.pairing_open() and b.seconds_to("network") >= 0 else None
-        slow = b.stuck()
+        # Home Assistant did not answer at the saved address: stay here and say so, rather than send Chromium to its error page
+        cant = self.reach_ok is False
+        go = self.start_url() if not self.pairing_open() and b.seconds_to("network") >= 0 and not cant else None
+        s = self.cant_reach_s() if cant else 0
+        line = pageaddr.cant_reach_line(pageaddr.host_port(self.settings.get("url")), s) if s >= pageaddr.CANT_REACH_AFTER_S else ""
+        slow = b.stuck() or bool(line)
         return {"ok": True, "logo": bool(self.settings.get("boot_logo")), "percent": b.percent(), "slow": slow,
-                "line": b.problem_line() if slow else "", "go": go}
+                "line": line or (b.problem_line() if slow else ""), "go": go}
 
     def write_browser_policy(self) -> None:
         """Chromium may open only the agent's own pages and the paired Home Assistant (the Android app's Origins.kt rule: the browser
@@ -442,6 +509,7 @@ class Agent:
             "platform": "linux", "board": system.board(self.paths), "kiosk_api": KIOSK_API, "capabilities": self.capabilities(),
             "paired": self.paired(),
             "page_ok": self.page_ok(),
+            "page_address": self.page_address_json(),
             "seconds_since_page_load": self.seconds_since(self.page_started_ms),
             "seconds_since_heartbeat": self.seconds_since(self.last_alive_ms),
             "engine_restarts": self.restarts,
@@ -482,6 +550,7 @@ class Agent:
         if self.boot.seconds_to("network") < 0 and self._address():
             self.boot.reach("network")
             self.log("network_up")
+        self.check_reach(now)
         if self.pairing_open() or now < self.next_try_ms:
             return                            # the pairing screen sends no heartbeat: nothing to watch
         timeout = int(self.settings.get("load_timeout_s"))

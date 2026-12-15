@@ -506,6 +506,7 @@ class MainActivity : Activity() {
                 if (!success) {                      // this load did not finish: try again shortly
                     Kiosk.pageOk = false
                     Kiosk.log("page_stop", "the load did not finish well, trying again soon")
+                    Kiosk.noteCantReach()
                     scheduleRetry()
                 } else if (errorPageShown) {         // only the black "can't reach it" page loaded: the retry is already queued
                     errorPageShown = false
@@ -553,7 +554,8 @@ class MainActivity : Activity() {
             ): GeckoResult<String>? {
                 Kiosk.pageOk = false
                 errorPageShown = true
-                Kiosk.log("load_error", "code=" + error.code + " category=" + error.category)
+                Kiosk.log("load_error", "code=" + error.code + " category=" + error.category + " " + PageAddress.hostPort(Kiosk.prefs(this@MainActivity).getString("url", "")))
+                Kiosk.noteCantReach()
                 showSplash(getString(R.string.splash_waiting))
                 scheduleRetry()
                 return GeckoResult.fromValue(BLACK_PAGE)
@@ -763,8 +765,20 @@ class MainActivity : Activity() {
                 barFill.layoutParams = lp
             }
             barFill.setBackgroundColor(if (slow) Color.rgb(0xe0, 0xa0, 0x30) else Color.rgb(0x6b, 0xc3, 0x70))
-            if (slow) splashStep.text = Kiosk.boot.problemLine()
+            if (slow) splashStep.text = cantReach() ?: Kiosk.boot.problemLine()
+        } else if (!pairing && splashArt == "boot" && splashText.visibility == View.VISIBLE) {
+            cantReach()?.let { splashText.text = it + "\n" + getString(R.string.splash_cant_reach_help) }
         }
+    }
+
+    /** "Can't reach Home Assistant at 192.0.2.5:8123 · 3 min" once loading the page has failed for a minute, else null. A mirror
+     *  whose Home Assistant moved to a new address (a router restart) used to show only the amber bar, for as long as it stayed on. */
+    private fun cantReach(): String? {
+        // only once Wi-Fi is up: before that the step that is slow is Wi-Fi, not Home Assistant
+        val online = Kiosk.boot.reachedAtMs(BootTimeline.Step.NETWORK) ?: return null
+        val s = minOf(Kiosk.cantReachS(), (Kiosk.mono() - online) / 1000)
+        if (s < PageAddress.CANT_REACH_AFTER_S) return null
+        return PageAddress.cantReachLine(PageAddress.hostPort(Kiosk.prefs(this).getString("url", "")), s)
     }
 
     /** The boot logo setting changed (GET /boot/screen): show or hide the tree at once if the launch screen is up. */
