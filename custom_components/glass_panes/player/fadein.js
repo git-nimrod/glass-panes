@@ -6,6 +6,10 @@
 // a change made on the mirror itself reaches Home Assistant at its next status read (30 s), so when "someone there" turns on and the
 // light still reads dark after WAIT_MS, the pane fades in anyway. Anything unknown (no entity, unavailable) counts as lit: the pane is
 // never hidden by a missing reading.
+//
+// On a mirror whose kiosk has /light (capability pane_fade) the kiosk's own answer is used instead of the entities: it knows at once
+// when its light goes dark or comes on, including when it lights itself because someone walked up (it then puts the backlight straight
+// on and leaves the fade to this). Each call waits on the kiosk until the light changes.
 
 export const FADE_MS = { off: 0, half: 500, s1: 1000, s2: 2000, s3: 3000 };
 export const WAIT_MS = 3000;     // someone there but the light still reads dark: how long to wait for the automation to turn it up
@@ -24,7 +28,38 @@ export function nextStep({ ms, dark, present, hidden }) {
   return hidden ? 'none' : 'hide';
 }
 
-export function startFadeIn(stage, client, ents) {
+export const WAIT_S = 25;          // a /light call waits this long for the light to change before it answers anyway
+
+/** The kiosk's /light answer (capability pane_fade), or null when it has none: {dark, fadeMs, lit}. */
+export function readLight(answer) {
+  if (!answer || answer.ok !== true || typeof answer.dark !== 'boolean') return null;
+  return { dark: answer.dark, fadeMs: Number.isInteger(answer.fade_ms) && answer.fade_ms > 0 ? answer.fade_ms : 0, lit: Number.isInteger(answer.lit) ? answer.lit : 0 };
+}
+
+/**
+ * The mirror's own light, from the kiosk on the mirror (/light, Linux kiosk and Mirror app with capability pane_fade): fresher than
+ * Home Assistant's Brightness entity, which hears of a change the mirror made itself only at its next status read. When someone walks
+ * up to a dark mirror, the kiosk puts the light straight on at its level and this fades the pane in from 0 to 100 % (Discord,
+ * Dec 16, 2026). Each call after the first waits on the kiosk (wait=25 with the dark and lit it last got) and comes back as soon as
+ * the light changes: about one call per 25 s at rest. A kiosk without /light (404, no `dark`) is asked once and then left alone.
+ */
+export function watchKioskLight(appUrl, onLight, fetchFn = (u) => fetch(u, { mode: 'cors', cache: 'no-store' }), timers = { setTimeout, clearTimeout }) {
+  let timer = null, stopped = false, last = null;
+  const tick = () => fetchFn(appUrl + '/light' + (last ? '?wait=' + WAIT_S + '&dark=' + (last.dark ? 1 : 0) + '&lit=' + last.lit : ''))
+    .then((r) => (r.status === 404 ? null : r.json()))
+    .then((answer) => {
+      const light = readLight(answer);
+      if (!light) { stopped = true; return; }                      // an older kiosk: Home Assistant's entities alone, as before
+      last = light;
+      onLight(light);
+      if (!stopped) timer = timers.setTimeout(tick, 0);
+    })
+    .catch(() => { if (!stopped) timer = timers.setTimeout(tick, 5000); });   // the kiosk restarting: try again a little later
+  tick();
+  return () => { stopped = true; timers.clearTimeout(timer); };
+}
+
+export function startFadeIn(stage, client, ents, kiosk = null) {
   let hidden = false, timer = null, waiting = null;
   const ids = [ents.fade_in, ents.brightness, ents.screen, ents.someone_there].filter(Boolean);
   client.track(ids);
@@ -53,13 +88,18 @@ export function startFadeIn(stage, client, ents) {
     }
   };
 
+  let own = null;                                                  // the kiosk's /light answer: when known it says what is dark
   const check = async () => {
     const [mode, light, screen, here] = await Promise.all([get(ents.fade_in), get(ents.brightness), get(ents.screen), get(ents.someone_there)]);
-    const ms = FADE_MS[mode && mode.state] || 0, present = !!here && here.state === 'on';
+    const ms = FADE_MS[mode && mode.state] || (own ? own.fadeMs : 0);
+    const present = !own && !!here && here.state === 'on';         // the kiosk's own answer needs no waiting for Home Assistant
     if (!present) { clearTimeout(waiting); waiting = null; }      // they left before the light came up: no fallback fade
-    apply(nextStep({ ms, dark: isDark(light, screen), present, hidden }), ms);
+    apply(nextStep({ ms, dark: own ? own.dark : isDark(light, screen), present, hidden }), ms);
   };
 
   client.onChange((id) => { if (id === null || ids.includes(id)) check(); });
+  if (kiosk && kiosk.appUrl) {
+    (kiosk.watch || watchKioskLight)(kiosk.appUrl, (l) => { const changed = !own || own.dark !== l.dark || own.fadeMs !== l.fadeMs; own = l; if (changed) check(); });
+  }
   return check();
 }

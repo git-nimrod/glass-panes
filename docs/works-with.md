@@ -2,11 +2,11 @@
 
 <!-- Made from custom_components/glass_panes/schema/works_with.json. Edit that file, not this page. -->
 
-Most widgets read an entity you already have. This page lists integrations that give a widget something to show, for when you don't have one yet. The same links are on each widget's card in the builder (**Add > Widgets**).
+Most widgets read an entity you already have. These integrations give a widget something to show when you don't have one yet. The same links are on each widget's card in the builder (**Add > Widgets**).
 
 **Built into Home Assistant** means you add it under **Settings > Devices & services > Add integration**. **HACS** means a community integration: install [HACS](https://hacs.xyz/) first, then find the integration in HACS, download it, restart Home Assistant and add it under **Settings > Devices & services**. HACS integrations are made by other people, not by this project; read their own pages before you install one.
 
-Every link was checked against the integration's own page when it was added. Something missing or out of date? Open an [issue](https://github.com/git-nimrod/glass-panes/issues/new/choose).
+To report a missing or out-of-date link, open an [issue](https://github.com/git-nimrod/glass-panes/issues/new/choose).
 
 ## Sports
 

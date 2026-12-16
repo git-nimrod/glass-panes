@@ -55,6 +55,19 @@ class MirrorControl(Entity):
             self.async_write_ha_state()
 
         self.async_on_remove(async_track_time_interval(self.hass, poll, POLL_EVERY, cancel_on_shutdown=True))
+        self._listen_to_mirror()
+
+    # What the mirror says changed (its `events` capability) that this control shows: the page and the screen are in /status.
+    event_topics: frozenset[str] = frozenset({"page", "screen"})
+
+    def _listen_to_mirror(self) -> None:
+        """Read the mirror again the moment it says something this control shows has changed (mirror_events.py)."""
+        async def changed() -> None:
+            self._manager.forget_status_read(self._display_id)        # a read already running may predate the change
+            await self.async_update()
+            self.async_write_ha_state()
+
+        self.async_on_remove(self._manager.mirror_events.listen(self._display_id, self.event_topics, changed))
 
     async def async_update(self) -> None:
         problem, result = await self._manager.mirror_status_cached(self._display_id)

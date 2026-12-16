@@ -312,7 +312,7 @@ class SettingsPage {
         Object.keys(words).map((o) => h('option', { value: o, selected: e.st.state === o, text: words[o] })));
       card.append(this._row(label, sel));
     }
-    card.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Next and previous step through the same panes as swipes. Every press also fires the mirror’s Gesture event (button_tap, button_double, button_hold) for automations. Holding it 5 seconds turns the mirror off.' }));
+    card.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Next and previous step through the Pane order. Every press also fires the mirror’s Gesture event (button_tap, button_double, button_hold) for automations. Holding it 5 seconds turns the mirror off.' }));
     return card;
   }
 
@@ -422,7 +422,7 @@ class SettingsPage {
     inner.append(banner, this._statusCard(d));
     if (!d.has_mirror || !d.entities || !d.entities.screen) inner.append(this._connectionCard(d));
     // the bottom button card is null on a Gen 1 (no button): append() would write the word "null" on the page
-    else inner.append(...[this._showsCard(d), this._screenCard(d), this._presenceCard(d), this._gesturesCard(d), this._buttonCard(d), this._speakerCard(d), this._connectionCard(d), this._diagnosticsCard(d)].filter(Boolean));
+    else inner.append(...[this._showsCard(d), this._screenCard(d), this._presenceCard(d), this._gesturesCard(d), this._paneOrderCard(d), this._buttonCard(d), this._speakerCard(d), this._connectionCard(d), this._diagnosticsCard(d)].filter(Boolean));
     if (this._needs.size) {
       // name only the newest version needed: installing it brings everything older too
       const num = (v) => (v.match(/\d+/g) || []).map(Number);
@@ -872,19 +872,35 @@ class SettingsPage {
       'Stand still a moment, then sweep a hand across your chest: to your left for the next pane, to your right for the one before. Works best with the room light on.'));
     card.append(this._gestureSetup(d));
     if (e.st.state !== 'on') return card;
+    card.append(this._fold('gestures', this._swipeTuning(d)));
+    return card;
+  }
+
+  /** Pane order: the panes that next and previous step through, wherever the step comes from (a swipe, the Gen 2 bottom button, the
+   *  Next pane and Previous pane buttons of the device page, glass_panes.step_pane). Kept on the mirror as its swipe panes, so it is
+   *  here whether or not swipes are on (Discord, Dec 16, 2026: a Mirror 1.1 owner wanted the button to cycle chosen panes with
+   *  gestures off). Shown for any mirror that keeps the list (both generations). */
+  _paneOrderCard(d) {
+    const e = this._ent(d, 'swipe_between_panes');
+    if (!e || !e.st || e.st.state === 'unavailable') return null;
+    const card = h('div', { class: 'card', 'data-settings': 'pane-order' }, h('h3', { text: 'Pane order' }));
     const st = this._mirrorSt(d.id).status;
     const kept = st && st.presence && st.presence.settings && st.presence.settings.swipe_panes;
     const chosen = Array.isArray(kept) ? kept.slice() : (Array.isArray(e.st.attributes && e.st.attributes.panes) ? e.st.attributes.panes.slice() : []);
-    card.append(this._paneList(d, 'Panes to swipe through', 'swipe-panes', chosen, 'Empty means every pane, in list order.',
-      (list) => this._mirrorAct(d, { type: 'glass_panes/mirror/swipe_panes', panes: list }, 'Swipe panes saved')));
-    card.append(this._fold('gestures', this._swipeTuning(d)));
+    const others = (this._linuxKiosk ? 'the bottom button and ' : '') + 'the mirror’s Next pane and Previous pane buttons in Home Assistant';
+    card.append(h('div', { class: 'hint', 'data-settings': 'pane-order-hint', text: e.st.state === 'on'
+      ? 'Next and previous step through these panes: swipes, ' + others + '.'
+      : 'Swipes are off (Gestures). Next and previous still step through these panes: ' + others + '.' }));
+    card.append(this._paneList(d, null, 'swipe-panes', chosen, 'Empty means every pane, in the order of your pane list.',
+      (list) => this._mirrorAct(d, { type: 'glass_panes/mirror/swipe_panes', panes: list }, 'Pane order saved')));
     return card;
   }
 
   /** An ordered list of panes with up, down and remove, and a picker to add one (swipe panes, up-and-down panes). */
   _paneList(d, title, key, chosen, emptyText, save) {
     const name = (id) => (this.state.panes.find((p) => p.id === id) || { name: id }).name;
-    const list = h('div', { 'data-settings': key }, h('div', { class: 'name', style: 'margin-top:8px', text: title }));
+    // title null: the card's own heading names the list (Pane order), so no second label
+    const list = h('div', { 'data-settings': key }, title ? h('div', { class: 'name', style: 'margin-top:8px', text: title }) : null);
     if (!chosen.length) list.append(h('div', { class: 'hint', text: emptyText }));
     chosen.forEach((id, i) => {
       const move = (to) => { const l = chosen.slice(); l.splice(i, 1); l.splice(to, 0, id); save(l); };
@@ -896,9 +912,12 @@ class SettingsPage {
     });
     const rest = this.state.panes.filter((p) => !chosen.includes(p.id));
     if (rest.length && chosen.length < 30) {
-      const pick = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Pane to add to ' + title.toLowerCase() }, rest.map((p) => h('option', { value: p.id, text: p.name })));
-      list.append(h('div', { class: 'row', style: 'gap:6px;margin-top:6px' }, pick,
-        h('button', { class: 'btn sm', onClick: () => save(chosen.concat([pick.value])) }, 'Add pane')));
+      // starts on "Choose a pane…", so an empty list never looks as if a pane were already in it; Add pane waits for a choice
+      const add = h('button', { class: 'btn sm', disabled: true, onClick: () => { if (pick.value) save(chosen.concat([pick.value])); } }, 'Add pane');
+      const pick = h('select', { class: 'field', style: 'width:auto', 'aria-label': 'Pane to add to ' + (title || 'the pane order').toLowerCase(),
+        onChange: () => { add.disabled = !pick.value; } },
+        h('option', { value: '', selected: true, text: 'Choose a pane…' }), rest.map((p) => h('option', { value: p.id, text: p.name })));
+      list.append(h('div', { class: 'row', style: 'gap:6px;margin-top:6px' }, pick, add));
     }
     return list;
   }

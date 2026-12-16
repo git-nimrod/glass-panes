@@ -37,6 +37,20 @@ class PresenceLightTest {
         assertTrue("no snap on: a fifth of the way in it is still dim", PresenceLight.rise(0f, 100f, 200, 1000) < 3f)
     }
 
+    @Test fun fromADarkScreenTheLightSnapsOnAndThePaneFades() {
+        assertTrue(PresenceLight.snaps(true, 1000, 0f, 70f))
+        assertFalse("from a lit away level the light still rises", PresenceLight.snaps(true, 1000, 5f, 70f))
+        assertFalse("no fade: nothing to do", PresenceLight.snaps(true, 0, 0f, 70f))
+        assertFalse("only a walk-up", PresenceLight.snaps(false, 1000, 0f, 70f))
+        assertFalse("Android's own level is not dark", PresenceLight.snaps(true, 1000, -1f, 70f))
+        assertEquals("{\"ok\":true,\"dark\":true,\"fade_ms\":1500,\"lit\":2}", PresenceLight.lightJson(true, 1500, 2))
+        assertEquals(25_000L, PresenceLight.waitMs("60"))
+        assertEquals(1_500L, PresenceLight.waitMs("1.5"))
+        assertEquals(0L, PresenceLight.waitMs(null))
+        assertEquals(0L, PresenceLight.waitMs("x"))
+        assertEquals(0L, PresenceLight.waitMs("-3"))
+    }
+
     @Test fun brightnessNowIsZeroWhileTheScreenIsOff() {
         assertEquals(0, PresenceLight.now(screenOn = false, shown = 80))
         assertEquals(80, PresenceLight.now(true, 80))

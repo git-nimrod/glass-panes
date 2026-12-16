@@ -20,7 +20,7 @@ An agent works in a **draft**. A draft is private. It isn't shown on any display
 | Add | `add_widget` | A widget of a given `type`. It goes at `x` and `y`, or directly under another widget (`below`), or in the first free spot. Give `entities` to bind it in the same step. |
 | Change | `update_widget` | Name, options, style, `auto_height`, `when_hidden`, the `show_when` rule and `style_rules` (conditional formatting). Options and style are merged over what's there, and `null` removes a key. |
 | Move and resize | `place_widget` | `x`, `y`, `w`, `h`, or `below` another widget. Everything stays on the canvas. `snap` rounds to the 40 px grid. |
-| Reuse | `add_group` | Drops a widget group the person saved in the builder (for example a table with its title) into the draft: new ids, the first free spot, and the group's entities bound. If the id is wrong, the error lists the saved groups. |
+| Reuse | `add_group` | Drops a saved set (a widget group the person saved in the builder) (for example a table with its title) into the draft: new ids, the first free spot, and the group's entities bound. If the id is wrong, the error lists the saved groups. |
 | Bind entities | `bind_widget` | Bind an entity (or a list) to one of a widget's slots, or clear it. Slot names and the right kind of entity come from `get_schema`. |
 | Tidy | `align_widgets` | left, center, right, top, middle, bottom, same-width, same-height, and (three or more) distribute-h and distribute-v. |
 | The pane itself | `set_pane` | Name, description, theme, background colour, brightness, `fade` (show-when widgets fade in and out; new drafts start with it on), `fade_s` (how long a fade takes, 0.6 to 2 seconds), `burn_in_saver` (the whole pane drifts slowly) and `photo_background` (`{folder, photo?, interval_s?, dim?}`: one photo or a slideshow behind the widgets; `{}` removes it). |
@@ -67,6 +67,7 @@ These services work on whole panes and suit automations.
 | Replace every binding | `glass_panes.set_bindings`, `glass_panes.get_bindings` | `set_bindings` replaces the WHOLE document, so anything left out is deleted. Only for restoring a full backup. |
 | Delete a pane | `glass_panes.delete_pane` | Refused while a display is showing it. |
 | Show a pane | `glass_panes.show_pane`, or `select.select_option` on the display's select, or the pane's button | Same thing three ways. |
+| Next or previous pane | `glass_panes.step_pane` (`direction` next or previous), or the display's `button.glass_panes_<display>_next_pane` / `_previous_pane` | Steps through the mirror's Pane order (`set_mirror_swipes` `panes`), or every pane when it is empty. |
 | Show a camera in a corner over the pane | `glass_panes.show_camera` (`display`, `entity`, optional `seconds` 5-600, `corner`, `size`); `glass_panes.hide_camera` takes it away | Picture in picture. The select's `camera_overlay` attribute says what is up. |
 | Displays | `glass_panes.save_display`, `glass_panes.delete_display` | `save_display` can set a display's mirror `endpoint` (host and port) and an optional `presence_sensor` (a binary sensor that also counts as someone there; the camera stays the default), plus `walk_up_pane` and `walk_up_after` (the pane to show when someone walks up, and the minutes before it goes back). |
 | Read a mirror's state | `glass_panes.get_mirror_status` | Page loaded, presence state, and the mirror's real measured memory with a plain verdict and the time it was measured. The verdict also flags a browser box at risk of a blank dashboard card (app 1.2.1). Needs the display to have a mirror endpoint. |
@@ -76,16 +77,14 @@ These services work on whole panes and suit automations.
 | Music Assistant player | `switch.turn_on` / `switch.turn_off` on `switch.glass_panes_<display>_music_assistant_player` (mirror app 1.3.0, Linux kiosk 0.1.4) | Off by default. On, Music Assistant can play to the mirror as one of its own speakers, in step with its other Sendspin speakers; the switch's attributes say `state` (`waiting_for_pairing`, `ready`, `playing`...), `paired` and `server`. Pairing is automatic with Home Assistant 2026.11 and later once the mirror is added to Home Assistant's ESPHome integration (a person's step). Nothing here returns a pairing token. To play music, use Music Assistant's own player entity, not this switch. |
 | ESPHome recovery | `switch.turn_off` / `switch.turn_on` on `switch.glass_panes_<display>_esphome_lock`; `button.press` on `button.glass_panes_<display>_forget_esphome_key` | The lock is on by default (port 6053 only from the paired Home Assistant). **Ask the person before pressing Forget ESPHome key**: the mirror's ESPHome entry stops working until it is added again. Guide: `docs/voice-and-bluetooth.md`. |
 | Load the mirror's page again | `button.press` on `button.glass_panes_<display>_reload_page` | Every kiosk. For a page that looks stuck or shows something old; the mirror comes back on its current pane, nothing is lost. Saving a pane already reaches the mirror without it. Unavailable while the mirror can't be reached. |
-| Home Assistant's address changed | Nothing to call | Mirror app 1.3.1 and the Linux kiosk 0.1.5: Home Assistant sends a paired mirror its current address by itself once the page has failed for 2 minutes. Making a mirror show a new pairing code (**Pair again**) stays in the builder: like pairing, it needs a person to read the code on the mirror, so no service does it. |
+| Home Assistant's address changed | Nothing to call | Mirror app 1.3.2 (1.3.1 with the native renderer off) and the Linux kiosk 0.1.5: Home Assistant sends a paired mirror its current address by itself once the page has failed for 2 minutes. Making a mirror show a new pairing code (**Pair again**) stays in the builder: like pairing, it needs a person to read the code on the mirror, so no service does it. |
 | Show a video, picture or song on the mirror | `media_player.play_media` on `media_player.glass_panes_<display>_screen` (Mirror app 1.0.0, the Linux kiosk), then `media_pause`, `media_play`, `media_stop`, `media_seek`, `volume_set` | An `http(s)` address or a media-source item; it covers the pane until it ends or is stopped, so ask before casting over a pane someone is using. `extra: {title: ...}` names it. |
 | How the mirror draws panes | `glass_panes.set_mirror_renderer` (`display`, `mode` native or web, optional `restart`) | Mirror app 1.0.0. `native` is the default and uses less memory. Applies when the app next starts; with `restart: true` the mirror app restarts now (the screen goes blank for about half a minute), so ask first. |
 | Mirror memory | `glass_panes.free_mirror_memory` (`display`); `glass_panes.tune_mirror_engine` (`display` and any of `gpu_process`, `crash_helper`, `back_cache`, `keep_process`, `image_cache`, `image_expire_s`, `frame_rate`, `restart`) | Mirror app 1.0.0. Freeing memory is harmless. Engine settings change how the mirror's browser engine behaves until changed back (0 puts Firefox's own value back), so change them only when the person asks. Read `glass_panes.get_mirror_status` before and after. |
 | Go back to the last app version that ran well | `glass_panes.rollback_mirror_app` (`display`) | Only when the person asks, or a new version is clearly broken. The mirror restarts. |
 | What presence costs | `glass_panes.measure_presence_cost` | Needs `confirm: true`. Switches presence OFF for about 20 seconds on a real mirror, then back ON. Ask the person first. Returns measured before/after memory, never an estimate. |
 
-Changing anything needs an administrator, like the builder. Panes never contain entity ids. Bindings are kept apart.
-
-A pane can also set `theme` (`moss`, `cream`, `creamnight`, `midnight`, `paper`, `slate`) to restyle its colours and background at once. For a mirror, add `own_background: true` with a dark theme so the pane stays true black (see-through) behind the theme's colours. It is in the schema `get_schema` returns, and leaving it out keeps the original look. `style.font` accepts ten bundled families plus three system stacks (also in the schema).
+A pane can also set `theme` (`moss`, `cream`, `creamnight`, `midnight`, `paper`, `slate`) to restyle its colours and background at once. For a mirror, add `own_background: true` with a dark theme so the pane stays true black (see-through) behind the theme's colours. It is in the schema `get_schema` returns, and leaving it out keeps the original look. `style.font` accepts 68 bundled open-licence fonts plus three system stacks (also in the schema).
 
 If you already have a whole finished pane, `create_pane` or `save_pane` plus `set_pane_bindings` still work, and `show_pane` puts it on a display.
 
@@ -98,7 +97,7 @@ In a draft, set a rule with `update_widget` (`show_when`) and bind its `when_` s
 
 ## Newer widgets and options an agent can use
 
-`get_schema` lists all of these in its widget catalogue and notes; this is the short version.
+`get_schema` lists all of these in its widget catalogue and notes.
 
 - **Custom widgets.** Widgets the person added in `config/glass_panes/widgets/` are in `get_schema` and `get_widget` as `custom:<name>`, with their own slots and options, and `add_widget` places them like any other. `glass_panes.reload_widgets` reads the folder again after the person adds one. Don't write a custom widget's code: ask the person. See [custom-widgets.md](custom-widgets.md).
 
@@ -142,5 +141,5 @@ A mirror's key (if you set one) is write-only: no service takes it and none retu
 "Connect by address and key" form (or pairing sets it for you), so an agent that controls a mirror never sees it. The mirror services fail with a plain reason if the mirror is
 unreachable, so check `get_mirror_status` before relying on a setting.
 
-The same rules apply as everywhere. Agents never need passwords or tokens, panes carry no entity ids, and the services that change things are
+Agents never need passwords or tokens, panes carry no entity ids, and the services that change things are
 administrator-only. You can undo anything an agent saves by resetting the pane to its built-in version (for built-in panes) or deleting it.

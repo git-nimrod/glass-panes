@@ -1,4 +1,4 @@
-"""Services: glass_panes.show_pane, show_camera, hide_camera, set_pane_bindings, get_schema, reload_widgets, list_panes, get_pane, create_pane, save_pane, delete_pane, set_bindings, get_bindings,
+"""Services: glass_panes.show_pane, step_pane, show_camera, hide_camera, set_pane_bindings, get_schema, reload_widgets, list_panes, get_pane, create_pane, save_pane, delete_pane, set_bindings, get_bindings,
 save_display, delete_display,
 get_mirror_status, get_mirror_log, set_mirror_presence, tune_mirror_presence, set_mirror_swipes, set_up_mirror_gestures, set_mirror_brightness, measure_presence_cost.
 
@@ -24,6 +24,7 @@ from .const import DOMAIN
 from .manager import Manager
 
 SERVICE_SHOW_PANE = "show_pane"
+SERVICE_STEP_PANE = "step_pane"
 SERVICE_SHOW_CAMERA = "show_camera"
 SERVICE_HIDE_CAMERA = "hide_camera"
 SERVICE_SET_BINDINGS = "set_bindings"
@@ -155,6 +156,14 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
         problem = await manager.set_display_pane(str(call.data.get("display", "")), str(call.data.get("pane", "")))
         if problem:
             raise ServiceValidationError(problem)
+
+    async def step_pane(call: ServiceCall) -> dict[str, Any] | None:
+        """The next or previous pane, through the mirror's Pane order (the same list its swipes and Gen 2 button step through)."""
+        problem, shown = await manager.step_display_pane(display_id_of(call.data.get("display")),
+                                                         str(call.data.get("direction", "next")) != "previous")
+        if problem:
+            raise ServiceValidationError(problem)
+        return {"pane": shown} if call.return_response else None
 
     def display_id_of(value: Any) -> str:
         """A display's id, or its pane select (select.glass_panes_<display>, what a blueprint's entity picker gives) turned into the id."""
@@ -363,6 +372,7 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
     reg(DOMAIN, SERVICE_SAVE_PANE, save_pane, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_DELETE_PANE, delete_pane, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SHOW_PANE, show_pane)
+    reg(DOMAIN, SERVICE_STEP_PANE, step_pane, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SHOW_CAMERA, show_camera)
     reg(DOMAIN, SERVICE_HIDE_CAMERA, hide_camera)
     reg(DOMAIN, SERVICE_SET_BINDINGS, set_bindings)

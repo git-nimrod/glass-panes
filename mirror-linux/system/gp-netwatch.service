@@ -1,0 +1,23 @@
+# Glass Panes network watchdog: reconnects the Wi-Fi when the mirror drops off the network (see net-watch.py for the rules).
+[Unit]
+Description=Lemon Glass Panes network watchdog
+After=network.target NetworkManager.service
+
+[Service]
+Type=simple
+# root, and only root-owned code: it tells NetworkManager to reconnect and, only if switched on, restarts the board
+EnvironmentFile=-/etc/default/glass-panes-netwatch
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -I /usr/lib/glass-panes/net-watch.py
+Restart=always
+RestartSec=10
+# /run/gp-netwatch/state.json, readable by the agent
+RuntimeDirectory=gp-netwatch
+RuntimeDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

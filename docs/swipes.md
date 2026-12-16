@@ -5,7 +5,7 @@ Sweep an arm sideways in front of the mirror and it shows the next pane, or the 
 ## What you need
 
 - **2AO mirror (Android):** Mirror app 1.0.0 or newer. Everything marked *(app 1.1)* below needs Mirror app 1.1.0.
-- **Mirror 1.1, VPY board (Linux):** the Linux kiosk. It has sideways swipes and tuning, without gesture setup or the app 1.1 features.
+- **Mirror 1.1, VPY board (Linux):** the Linux kiosk. It has sideways swipes, tuning and, from kiosk 0.1.4, gesture setup (one sweep at a time, with no stick figure), without the other app 1.1 features.
 
 With an older app, the **Swipe between panes** switch shows as unavailable and the mirror's page says it needs a newer app.
 
@@ -13,7 +13,7 @@ With an older app, the **Swipe between panes** switch shows as unavailable and t
 
 1. Open **Lemon Glass Panes** in the sidebar and open the mirror's page (the gear on its chip in the top bar).
 2. Under **Gestures**, switch on **Swipe between panes**.
-3. Optional: under **Panes to swipe through**, add the panes you want, in the order you want. With none chosen, a swipe steps through every pane in the order of the pane list.
+3. Optional: under **Pane order**, add the panes you want, in the order you want. With none chosen, a swipe steps through every pane in the order of the pane list. The same list is used by the Gen 2 bottom button and the mirror's **Next pane** and **Previous pane** buttons, and you can set it with swipes off.
 
 The same switch is `switch.glass_panes_<display>_swipe_between_panes` on the mirror's device in Home Assistant. Its `panes` attribute lists the chosen panes.
 
@@ -43,7 +43,7 @@ Only sweeps you kept are learned from. The mirror keeps movement numbers only, n
 
 With Mirror app 1.0 the setup is timed: the mirror's screen leads you through standing still and a set of swipes each way.
 
-Gesture setup is not on the Linux kiosk yet. Its Gestures section says "Needs a newer kiosk".
+On the Linux kiosk, gesture setup needs kiosk 0.1.4 or newer. An older kiosk's Gestures section says "Needs a newer kiosk".
 
 ## Swipes up and down *(app 1.1)*
 
@@ -64,14 +64,14 @@ Every counted swipe fires the mirror's **Gesture** event entity (`swipe_left`, `
 | **Camera turned** | How far the camera's picture is turned from upright: 0°, 90°, 180° or 270°. 270° is right for the tested 2AO mirror. Change it only if swipes never come, or up-and-down moves count as sideways swipes |
 | **Camera picture is mirrored** | Switch this if every swipe goes the wrong way |
 
-Quick hand flicks were removed in Mirror app 1.1: they were the main source of swipes nobody meant.
+Mirror app 1.1 does not count quick hand flicks, which caused most unintended swipes.
 
 Below the settings, **Not counted** lists why recent sweeps didn't count: too short, too slow, still moving, the arm coming back, the same sweep twice, nobody standing there, or a whole body walking by.
 
 ## Troubleshooting
 
 - **Nothing happens.** Check that **Swipe between panes** is on, that you stood still for a moment first, and that the room is lit.
-- **Swipes stop working at one end of the list.** A pane in **Panes to swipe through** was deleted. From integration 1.1.1 a deleted pane is taken out of the list, and from Mirror app 1.1.1 (Linux kiosk 0.1.2) a swipe skips it. On older versions, remove it from the list by hand.
+- **Swipes stop working at one end of the list.** A pane in **Pane order** was deleted. From integration 1.1.1 a deleted pane is taken out of the list, and from Mirror app 1.1.1 (Linux kiosk 0.1.2) a swipe skips it. On older versions, remove it from the list by hand.
 - **Swipes are often missed** *(app 1.1)*. Run **Set up gestures…** again where you normally stand. Stand still for a moment before each sweep. On app 1.1.0, if you stand close, widen **Gesture zone**: a sweep that starts at the side of the camera's view was turned away (fixed in 1.1.1 when **Check someone is standing there** is on).
 - **Panes change when nobody meant them to.** Lower **Sensitivity**. On Mirror app 1.0, update to 1.1.
 - **Every swipe goes the wrong way.** Switch **Camera picture is mirrored**.

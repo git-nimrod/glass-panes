@@ -54,4 +54,18 @@ class OriginsTest {
         for (same in listOf("http://10.0.0.5:8123/x?a=b.c", "http://[::1]:8123/", "http://homeassistant.local:8123/x", ""))
             assertEquals(same, Origins.withoutHostDot(same))
     }
+
+    @Test fun hostNamesAHomeNetworkUses() {
+        for (ok in listOf("192.0.2.50:8099", "192.0.2.50", "[fe80::1]:8099", "localhost:8099", "mirror:8099", "mirror.local:8099",
+                "Mirror.LAN", "mirror.home.arpa", "mirror.internal", "mirror.localdomain", "mirror.home", "mirror.local.", "")) {
+            assertTrue(ok, Origins.hostOk(ok))
+        }
+    }
+
+    @Test fun rebindingNamesAreRefused() {        // the same cases as the Linux kiosk (access.py)
+        for (bad in listOf("evil.example:8099", "192.0.2.50.evil.example", "mirror.local.evil.example", "rebind.it:8099", "[::1")) {
+            assertFalse(bad, Origins.hostOk(bad))
+        }
+    }
 }
+

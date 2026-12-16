@@ -252,7 +252,7 @@ object PaneSky {
             photoUrl = url; photoFailed = false
             thread(name = "pane-moon", isDaemon = true) {
                 val b = PaneMedia.loadBitmap(url, 730, 730)
-                view.post { if (photoUrl == url) { if (b != null) photoBmp = b else photoFailed = true; render(System.currentTimeMillis(), host.io.zone) } }
+                view.post { if (photoUrl == url) { if (b != null) photoBmp = b else photoFailed = true; render(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone) } }
             }
         }
 

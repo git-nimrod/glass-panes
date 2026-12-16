@@ -205,11 +205,17 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
         catch (e: LinkageError) { onUnsupported("drawing failed: " + e.javaClass.simpleName + ": " + (e.message ?: "")) }
     }
 
+    private var laidOutMinute = Long.MIN_VALUE      // the clock minute the pane was last laid out for (clockTick)
+
     private val clockTick = object : Runnable {
         override fun run() {
             try {
                 tick()
-                relayout()            // time rules flip on the minute
+                // time rules flip on the minute: lay the pane out again only when the minute (or day) changed, not every second.
+                // Entity changes lay out on their own (entitiesChanged); a full relayout measures every auto-height widget.
+                val c = PaneText.parts(com.nimrod.mirrorkiosk.ClockFix.now(), io.zone)
+                val minute = ((c.y * 13L + c.mo) * 32 + c.d) * 1440 + c.h * 60 + c.mi
+                if (minute != laidOutMinute) { laidOutMinute = minute; relayout() }
             } catch (e: Exception) {
                 onUnsupported("drawing failed: " + e.javaClass.simpleName + ": " + (e.message ?: ""))
                 return
@@ -221,7 +227,7 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
         }
     }
 
-    private fun tick() { val now = System.currentTimeMillis(); widgets.forEach { it.tick(now, io.zone) }; backdrop?.tick(now, io.zone) }
+    private fun tick() { val now = com.nimrod.mirrorkiosk.ClockFix.now(); widgets.forEach { it.tick(now, io.zone) }; backdrop?.tick(now, io.zone) }
 
     internal fun entityOf(widgetId: String, slot: String): String? {
         var v = slots[widgetId].obj()[slot]
@@ -252,7 +258,7 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
     /** PaneLayout with each auto_height widget measured at its width; then tops, visibility and fades. */
     private fun relayout(first: Boolean = false) {
         val byId = widgets.associateBy { it.id }
-        val clock = PaneText.parts(System.currentTimeMillis(), io.zone)
+        val clock = PaneText.parts(com.nimrod.mirrorkiosk.ClockFix.now(), io.zone)
         val placed = PaneLayout.place(
             widgets.map { it.spec },
             natural = { id ->

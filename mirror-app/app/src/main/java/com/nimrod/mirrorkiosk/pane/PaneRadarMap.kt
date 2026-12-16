@@ -268,7 +268,7 @@ object PaneRadarMap {
                     // what this pane kept last time: the map and names, and the scans of the last two hours, shown straight away
                     val keptMap = if (style != null) Disk.load(java.io.File(dir, "map_$mapId.png")) else null
                     val keptNames = if (style != null) Disk.load(java.io.File(dir, "names_$mapId.png")) else null
-                    val keptScans = if (reg0 != null) Disk.scans(dir, rid, System.currentTimeMillis()) else java.util.TreeMap()
+                    val keptScans = if (reg0 != null) Disk.scans(dir, rid, com.nimrod.mirrorkiosk.ClockFix.now()) else java.util.TreeMap()
                     view.post {
                         if (setUp != key) { keptScans.values.forEach { it.recycle() }; return@post }
                         if (keptMap != null && keptNames != null) { f.base = keptMap; f.names = keptNames }
@@ -303,7 +303,7 @@ object PaneRadarMap {
                     val dir = Disk.dir(ctx)
                     if (times.isEmpty()) {
                         // no scan list: NOAA's newest picture still comes without a time (no loop, and the time shown is when it came)
-                        val t = System.currentTimeMillis() / 60_000L * 60_000L
+                        val t = com.nimrod.mirrorkiosk.ClockFix.now() / 60_000L * 60_000L
                         PaneMedia.loadBitmap(radarUrl(reg, box, pw, ph), pw, ph)?.let { got[t] = it; want = listOf(t) }
                     } else {
                         want = if (anim == "off") times.takeLast(1) else loopScans(times)
@@ -318,7 +318,7 @@ object PaneRadarMap {
                 }
                 view.post {
                     busy = false
-                    if (want.isEmpty()) { if (frames.isEmpty()) nextAt = minOf(nextAt, System.currentTimeMillis() + 30_000L); return@post }
+                    if (want.isEmpty()) { if (frames.isEmpty()) nextAt = minOf(nextAt, com.nimrod.mirrorkiosk.ClockFix.now() + 30_000L); return@post }
                     frames.keys.filter { it !in want }.forEach { t -> frames.remove(t)?.recycle(); Disk.scanFile(Disk.dir(ctx), rid, t).delete() }
                     frames.putAll(got); loop = want
                     advance()

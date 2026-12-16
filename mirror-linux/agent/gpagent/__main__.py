@@ -10,6 +10,9 @@ default_brightness (0-100), button_tap / button_double / button_hold (none, scre
 device page in Home Assistant),
 presence_screen (on/off: the screen lights when someone is there and dims after the hold time), away_brightness (0-100).
 The value is never printed back.
+
+Call the control server on the mirror with the mirror's own key (a paired mirror asks for it on most calls, even from itself):
+    sudo glass-panes call "/log?boot=current"
 """
 from __future__ import annotations
 
@@ -61,6 +64,28 @@ def set_setting(name: str, value: str) -> int:
     print(f"{name} saved. Restart the agent to use it: sudo systemctl restart gp-agent")
     return 0
 
+def call(path: str, port: int = 8099) -> int:
+    """GET one path on this mirror's control server with the saved key and print the answer. The key never goes on the command line."""
+    import urllib.error
+    import urllib.request
+
+    if not path.startswith("/"):
+        print("give a path that starts with /, for example /log?boot=current", file=sys.stderr)
+        return 2
+    key = Settings(Paths.from_env().settings).get("key") or ""
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"X-Glass-Panes-Key": key} if key else {})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            sys.stdout.write(r.read().decode("utf-8", "replace") + "\n")
+            return 0
+    except urllib.error.HTTPError as e:
+        sys.stdout.write(e.read().decode("utf-8", "replace") + "\n")
+        return 1
+    except OSError as e:
+        print(f"could not reach the agent: {type(e).__name__}", file=sys.stderr)
+        return 1
+
+
 TICK_S = 5
 
 
@@ -74,6 +99,11 @@ def main() -> None:
             print("usage: glass-panes set <name> <value>", file=sys.stderr)
             sys.exit(2)
         sys.exit(set_setting(sys.argv[2], sys.argv[3]))
+    if len(sys.argv) >= 2 and sys.argv[1] == "call":
+        if len(sys.argv) != 3:
+            print('usage: glass-panes call "/path?args"', file=sys.stderr)
+            sys.exit(2)
+        sys.exit(call(sys.argv[2]))
     ap = argparse.ArgumentParser(prog="gpagent")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8099)

@@ -1,8 +1,7 @@
 # What your Mirror 1.1 can already do
 
 Once a Mirror 1.1 (the NXP one, FCC ID `VPYLBEE5HY1MW`) runs Lemon Glass Panes and is paired, Home Assistant gets a device for it
-with a set of entities. A lot of this was there from the first Linux kiosk release but easy to miss. This page lists it in one place.
-Installing comes first: [Installing Lemon Glass Panes on a Mirror 1.1](install.md).
+with a set of entities. Installing comes first: [Installing Lemon Glass Panes on a Mirror 1.1](install.md).
 
 Find everything on the mirror's device page: **Settings > Devices & services > Lemon Glass Panes**, then your mirror. Entity ids
 start with `glass_panes_<mirror>`, for example `number.glass_panes_mirror_brightness` for a mirror named "Mirror".
@@ -33,6 +32,7 @@ start with `glass_panes_<mirror>`, for example `number.glass_panes_mirror_bright
 
 - **Someone there** (binary sensor): presence from the camera, as numbers only, never a picture. **Presence detection** switches
   it on and off, **Presence sensitivity** and **Presence stays on for** tune it. More: [Camera](../camera.md).
+- **Room light** (sensor): how light the room looks to the camera, 0 to 100 %. A rough level for automations, not lux.
 - **Pane when someone walks up** and **Go back after** (selects): show a chosen pane when someone walks up.
 - **Swipe between panes** (switch) and **Gesture** (event): wave a hand to change panes, and use each swipe in automations.
   See [Swipe between panes](../swipes.md).
@@ -60,6 +60,22 @@ can pass the mirror's entities on to Apple Home. Add the ones you want to the br
 
 Number entities such as **Brightness** don't come across by themselves. A Home Assistant script that sets a brightness level does
 (scripts show up as switches), so one script per level you use is the simplest way.
+
+## Staying on the network
+
+A small service, `gp-netwatch`, gets the mirror back on Wi-Fi when it drops off (a router restart or upgrade). It does nothing
+until the mirror has been on the network once since it started.
+
+- Off the network for 2 minutes: it asks NetworkManager for the Wi-Fi again.
+- Still off 5 minutes later, and every 5 minutes after that: it switches Wi-Fi off and on.
+- It never restarts the mirror unless you switch that on. To restart after 15 minutes off the network (10 is the least):
+
+```
+echo REBOOT_AFTER_MIN=15 | sudo tee /etc/default/glass-panes-netwatch && sudo systemctl restart gp-netwatch
+```
+
+`WATCH=0` in the same file stops the reconnecting. What it did: `journalctl -u gp-netwatch`. It is installed by the installer and
+by new images, not by a kiosk update, so on a mirror installed earlier run the installer once more.
 
 ## Checking on it
 

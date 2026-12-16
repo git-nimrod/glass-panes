@@ -26,6 +26,21 @@ object PresenceLight {
     /** /status `brightness_now`: 0 while the screen is off, otherwise the level shown (-1 = Android's own level, not known here). */
     fun now(screenOn: Boolean, shown: Int): Int = if (!screenOn) 0 else shown
 
+    /** Someone walked up to a DARK screen (shown at 0) with Fade in set: the light goes straight to the level asked for and the pane
+     *  fades in from 0 to 100 % over the fade time instead (Discord, Dec 16, 2026: a backlight rising from 0 looked wrong). From a lit
+     *  away level the pane is already showing, so the light still rises ([rise]). Same rule as the Linux kiosk (agent.py snaps_on). */
+    fun snaps(rise: Boolean, ms: Int, from: Float, to: Float): Boolean = rise && ms > 0 && from == 0f && to > 0f
+
+    /** /light (capability pane_fade): is the screen dark now, the fade time, and how many walk-ups lit it from dark. */
+    fun lightJson(dark: Boolean, fadeMs: Int, lit: Int): String = "{\"ok\":true,\"dark\":$dark,\"fade_ms\":$fadeMs,\"lit\":$lit}"
+
+    /** A waiting /light call: how long it may be held (?wait= seconds, at most 25) and how often it looks at the light. */
+    fun waitMs(text: String?): Long {
+        val s = text?.toDoubleOrNull() ?: return 0L
+        return if (s.isNaN() || s <= 0) 0L else (minOf(s, 25.0) * 1000).toLong()
+    }
+    const val LIGHT_LOOK_MS = 50L
+
     /** How far apart the steps of a walk-up rise are (about 30 a second). */
     const val RISE_STEP_MS = 33L
 

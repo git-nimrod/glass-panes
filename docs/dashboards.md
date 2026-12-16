@@ -28,7 +28,7 @@ To show a single card (a Mushroom chip, a mini-graph, a button-card, a power flo
    Or open **Or paste a card** and paste the card's code (in Home Assistant, open the card's editor and choose **Show code editor**).
 5. Size the box and press **Save**. The card fits itself to the box. A card that keeps its own shape (a square button-card) gets narrower, centred in the box, when the box is too short for it.
 
-card-mod styles show only when card-mod is installed the way its README says (as a frontend extra module in `configuration.yaml`); loaded only as a dashboard resource, it often misses the card. That is the same on your own dashboards.
+card-mod styles show only when card-mod is installed the way its README says (as a frontend extra module in `configuration.yaml`); loaded only as a dashboard resource, it often misses the card.
 
 On a 2AO mirror the app draws many cards itself (built-in cards, Mushroom, mini-graph-card, button-card without JavaScript, bubble-card basics and more); the builder says when a card will show in a browser box instead.
 

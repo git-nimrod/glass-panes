@@ -1,6 +1,6 @@
 # Keep the mirror running smoothly
 
-The 2AO mirror has about 950 MB of memory, shared by Android, the mirror app, its browser engine and the camera. A pane that asks for more than that makes Android restart the page. This page shows how to see what the mirror is using, and which settings help.
+The 2AO mirror has about 950 MB of memory, shared by Android, the mirror app, its browser engine and the camera. A pane that asks for more than that makes Android restart the page.
 
 Most of it is about the 2AO mirror (Android). The VPY mirror (Linux) draws every pane in its browser and has fewer settings; see [The VPY mirror](#the-vpy-mirror).
 
@@ -26,7 +26,7 @@ Read them with the pane you care about on screen, since each pane uses a differe
 
 ### Draw panes natively (the default)
 
-From Mirror app 1.0.0, the app draws most widgets itself with Android views, which uses far less memory than the browser engine. Only a widget it can't draw goes in a browser box, and the browser's page process ends when the last box closes. From Mirror app 1.3.0, if memory stays critical for a couple of minutes, the mirror stops opening browser boxes: a widget that would need one shows **Paused to save memory** in its spot, and gets its box back the next time its pane is drawn after memory recovers. The mirror's memory reading in **Diagnostics** says when this is happening.
+From Mirror app 1.0.0, the app draws most widgets itself with Android views, which uses far less memory than the browser engine. Only a widget it can't draw goes in a browser box, and the browser's page process ends when the last box closes. From Mirror app 1.3.0, if memory stays critical for a couple of minutes, the mirror stops opening browser boxes: a widget that would need one shows **Paused to save memory** in its spot. From Mirror app 1.4.0, this happens only while less than 200 MB is free, and the widget gets its box back by itself once memory recovers (before 1.4.0: at the next pane change, and it could trip with plenty of memory free). The mirror's memory reading in **Diagnostics** says when this is happening.
 
 This is the `native` renderer. To compare with the old way, run `glass_panes.set_mirror_renderer` with `mode: web` (every pane in the browser engine) and `restart: true`. Switch back with `mode: native`.
 

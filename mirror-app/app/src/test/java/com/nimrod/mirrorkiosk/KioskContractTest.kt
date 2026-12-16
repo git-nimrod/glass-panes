@@ -18,13 +18,13 @@ class KioskContractTest {
     @Test fun statusFieldsAreValidJsonPieces() {
         val json = "{" + KioskContract.statusFields("msm8916") + "}"
         assertTrue(json.startsWith("{\"platform\":\"android\",\"board\":\"msm8916\",\"kiosk_api\":1,\"capabilities\":[\"status\","))
-        assertTrue(json.endsWith("\"engine\",\"esphome\",\"bluetooth_proxy\",\"voice\",\"wake_word\",\"custom_wake_word\",\"front\",\"screen_capture\",\"cast\",\"boot_screen\",\"music_player\",\"page_address\",\"pair_again\"]}"))
+        assertTrue(json.endsWith("\"engine\",\"esphome\",\"bluetooth_proxy\",\"voice\",\"wake_word\",\"custom_wake_word\",\"front\",\"screen_capture\",\"cast\",\"boot_screen\",\"music_player\",\"page_address\",\"pair_again\",\"key_header\",\"events\",\"pane_fade\"]}"))
     }
 
     @Test fun appUpdateIsListedOnlyWhenTheMirrorCanInstall() {
-        assertTrue(KioskContract.statusFields("msm8916", listOf("app_update")).endsWith("\"front\",\"screen_capture\",\"cast\",\"boot_screen\",\"music_player\",\"page_address\",\"pair_again\",\"app_update\"]"))
-        assertTrue(KioskContract.statusFields("msm8916", emptyList()).endsWith("\"pair_again\"]"))
-        assertTrue("unknown extras are dropped", KioskContract.statusFields("msm8916", listOf("rm_rf")).endsWith("\"pair_again\"]"))
+        assertTrue(KioskContract.statusFields("msm8916", listOf("app_update")).endsWith("\"front\",\"screen_capture\",\"cast\",\"boot_screen\",\"music_player\",\"page_address\",\"pair_again\",\"key_header\",\"events\",\"pane_fade\",\"app_update\"]"))
+        assertTrue(KioskContract.statusFields("msm8916", emptyList()).endsWith("\"pair_again\",\"key_header\",\"events\",\"pane_fade\"]"))
+        assertTrue("unknown extras are dropped", KioskContract.statusFields("msm8916", listOf("rm_rf")).endsWith("\"pair_again\",\"key_header\",\"events\",\"pane_fade\"]"))
     }
 
     @Test fun everyCapabilityIsInTheContractAndEveryRequiredOneIsListed() {

@@ -37,6 +37,7 @@ object Kiosk {
     @Volatile var eventLog: EventLog? = null
     @Volatile var videoState = "stopped"      // stopped | starting | playing | error <what>/<extra>
     @Volatile var brightnessPct = -1          // -1 = system default, otherwise 0..100
+    @Volatile var litCount = 0                // walk-ups that put the light on from dark (/light `lit`; PresenceLight.snaps)
 
     /** How the picture is turned. The panel is landscape-native, so a portrait mirror needs "portrait" or "portrait_reverse"
      *  (they are the two ways up; one of them is upside down on a given mount). "auto" leaves it to Android. */

@@ -1,6 +1,6 @@
 # Lululemon Studio mirror, part 2: install the Lemon Glass Panes app
 
-This is the second of two guides for the **Lululemon Studio mirror**. It installs the **Mirror Kiosk** app, which shows your Lemon Glass Panes player full screen, and then connects it to your display. **You only need this guide on a mirror still running image 1 or 2**; the lemon glass panes 2AO image from part 1 (like `mirror-android-3` before it) already includes the app.
+This guide installs the **Mirror Kiosk** app on a **Lululemon Studio mirror**, which shows your Lemon Glass Panes player full screen, and then connects it to your display. **You only need this guide on a mirror still running image 1 or 2**; the lemon glass panes 2AO image from part 1 (like `mirror-android-3` before it) already includes the app.
 
 You can copy and paste every command. Words in `<angle brackets>` are placeholders: replace them with your own values.
 
@@ -126,7 +126,7 @@ The code and the login travel over your home network as plain `http`, like every
 
 ### Sign in with a token (app older than 0.12)
 
-This method uses the login from step 6 and one `adb` command, in three parts. Most problems at this step come from a small typo.
+This method uses the login from step 6 and one `adb` command, in three parts.
 
 ### 7a. Get your player address from Lemon Glass Panes
 
@@ -265,7 +265,7 @@ These are remembered after restarts. Open the addresses in a browser, adding `&k
 | `/presence/tune?report=60` | Seconds between "still here" messages to Home Assistant (10 to 3600, default 60) |
 | `/presence/size?w=320` | Camera picture width (160 to 1920, default 320; bigger uses more memory and CPU) |
 
-You can combine several: `/presence/tune?scans=30&vscans=6&hold=60`. You can also change these on the mirror's **Settings** page in the builder (see [Getting started](../getting-started.md#the-mirrors-settings-page)).
+You can combine several: `/presence/tune?scans=30&vscans=6&hold=60`. You can also change these on the mirror's **Settings** page in the builder (see [Getting started](../getting-started.md#the-mirrors-page)).
 
 ### What the camera does and does not do
 
@@ -290,7 +290,7 @@ You can combine several: `/presence/tune?scans=30&vscans=6&hold=60`. You can als
 | `adb devices` shows nothing | Try a different cable (many are charge-only) or USB port. On Windows, check Device Manager for the mirror |
 | `adb` worked, and now shows nothing | Try a different USB port on the computer, then `adb kill-server` and `adb devices` |
 | The screen is plain white | See the table in [step 7c](#7c-what-you-should-see): check `seconds_since_heartbeat` in `/status` |
-| The player says it can't find the display, or the page is blank in a browser | The display id has a capital letter or a typo. Copy the address from **Open this display's player** in Lemon Glass Panes instead of typing it |
+| The player says it can't find the display, or the page is blank in a browser | The display id has a capital letter or a typo. Copy the address from **Open this mirror’s page in a tab** in Lemon Glass Panes instead of typing it |
 | The mirror shows Android's Settings or its home screen | The app isn't running: run `adb shell pm hide com.android.launcher3`, then step 7 again or `adb shell input keyevent 3` |
 | `unauthorized` | Accept **Allow USB debugging?** on the mirror's screen with `scrcpy --otg` ([how](adb-commands.md#approving-allow-usb-debugging-with-no-touch-screen)), or redo the project key step in part 1 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | See step 4 (a different signing key; uninstalling erases the settings) |

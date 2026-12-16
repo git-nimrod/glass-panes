@@ -115,7 +115,7 @@ object PaneFun {
     }
 
     /** The day in the display's zone (YYYY-MM-DD), so a "new every day" decoration turns over at midnight. */
-    fun today(zone: String?): String = PaneText.parts(System.currentTimeMillis(), zone).let { "%d-%02d-%02d".format(it.y, it.mo, it.d) }
+    fun today(zone: String?): String = PaneText.parts(com.nimrod.mirrorkiosk.ClockFix.now(), zone).let { "%d-%02d-%02d".format(it.y, it.mo, it.d) }
 
     /** A shape (24 x 24 path) scaled to s px once, so the hardware renderer never stretches a small cached picture of it. */
     // keyed by the path's (cached) hash and the size: building "$d@$s" every frame copied the whole path text for every sparkle

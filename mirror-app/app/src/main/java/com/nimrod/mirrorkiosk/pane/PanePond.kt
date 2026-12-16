@@ -209,7 +209,7 @@ object PanePond {
                 view.post {
                     loading = false; loadedAt = now
                     pieces = got; pictures = pics; day = null
-                    render(System.currentTimeMillis(), host.io.zone)
+                    render(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone)
                 }
             }
         }

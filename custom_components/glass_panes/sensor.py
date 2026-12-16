@@ -17,7 +17,7 @@ from .mirror_entities import MirrorControl, async_setup_controls
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
-    for cls in (MemoryAvailable, AppMemory, AppUptime, AppVersion, BrightnessNow):
+    for cls in (MemoryAvailable, AppMemory, AppUptime, AppVersion, BrightnessNow, RoomLight):
         await async_setup_controls(hass, entry, async_add_entities, "sensor", cls.suffix, cls)
 
 
@@ -115,3 +115,33 @@ class BrightnessNow(MirrorControl, SensorEntity):
     @property
     def native_value(self) -> int | None:
         return self._value()
+
+
+def room_light(status: dict[str, Any] | None) -> int | None:
+    """How bright the camera's picture is, as 0-100 %, from the presence block of /status (`picture_brightness`, 0-255).
+    None while the camera is not running or has not looked yet. Numbers only: no picture ever leaves the mirror."""
+    presence = (status or {}).get("presence") or {}
+    v = presence.get("picture_brightness")
+    if presence.get("state") != "running" or not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 <= v <= 255:
+        return None
+    return round(v * 100 / 255)
+
+
+class RoomLight(MirrorControl, SensorEntity):
+    """How light the room looks to the mirror's presence camera (0-100 %), read with the other controls every 30 seconds. A rough,
+    relative level for automations (dim the mirror in a dark room), not lux: the camera adjusts its own exposure and looks through
+    the glass. Unavailable while presence detection is off."""
+
+    suffix = "room_light"
+    _attr_name = "Room light"
+    _attr_icon = "mdi:theme-light-dark"
+    _attr_native_unit_of_measurement = "%"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def available(self) -> bool:
+        return super().available and (self._status is None or room_light(self._status) is not None)
+
+    @property
+    def native_value(self) -> int | None:
+        return room_light(self._status)

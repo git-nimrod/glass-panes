@@ -1,5 +1,6 @@
 // The mic sign, the swipe arrow and gesture setup's words, drawn by the page for a kiosk that can't draw over it (the Linux kiosk): the page asks the kiosk
-// every second (/sign). The Android app draws its own and answers /sign with 404, which ends this at once. Loaded only in a kiosk.
+// (/sign), and a kiosk 0.1.7 holds the answer until something changes (?since=&wait=), so this asks about twice a minute
+// instead of every second. The Android app draws its own and answers /sign with 404, which ends this at once. Loaded only in a kiosk.
 
 export function showMicSign(state) {
   let el = document.getElementById('mic-sign');
@@ -28,7 +29,8 @@ export function showSetup(s) {
 
 let swiped = null;
 export function watchSign(appUrl) {
-  const tick = () => fetch(appUrl + '/sign', { mode: 'cors', cache: 'no-store' })
+  let seq = null;                                 // the kiosk's number for the sign as last heard; null = a kiosk that does not wait
+  const tick = () => fetch(appUrl + '/sign' + (seq === null ? '' : '?since=' + seq + '&wait=25'), { mode: 'cors', cache: 'no-store' })
     .then((r) => { if (r.status === 404) throw new Error('no sign here'); return r.json(); })
     .then((d) => {
       showMicSign(d && d.sign);
@@ -42,8 +44,9 @@ export function watchSign(appUrl) {
         setTimeout(() => a.remove(), 900);
       }
       if (d) swiped = d.swipes | 0;
-      setTimeout(tick, 1000);
+      seq = d && Number.isInteger(d.seq) ? d.seq : null;
+      setTimeout(tick, seq === null ? 1000 : 50);
     })
-    .catch((e) => { if (e.message !== 'no sign here') { showMicSign('off'); showSetup(null); setTimeout(tick, 5000); } });
+    .catch((e) => { if (e.message !== 'no sign here') { seq = null; showMicSign('off'); showSetup(null); setTimeout(tick, 5000); } });
   tick();
 }

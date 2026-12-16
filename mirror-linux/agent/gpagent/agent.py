@@ -21,6 +21,7 @@ from .audio import AudioPlayer
 from .button import Button
 from .cast import CastPlayer, CastServer
 from .esphome import EspServer
+from .events import Events
 from .gestures import Gestures
 from .music import MusicPlayer
 from .boot import BootTimeline, mono_ms
@@ -38,6 +39,9 @@ KIOSK_API = 1
 # The kiosk API's required calls (custom_components/glass_panes/schema/kiosk_api.json). Optional ones are added in capabilities()
 # only when this mirror really has what they need, so Home Assistant hides the rest.
 REQUIRED = ["status", "reload", "log", "pair", "brightness"]
+
+LIGHT_WAIT_MAX_S = 25           # the longest a waiting /light call is held
+LIGHT_LOOK_S = 0.05             # how often a waiting /light call looks at the light (in memory, no file read)
 
 RAMP_STEP_MS = 33               # the light rises in steps this far apart (about 30 a second) when someone walks up
 
@@ -57,6 +61,13 @@ def ramp_level(start: float, end: float, elapsed_ms: float, ms: float) -> float:
     e = t * t * (3 - 2 * t)                                        # smoothstep: gentle start and end
     a, b = (max(0.0, start) / 100) ** (1 / 3), (max(0.0, end) / 100) ** (1 / 3)
     return 100 * (a + (b - a) * e) ** 3
+
+
+def snaps_on(rise: bool, ms: int, start: int | None, target: int) -> bool:
+    """Someone walked up to a DARK screen with Fade in set: the light goes straight to the level asked for and the player fades the pane
+    in from 0 to 100 % over the fade time instead (Discord, Dec 16, 2026: ramping the backlight up from 0 looked wrong on a Mirror 1.1).
+    From a lit away level the pane is already showing, so the light still rises (ramp_level). Same rule as PresenceLight.snaps (Android)."""
+    return rise and ms > 0 and start == 0 and target > 0
 
 
 def has_tool(name: str) -> bool:
@@ -96,6 +107,7 @@ class Agent:
         self.backlight = system.Backlight(paths)
         self._shown: int | None = None          # the level last put on the screen (None = not yet), for the walk-up rise
         self._ramp_gen = 0                       # a newer change of light stops a rise that is still going
+        self.lit_count = 0                       # walk-ups that snapped the light on from dark (/light `lit`), for the player's pane fade
         self.ramp_thread: threading.Thread | None = None
         self._light_lock = threading.Lock()      # a rise step and a change of light never write over each other
         self.boot_id = self._next_boot_id()
@@ -128,12 +140,14 @@ class Agent:
         self.updater = Updater(paths.app_dir, paths.release_key, VERSION, self.log, self.restart_everything)
         self.esp = EspServer(self)
         self.music = MusicPlayer(self.settings, paths.state_dir, paths.sendspin, self.log, now)
+        self.events = Events(self.event_marks)
         self.log("started", f"{APP} {VERSION}")
 
     def capabilities(self) -> list[str]:
-        caps = list(REQUIRED) + ["recovery", "boot_screen", "page_address", "pair_again"]
+        caps = list(REQUIRED) + ["recovery", "boot_screen", "page_address", "pair_again", "key_header", "events"]
         if self.backlight.available():
             caps.append("screen")
+            caps.append("pane_fade")                # /light: the player hides the pane while dark and fades it in when lit
         if self._camera() and (self._tool("ffmpeg") or _has_opencv()):
             caps.append("presence")
             if self.backlight.available():
@@ -464,11 +478,16 @@ class Agent:
 
     def apply_light(self, rise: bool = False) -> bool:
         """Put the right level on the screen. rise=True (someone just walked up): go up gently over presence_fade_ms (Home Assistant's
-        Fade in setting, sent as /presence/tune?fade=) instead of at once. Anything else changes the light at once."""
+        Fade in setting, sent as /presence/tune?fade=) instead of at once; from a dark screen the light goes on at once and the player
+        fades the pane in (snaps_on, /light). Anything else changes the light at once."""
         with self._light_lock:
             target = self.light_now()
             self._ramp_gen += 1
             start, ms = self._shown, int(self.settings.get("presence_fade_ms"))
+            if snaps_on(rise, ms, start, target):
+                self.lit_count += 1               # the player sees the light come on (/light) and fades the pane in over ms
+                self._shown = target
+                return self.backlight.set_percent(target)
             if rise and ms > 0 and start is not None and target > start and self.backlight.available():
                 gen = self._ramp_gen
                 self.ramp_thread = threading.Thread(target=self._rise, args=(gen, start, target, ms), name="gp-light-rise", daemon=True)
@@ -476,6 +495,19 @@ class Agent:
                 return True
             self._shown = target
             return self.backlight.set_percent(target)
+
+    def light_json(self, wait_s: float = 0, dark: bool | None = None, lit: int | None = None) -> dict[str, Any]:
+        """/light (capability pane_fade), asked by the player on the mirror: whether the screen is dark now, the fade time, and how many
+        walk-ups lit it from dark. While dark the player keeps the pane hidden; when the light comes back it fades the pane in over
+        fade_ms, so the pane rises out of the glass with the backlight already at its level. A waiting call (wait=S, up to 25, with the
+        dark and lit it last got) answers as soon as either differs, else when the wait is over: about one call per 25 s while
+        nothing changes, and a walk-up is heard within LIGHT_LOOK_S."""
+        end = time.monotonic() + max(0.0, min(LIGHT_WAIT_MAX_S, wait_s))
+        while True:
+            now = {"ok": True, "dark": self.light_now() == 0, "fade_ms": int(self.settings.get("presence_fade_ms")), "lit": self.lit_count}
+            if dark is None or now["dark"] != dark or (lit is not None and now["lit"] != lit) or time.monotonic() >= end:
+                return now
+            time.sleep(LIGHT_LOOK_S)
 
     def _rise(self, gen: int, start: int, target: int, ms: int) -> None:
         began = time.monotonic()
@@ -500,6 +532,21 @@ class Agent:
         g = self.settings.get
         return {"load_timeout_s": g("load_timeout_s"), "restart_after_min": g("restart_after_min"),
                 "reload_hours": g("reload_hours"), "alive_report_s": g("alive_report_s")}
+
+    def event_marks(self) -> dict[str, Any]:
+        """What GET /events watches (events.py): values already in memory, compared four times a second while someone waits. The
+        two players are asked what they are really doing only while they play (a track that ended must show)."""
+        for player in (self.audio, self.cast):
+            if player.state in ("buffering", "playing"):
+                player.refresh()
+        a, c, g = self.audio, self.cast, self.gestures
+        return {
+            "presence": (self.presence.present, self.presence.state),
+            "audio": (a.state, a.volume, a.title, a.artist, a.error),
+            "screen": (c.state, c.kind, c.title, c.error, self.screen_on()),
+            "page": (self.page_ok(), self.shown_pane),
+            "sign": (self.esp.sign(), g.swipes, g.last, repr(g.setup.screen())),
+        }
 
     def status(self) -> dict[str, Any]:
         now = self.now()
@@ -534,6 +581,9 @@ class Agent:
             "cast": self.cast.json() if self._tool("mpv") else None,
             "gesture": self.gestures.json(),
             "memory": system.memory(self.paths, own, presence_enabled=self.presence.enabled()),
+            "gpu": system.browser_gpu(self.paths),                  # how the browser draws (for measuring; see docs)
+            "cpu": system.cpu(self.paths, os.getpid()),             # CPU seconds so far: agent, browser, presence camera
+            "network_watch": system.network_watch(self.paths),      # None = no watchdog on this install (run the installer again)
             "uptime_s": (now - self.boot.started_ms) // 1000,
         }
 

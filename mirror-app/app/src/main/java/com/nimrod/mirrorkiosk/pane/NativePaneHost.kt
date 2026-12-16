@@ -142,6 +142,19 @@ class NativePaneHost(
         if (kept.containsValue(v)) v.pause() else dispose(v)
     }
 
+    /**
+     * Memory recovered: if the pane on screen shows a widget paused to save memory, draw that pane again so the widget gets its
+     * browser box (a pane with a box is never kept, so this builds it fresh). Main thread.
+     */
+    fun redrawIfPaused(why: String) {
+        if (!active || parked || !PaneIsland.hasPaused(view)) return
+        val p = lastPane ?: return
+        if ((p.first.str("id") ?: "") != Kiosk.shownPane) return
+        kept.entries.removeAll { it.value === view }            // so onPane builds it again instead of showing the same view
+        Kiosk.log("native", "drawing " + Kiosk.shownPane + " again: " + why)
+        kotlin.concurrent.thread(name = "pane-redraw", isDaemon = true) { onPane(p.first, p.second, p.third, again = true) }
+    }
+
     /** Memory is low (or the browser needs it): take apart every hidden kept pane. Main thread. */
     fun trim(why: String) {
         settle()
@@ -295,14 +308,24 @@ class NativePaneHost(
         }
     }
 
+    // Entity changes come in bursts (a light group, a media player's attributes, Home Assistant starting). Each one used to redraw
+    // and lay out the whole pane; now the changes of REDRAW_WAIT_MS share one redraw. Only touched on the main thread.
+    private var redrawWaiting = false
+    private val redraw = Runnable {
+        redrawWaiting = false
+        if (drawing) {
+            view.entitiesChanged()
+            updateCorner()
+            corner?.entitiesChanged()
+        }
+    }
+
     override fun onEntities(changed: List<String>) {
         val style = client.display["entities"].obj().str("update_style")
         Kiosk.main.post {
             if (!drawing) return@post
             if (style != null && style in changed) { still = client.state(style)?.get("state") == "still"; view.setStill(still) }
-            view.entitiesChanged()
-            updateCorner()
-            corner?.entitiesChanged()
+            if (!redrawWaiting) { redrawWaiting = true; Kiosk.main.postDelayed(redraw, REDRAW_WAIT_MS) }
         }
     }
 
@@ -316,6 +339,8 @@ class NativePaneHost(
 
     /** A swipe on the mirror itself: show [id] at once (Gestures.switchPane reports it to Home Assistant). */
     fun showLocal(id: String) = client.showLocal(id)
+    /** The network came up (first time after boot, or back after a drop): reconnect now. */
+    fun networkUp() = client.networkUp()
     fun selectState(): Map<String, Any?>? = client.selectState()
 
     /** Ask again (the app's reload): the client is live, so only make sure the shown pane is drawn fresh. */
@@ -345,6 +370,7 @@ class NativePaneHost(
         const val RETRY_MS = 30_000L
         const val FADE_MS = 320L
         const val SLIDE_MS = 360L
+        const val REDRAW_WAIT_MS = 250L  // entity changes this close together share one redraw
         private val COMMON_WEIGHTS = listOf(300, 400, 500, 600, 700)
         // video and camera hold a decoder or a stream; a dashboard keeps its own live HA connection while hidden (its zoom is remembered)
         private val UNKEPT = setOf("video", "camera", "ha_dashboard")

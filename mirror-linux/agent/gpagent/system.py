@@ -4,6 +4,9 @@ Everything goes through `Paths`, so tests can hand it fake /proc and /sys files.
 """
 from __future__ import annotations
 
+import json
+import os
+import re
 import socket
 from pathlib import Path
 from typing import Any
@@ -140,3 +143,86 @@ class Backlight:
             return True
         except OSError:
             return False
+
+
+NET_WATCH_FIELDS = {"online": bool, "seen_online": bool, "down_s": int, "tries": int, "drops": int, "last_step": str,
+                    "reconnect": bool, "reboot_after_min": int}
+
+
+def network_watch(paths: Paths) -> dict[str, Any] | None:
+    """What the network watchdog (gp-netwatch.service) last wrote: whether the mirror is on the network, how often it dropped off
+    since it started and what was tried. None when the watchdog is not installed (an install from before it existed) or not running.
+    Only the known fields with the right types are passed on."""
+    try:
+        raw = json.loads(paths.net_watch_state.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    return {k: (raw[k][:40] if kind is str else raw[k]) for k, kind in NET_WATCH_FIELDS.items() if type(raw.get(k)) is kind}
+
+
+GPU_FLAGS = ("--use-gl=", "--use-angle=", "--disable-gpu", "--in-process-gpu", "--ozone-platform=")
+
+
+def _cmdline(proc_dir: Path) -> list[str]:
+    try:
+        return [a for a in (proc_dir / "cmdline").read_bytes().decode("utf-8", "replace").split("\0") if a]
+    except OSError:
+        return []
+
+
+def _browser_dirs(paths: Paths) -> list[tuple[Path, str]]:
+    found = []
+    try:
+        entries = [p for p in paths.proc.iterdir() if p.name.isdigit()]
+    except OSError:
+        return []
+    for p in entries:
+        try:
+            name = (p / "comm").read_text().strip()
+        except OSError:
+            continue
+        found.append((p, name))
+    return found
+
+
+def browser_gpu(paths: Paths) -> dict[str, Any]:
+    """How the browser draws, read from its own processes (no guess about what the flags mean is made here):
+    `process` = it runs a separate GPU process; `flags` = that process's drawing flags (--use-gl, --use-angle, --disable-gpu...).
+    A GPU process whose flags name swiftshader draws in software."""
+    for proc_dir, name in _browser_dirs(paths):
+        if not name.startswith(("chromium", "chrome")):
+            continue
+        args = _cmdline(proc_dir)
+        if "--type=gpu-process" in args:
+            flags = sorted({re.sub(r"[^A-Za-z0-9=_,.-]", "", a.lstrip("-"))[:60] for a in args if a.startswith(GPU_FLAGS)})
+            return {"process": True, "flags": flags}
+    return {"process": False, "flags": []}
+
+
+def _cpu_ticks(proc_dir: Path) -> int:
+    """User + system CPU time of one process, in clock ticks (fields 14 and 15 of /proc/<pid>/stat)."""
+    try:
+        after = (proc_dir / "stat").read_text().rpartition(")")[2].split()      # the name in brackets may hold spaces
+        return int(after[11]) + int(after[12])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def cpu(paths: Paths, own_pid: int | None = None) -> dict[str, Any]:
+    """CPU seconds used so far by the agent, the browser and the presence camera's reader (ffmpeg), for measuring: read /status
+    twice and divide the difference by the seconds between the reads (and by `cores` for a share of the whole board)."""
+    try:
+        hz = os.sysconf("SC_CLK_TCK") or 100
+    except (ValueError, OSError):
+        hz = 100
+    totals = {"agent_s": 0, "browser_s": 0, "camera_s": 0}
+    for proc_dir, name in _browser_dirs(paths):
+        if own_pid is not None and proc_dir.name == str(own_pid):
+            totals["agent_s"] += _cpu_ticks(proc_dir)
+        elif any(name.startswith(b) for b in BROWSER_NAMES):
+            totals["browser_s"] += _cpu_ticks(proc_dir)
+        elif name.startswith("ffmpeg"):
+            totals["camera_s"] += _cpu_ticks(proc_dir)
+    return {**{k: round(v / hz, 1) for k, v in totals.items()}, "cores": os.cpu_count() or 1}

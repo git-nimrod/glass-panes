@@ -1,6 +1,6 @@
 # Board page: `MIR63A0-00-P1` RevP21 (Qualcomm MSM8916)
 
-One page per board revision: how to recognise it, what works on it with Lemon Glass Panes, and the exact commands. This is the board the lemon glass panes 2AO image and the Mirror Kiosk app are tested on (one unit, stock software 1.25.0). Other revisions and what people reported for them are on [the board pages for other revisions](board-revisions.md) and in [Which mirrors work](../compatibility.md#which-mirrors-work).
+This is the board the lemon glass panes 2AO image and the Mirror Kiosk app are tested on (one unit, stock software 1.25.0). Other revisions and what people reported for them are on [the board pages for other revisions](board-revisions.md) and in [Which mirrors work](../compatibility.md#which-mirrors-work).
 
 ## Recognise it
 
@@ -42,7 +42,7 @@ What does **not** work, or is limited:
 | Time zone | Stuck on UTC. Lemon Glass Panes shows your Home Assistant's time zone, so you don't need to change it |
 | A soft reboot | Can leave stripes in thin text. A full power cut fixes it, and the app turns off the display feature that causes it |
 | Root | None (`adb` runs as the `shell` user) |
-| The bootloader | Locked. It refuses reads (no backup of the original software is possible). It also accepts writes to `boot`, which bricks the mirror with no known fix: only ever write `system` and `userdata`. There is no way back to the lululemon software |
+| The bootloader | Locked. It refuses reads (no backup of the original software is possible). It also accepts writes to `boot`, which bricks the mirror with no known fix: only ever write `system` and `userdata`. Going back to the lululemon software means messaging the maintainer privately on the [lemon.glass Discord](https://discord.gg/ueUDvpYGU) |
 | Turning it fully off | Needs a smart plug; the app cannot power the board down |
 
 ## Buttons and modes
@@ -73,7 +73,7 @@ fastboot getvar partition-size:userdata
 
 **3. By hand only: use the project ADB key** ([Install by hand](install-android-lululemon-studio.md#install-by-hand)).
 
-**4. Flash** (this permanently erases the lululemon software). Never `fastboot flash boot`: there's no known fix if it goes wrong ([why](install-android-lululemon-studio.md)).
+**4. Flash** (this erases the lululemon software). Never `fastboot flash boot`: there's no known fix if it goes wrong ([why](install-android-lululemon-studio.md)).
 
 ```bash
 fastboot flash system system.img
@@ -107,4 +107,4 @@ fastboot reboot
 
 ## Reports
 
-Tried this board with a different stock software version, or a different revision? Use the **Report your mirror** form on [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose) so this page and [Which mirrors work](../compatibility.md#which-mirrors-work) can say what worked where. Don't post your mirror's serial number.
+Tried this board with a different stock software version, or a different revision? Use the **Report your mirror** form on [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose). Don't post your mirror's serial number.

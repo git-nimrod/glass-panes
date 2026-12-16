@@ -109,7 +109,7 @@ object PaneWidgets {
         override fun applyStyle(style: Map<String, Any?>, tokens: Map<String, String>) {
             super.applyStyle(style, tokens)
             this.style = style; this.tokens = tokens
-            render(System.currentTimeMillis(), host.io.zone)
+            render(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone)
         }
 
         override fun tick(now: Long, zone: String?) = render(now, zone)
@@ -282,7 +282,7 @@ object PaneWidgets {
                     while (o.outWidth / (sample * 2) >= size && o.outHeight / (sample * 2) >= size) sample *= 2
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                 } catch (e: Exception) { null }
-                if (bmp != null) view.post { pictures[url] = bmp; render(System.currentTimeMillis(), host.io.zone) }
+                if (bmp != null) view.post { pictures[url] = bmp; render(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone) }
             }
         }
     }

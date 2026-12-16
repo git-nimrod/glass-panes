@@ -145,6 +145,15 @@ class ControlService : Service() {
     }
 
     private val slots = java.util.concurrent.Semaphore(8)
+    /** What GET /events watches: values already in memory (Events.kt). */
+    private val events = Events({
+        mapOf(
+            "presence" to listOf(Presence.present, Presence.state),
+            "audio" to listOf(AudioPlayer.state, AudioPlayer.volume, AudioPlayer.title, AudioPlayer.artist, AudioPlayer.error),
+            "screen" to listOf(CastPlayer.state, CastPlayer.kind, CastPlayer.title, CastPlayer.error, Screen.isOn(this)),
+            "page" to listOf(Kiosk.pageOk, Kiosk.shownPane),
+        )
+    })
     private val MAX_LINE = 4096
     private val MAX_HEADERS = 64
     /** The web page origin allowed to read this request's answer (one value per request thread). */
@@ -179,11 +188,18 @@ class ControlService : Service() {
                 val reader = BufferedInputStream(s.getInputStream(), 64 * 1024)
                 val first = boundedLine(reader) ?: return
                 var origin = ""
+                var host = ""
+                var headerKey = ""
+                var headerToken = ""
                 var contentLength = -1L
-                for (i in 0 until MAX_HEADERS) {                // read the headers (bounded); only Origin and Content-Length matter
+                for (i in 0 until MAX_HEADERS) {                // read the headers (bounded); only Origin, Host and Content-Length matter
                     val line = boundedLine(reader) ?: return
                     if (line.isEmpty()) break
                     if (line.startsWith("origin:", ignoreCase = true)) origin = line.substringAfter(':').trim()
+                    if (line.startsWith("host:", ignoreCase = true)) host = line.substringAfter(':').trim()
+                    // the key (and on /pair the login) in headers, so they stay out of the address (integration 1.4 on)
+                    if (line.startsWith("x-glass-panes-key:", ignoreCase = true)) headerKey = line.substringAfter(':').trim()
+                    if (line.startsWith("x-glass-panes-token:", ignoreCase = true)) headerToken = line.substringAfter(':').trim()
                     if (line.startsWith("content-length:", ignoreCase = true)) contentLength = line.substringAfter(':').trim().toLongOrNull() ?: -1L
                 }
                 val method = first.substringBefore(' ')
@@ -191,6 +207,11 @@ class ControlService : Service() {
                 // Requests with no Origin (Home Assistant, curl, a typed address) and from the player's own page are fine.
                 // On the mirror itself, a page from another site (an iframe card on a dashboard) is refused too, "null" origins included.
                 val local = s.inetAddress?.isLoopbackAddress == true
+                // A web page whose own name was pointed at the mirror (DNS rebinding) sends that name as the Host: refused.
+                if (!Origins.hostOk(host)) {
+                    reply(s, 403, """{"ok":false,"error":"not allowed from this address name"}""")
+                    return
+                }
                 if (origin.isNotEmpty() && origin != pageOrigin() && (origin != "null" || local)) {
                     reply(s, 403, """{"ok":false,"error":"not allowed from this web page"}""")
                     return
@@ -199,10 +220,11 @@ class ControlService : Service() {
                 val target = first.split(" ").getOrElse(1) { "/" }
                 val path = target.substringBefore('?')
                 val query = target.substringAfter('?', "")
+                RequestCount.note(path, Kiosk.mono())          // /status `requests`: how often Home Assistant asks, per path
 
                 val wantedKey = Kiosk.prefs(this).getString("key", "") ?: ""
                 val fromThisDevice = local
-                val givenKey = query.split("&").map { it.split("=", limit = 2) }
+                val givenKey = headerKey.ifEmpty { null } ?: query.split("&").map { it.split("=", limit = 2) }
                     .firstOrNull { it[0] == "key" }?.getOrNull(1)
                     ?.let { try { URLDecoder.decode(it, "UTF-8") } catch (e: Exception) { it } } ?: ""
                 // compared in constant time, so the key cannot be guessed a character at a time
@@ -279,7 +301,8 @@ class ControlService : Service() {
                             if (args["restart"] == "1") Kiosk.main.postDelayed({ Kiosk.activity?.restartForSettings("engine settings changed") }, 500)
                         }
                     }
-                    path == "/pair" -> pair(s, params(query))
+                    path == "/pair" -> pair(s, params(query) + listOfNotNull(
+                        headerToken.ifEmpty { null }?.let { "token" to it }, headerKey.ifEmpty { null }?.let { "key" to it }))
                     path == "/pair/open" -> {
                         // Pair again without adb (app 1.3.1): Home Assistant, holding this mirror's key, asks it to show a new code. The code is
                         // still the credential for the pairing itself; the old login and key keep working until the new pairing replaces them.
@@ -294,6 +317,23 @@ class ControlService : Service() {
                     }
                     path == "/page/address" -> pageAddress(s, params(query)["origin"], wantedKey.isNotEmpty() && !fromThisDevice && origin.isEmpty())
                     path == "/" || path == "/status" -> reply(s, 200, statusJson())
+                    // capability pane_fade: the web player hides the pane while the screen is dark and fades it in when it lights
+                    // wait=S (up to 25) with the dark and lit it last got: answers as soon as either differs (one call per 25 s at rest)
+                    path == "/light" -> {
+                        val q = params(query)
+                        val want = PresenceLight.waitMs(q["wait"])
+                        val dark0 = q["dark"]?.let { it == "1" }
+                        val lit0 = q["lit"]?.toIntOrNull()
+                        val end = Kiosk.mono() + want
+                        while (true) {
+                            val dark = PresenceLight.now(Screen.isOn(this), Kiosk.shownBrightness(this)) == 0
+                            val lit = Kiosk.litCount
+                            if (dark0 == null || dark != dark0 || (lit0 != null && lit != lit0) || Kiosk.mono() >= end) {
+                                reply(s, 200, PresenceLight.lightJson(dark, Kiosk.riseMs(this), lit)); break
+                            }
+                            Thread.sleep(PresenceLight.LIGHT_LOOK_MS)
+                        }
+                    }
                     path == "/alive" -> {
                         // the player page says it is running. Only the page on the mirror itself may say so.
                         if (fromThisDevice) {
@@ -495,6 +535,13 @@ class ControlService : Service() {
                             if (problem != null) reply(s, 409, "{\"ok\":false,\"error\":\"" + AudioLogic.jsonEscape(problem) + "\"}")
                             else reply(s, 200, CustomWake.json(this))
                         }
+                    }
+                    path == "/events" -> {
+                        // answers when something changed, so Home Assistant need not ask every few seconds (Events.kt)
+                        val q = params(query)
+                        val since = Events.since(q["since"])
+                        if (since == null) reply(s, 400, "{\"ok\":false,\"error\":\"since must be a number, 0 or more\"}")
+                        else reply(s, 200, events.waitFor(since, Events.waitMs(q["wait"])))
                     }
                     path == "/cast" -> reply(s, 200, CastPlayer.json())
                     path == "/cast/fcast" -> {
@@ -826,6 +873,8 @@ class ControlService : Service() {
             "\"boot\":" + Kiosk.boot.json(Kiosk.bootId) + "," +
             "\"boot_screen\":" + bootScreenJson() + "," +
             "\"recovery\":" + Kiosk.recoveryJson(this) + "," +
+            "\"network_watch\":" + NetWatch.json(now) + "," +
+            "\"requests\":" + RequestCount.json(Kiosk.mono()) + "," +
             "\"alive_report\":\"" + AliveReport.last.replace("\"", "'") + "\"," +
             "\"audio\":" + AudioPlayer.json() + "," +
             "\"music\":" + MusicPlayer.json() + "," +

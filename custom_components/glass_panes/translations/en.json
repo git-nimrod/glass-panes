@@ -39,6 +39,20 @@
         }
       }
     },
+    "step_pane": {
+      "name": "Next or previous pane",
+      "description": "Make a mirror show the next or previous pane in its Pane order (the list its swipes and bottom button step through; every pane when the list is empty). Wraps around.",
+      "fields": {
+        "display": {
+          "name": "Mirror",
+          "description": "The mirror's id, or its pane select (select.glass_panes_ followed by the mirror id)."
+        },
+        "direction": {
+          "name": "Direction",
+          "description": "next or previous."
+        }
+      }
+    },
     "show_camera": {
       "name": "Show a camera in a corner",
       "description": "Show a camera live in a corner of a mirror, over whatever pane is on it, for a while. A second call replaces the first and starts the time again.",

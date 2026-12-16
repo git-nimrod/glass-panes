@@ -11,19 +11,19 @@ Summary: **put the mirror in fastboot, double-click the installer, then pair the
 With the lemon glass panes 2AO image the app is built in, so you **don't need part 2**. [Part 2: install the app](install-app-lululemon-studio.md) is only for mirrors still on images 1 or 2.
 
 > [!CAUTION]
-> **There is no way back.** This **permanently erases the lululemon software**. You can't take a backup first, because the bootloader refuses reads. Don't do this to a mirror you still want to use as a Lululemon mirror.
+> **This erases the lululemon software.** You can't take a backup first, because the bootloader refuses reads. Going back is possible by messaging the maintainer privately on the [lemon.glass Discord](https://discord.gg/ueUDvpYGU) (see [Going back to stock](https://lemon.glass/docs/mirror/back-to-stock/)). Don't do this to a mirror you still want to use as a Lululemon mirror.
 
 > [!WARNING]
 > **Don't root it, and never run `fastboot flash boot`.** The locked bootloader still lets you write `boot`, but it only starts Lululemon's own signed one, and nobody has a copy to put back. Owners have bricked mirrors this way (with lk2nd or an AOSP `boot.img`). If you root or flash `boot` and hit problems, **there's no known fix**: the mirror is likely done for good. `fastboot boot <file>` is the safe way to try an image (it writes nothing), but the locked bootloader refuses unsigned ones, so it isn't a way in either. If you have root anyway, back up `boot` before you touch it.
 
 > [!NOTE]
-> **Tested on:** one unit. Board `MIR63A0-00-P1` (sticker reads `PCA#500240 RevP21`), stock software 1.25.0, flashed from Windows 11. Other boards and firmware versions are listed in [Which mirrors work](../compatibility.md#which-mirrors-work). Reports for other units are welcome.
+> **Tested on:** one unit. Board `MIR63A0-00-P1` (sticker reads `PCA#500240 RevP21`), stock software 1.25.0, flashed from Windows 11. Other boards and firmware versions are listed in [Which mirrors work](../compatibility.md#which-mirrors-work).
 
 > **Credit.** The Lululemon-mirror community worked out how to run Android on this hardware. Thanks to Onemoremichael, lrinQVQ, TimStewartJ, repairman29, porcuswine, vgab7 and everyone else in those threads.
 
 ## Step 0: make sure your mirror has the right board
 
-**Do this before you buy, open or flash anything.** Flashing replaces Lululemon's software, and there's no self-serve way back yet: see [Going back to stock](https://lemon.glass/guides/#doc/mirror/back-to-stock) on lemon.glass. These images are built for the Qualcomm **MSM8916** board (`MIR63A0-00-P1`, tested on RevP21). Other owners report that some newer mirrors use a different NXP-based board (i.MX8M Mini). That board needs different software, **and these images will not work on it**. Flashing the wrong image can leave a mirror that will not start.
+**Do this before you buy, open or flash anything.** These images are built for the Qualcomm **MSM8916** board (`MIR63A0-00-P1`, tested on RevP21). Some newer mirrors use a different NXP-based board (i.MX8M Mini). That board needs different software, **and these images will not work on it**. Flashing the wrong image can leave a mirror that will not start.
 
 - **Sticker on the main board** (near the micro-USB and Ethernet end): `MIR63A0-00-P1`, ideally `RevP21`. If it says anything else, stop and [report what yours says](https://github.com/git-nimrod/glass-panes/issues/new/choose).
 - **The FCC ID on the back sticker** (near where the power cable goes in): `2AOSD-RLSYM1R0` is the board these images are for. If the sticker says **"Contains: FCC ID `VPYLBEE5HY1MW`"** it is the newer NXP board, and these images will not work. Community projects exist for that board: see [Other boards and write-ups](../compatibility.md#other-boards-and-write-ups).
@@ -37,7 +37,7 @@ Older units are more likely to have the Qualcomm board, and later-production uni
 | | |
 |---|---|
 | A mirror | Model One with the **MIR63A0-00-P1 RevP21** board. The sticker is on the main board near the micro-USB and Ethernet end. (The "FW AD V1.01" sticker is **not** the board id.) RevP18, RevP19 and RevP20 units on newer stock software have also worked (see [which mirrors work](../compatibility.md#which-mirrors-work)) |
-| Cable and computer | A **data** micro-USB cable (many cables only charge) and a Windows, Mac or Linux computer with an internet connection. Nothing to install first: the installer fetches Google's `adb` and `fastboot` itself if they aren't there. [scrcpy](https://github.com/Genymobile/scrcpy) is optional |
+| Cable and computer | A **data** micro-USB cable (many cables only charge) and a Windows computer with an internet connection. Nothing to install first: the installer fetches Google's `adb` and `fastboot` itself if they aren't there. [scrcpy](https://github.com/Genymobile/scrcpy) is optional |
 | The installer | One download: **[Glass-Panes-Mirror-Installer.zip](https://github.com/git-nimrod/glass-panes/releases/download/lemonglass-panes-2ao-v1.2.1209/Glass-Panes-Mirror-Installer.zip)**. It downloads the image itself (about 1.2 GB). No Git, GitHub account or programming tools needed |
 | Home Assistant | Lemon Glass Panes 1.0.0 or newer, for pairing at the end |
 | Time | About an hour, most of it opening the mirror. The first boot after flashing takes about 5 minutes |
@@ -69,10 +69,10 @@ A **cold boot** means cutting wall power. One method: plug the mirror into a **s
 1. Connect the micro-USB cable and boot the mirror into fastboot (step 1).
 2. In **Device Manager**, fastboot first appears as an unknown **"Android"** device with an error (`USB\VID_18D1&PID_D00D`).
 3. Install the driver. Get **Google USB Driver** (Android Studio's **SDK Manager > SDK Tools**, or let the installer download it to `%LOCALAPPDATA%\GlassPanes\usb_driver`). Then in **Device Manager**, right-click the device and choose **Update driver > Browse my computer > Let me pick > Have Disk**. Type the **full literal path** to the driver folder (the variable `%LOCALAPPDATA%` does **not** expand there). Choose **Android Bootloader Interface**.
-4. Use the Google driver. Reports on **Zadig with the WinUSB driver** are mixed: it worked for one owner of this board and failed for another.
+4. Use the Google driver. **Zadig with the WinUSB driver** worked on one unit of this board and failed on another.
 5. Use a **normal (non-admin)** terminal and run `fastboot devices`. **Expected:** it lists the mirror.
 6. **If nothing is listed at all**, and Device Manager shows no new device (on a Mac, `system_profiler` shows nothing), the usual cause is the **cable**. It has to be a micro-USB **data** cable, and many are charge-only. Try a different cable and a different USB port before anything else.
-7. **Windows still won't see it, or the driver won't install?** Use a Linux live USB instead: Linux needs no driver for fastboot. See [Fastboot from a Linux live USB](fastboot-linux.md). On Linux or a Mac, run `sh install-mirror.sh` from the installer folder (same steps as the Windows one), or install [by hand](#install-by-hand).
+7. **Windows still won't see it, or the driver won't install?** Use a Linux live USB instead: Linux needs no driver for fastboot. See [Fastboot from a Linux live USB](fastboot-linux.md). From Linux, install [by hand](#install-by-hand).
 
 ## 3. Download the installer
 
@@ -86,8 +86,6 @@ Already downloaded `system.img`, `userdata.sparse` and `SHA256SUMS` yourself? Pu
 ## 4. Run the installer
 
 **Double-click (recommended):** in the folder you extracted, double-click **`Install Glass Panes mirror.cmd`**. Windows may say the file came from the internet: choose **Run** (or **More info > Run anyway**). The installer asks for your Wi-Fi name and password, downloads what it needs, tells you when to put the mirror in fastboot, and asks you to type **FLASH** before it erases anything. It changes no Windows settings.
-
-**Mac or Linux:** open a terminal in the extracted folder and run `sh install-mirror.sh`. It does the same steps (Mac needs Python 3: `xcode-select --install`). No driver is needed.
 
 **From PowerShell instead** (for the options below):
 
@@ -130,7 +128,7 @@ To test the installer without changing the mirror, run it with `-NoFlash` first:
 | `-ImageDir <folder>` | The folder with files you downloaded yourself. Leave it out and the installer downloads them |
 | `-WifiSsid "<name>"` | The Wi-Fi network the mirror should join. You're asked for the password. On images newer than `lemonglass-panes-2ao-v1.0.1226` it goes into the image before flashing |
 | `-WifiHidden` | The network doesn't show its name |
-| `-NetworkAdb` | Turns on adb over the network (port 5555), kept on across restarts. Off unless you ask. It's set before flashing, so changing it later means running the installer again, which erases the mirror |
+| `-NetworkAdb` | Turns on adb over the network (port 5555), kept on across restarts. Off unless you ask. It's set before flashing, so changing it later means running the installer again, which erases the mirror. Only your computer's key is let in, but anyone who copies that key (`adbkey` in your `.android` folder) gets full control of the mirror from your network. Leave it off on a shared network |
 | `-NoFlash` | Only checks the files and makes `userdata-yours.sparse`. Nothing is sent to the mirror |
 | `-SetupOnly` | Doesn't flash. Only runs the after-boot setup on a mirror that's already running and plugged in, for example to change the Wi-Fi |
 | `-KeyPub <file>` | Use a different adb public key than `%USERPROFILE%\.android\adbkey.pub` |
@@ -145,11 +143,11 @@ In Home Assistant, open **Lemon Glass Panes** in the sidebar, then **Mirrors > A
 
 **Flashing a mirror you already had in Home Assistant?** Don't press **Add mirror**. Open that mirror's page instead (the gear on its chip in the top bar) and use **Connection > Pair again…**. It keeps the same mirror, so its entities, automations and settings carry on. **Add mirror** makes a second one (`select.glass_panes_mirror_2` and so on) and leaves the old one behind. If that already happened, see [Remove an old or doubled-up mirror](../getting-started.md#remove-an-old-or-doubled-up-mirror).
 
-App updates now come from Home Assistant: the mirror's **Mirror app** update entity installs them, with no cable.
+App updates come from Home Assistant: the mirror's **Mirror app** update entity installs them, with no cable.
 
 ## 6. Set up gestures (optional)
 
-To change panes with a swipe of your arm or hand, stand where you usually stand in front of the mirror and, in Home Assistant, open **Lemon Glass Panes > Mirrors > Settings > Gestures**. Switch on **Swipe between panes**, then press **Set up gestures**. The mirror's own screen takes it from there: stand still for a moment, then swipe towards your left and right ten times each, then flick your hand. It works out how the camera is turned and how far and fast you swipe, and keeps only those numbers, never a picture. Anyone else in the house can run it too, and each run adds to what the mirror knows.
+To change panes with a swipe of your arm or hand, stand where you usually stand in front of the mirror and, in Home Assistant, open **Lemon Glass Panes > Mirrors > Settings > Gestures**. Switch on **Swipe between panes**, then press **Set up gestures**. On the mirror's screen, press **Teach** next to a gesture and make one sweep, then **Keep** or **Redo**. Swipes to your left and right are needed; up and down are optional. Press **Finish and save** when you have enough of each. It keeps only numbers, never a picture. Details: [Swipe between panes](../swipes.md#teach-the-mirror-your-swipes-2ao-mirror).
 
 ## What to expect
 
@@ -183,7 +181,7 @@ Use this to flash without the installer. Flashed by hand, the image trusts the s
 
    If you have never used `adb`, you have no key to save, and the first two lines report a missing file. Continue with the rest.
 
-**What this means:** the project key is public. Anyone who plugs a USB cable into a mirror flashed this way can control it. adb over the network is off, so it takes physical access. The installer avoids this by putting your own key in instead.
+**What this means:** the project key is public. Anyone who plugs a USB cable into a mirror flashed this way can control it. adb over the network is off, so it takes physical access. **Never turn on adb over the network (`adb tcpip 5555`) on a mirror flashed this way:** anyone on your network could then control it with the public key. The installer avoids this by putting your own key in instead.
 
 **To put your own key back later:** copy the two `.mine` files back over `adbkey` and `adbkey.pub`, then run `adb kill-server`.
 
@@ -243,4 +241,4 @@ Report results for other board revisions or firmware in a Lemon Glass Panes issu
 
 ## Next
 
-Pair the mirror (step 5) and start building panes: see [Getting started](../getting-started.md). [Part 2](install-app-lululemon-studio.md) is only for mirrors on images 1 or 2.
+Pair the mirror (step 5) and start building panes: see [Getting started](../getting-started.md).

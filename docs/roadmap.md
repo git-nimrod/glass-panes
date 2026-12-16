@@ -1,10 +1,8 @@
 # Roadmap
 
-This page lists planned work. It has no dates, the order can change, and an item can be dropped if the mirror hardware cannot do it. Last updated December 13, 2026 (v1.3.0).
+Planned work has no dates, the order can change, and an item can be dropped if the mirror hardware cannot do it. Last updated December 13, 2026 (v1.3.0).
 
 ## Done in earlier releases
-
-These items were on earlier versions of this page and have shipped:
 
 | Item | Shipped in | Where to read about it |
 |---|---|---|
@@ -18,7 +16,8 @@ These items were on earlier versions of this page and have shipped:
 | Live cameras on a pane | Mirror app 1.0.0 | [Live cameras on a pane](cameras.md) |
 | Home Assistant dashboards on a pane, drawn natively on the 2AO | v1.0.0, Mirror app 1.0.0 | [Show a Home Assistant dashboard on the mirror](dashboards.md) |
 | Videos and pictures full screen from Home Assistant | Mirror app 1.0.0, Linux kiosk 0.1.0 | [Show videos and pictures on the mirror](screen-player.md) |
-| Screen on/off switch and quiet hours | v0.13.0, Mirror app 0.13.0 | [Getting started: Quiet hours](getting-started.md#quiet-hours-screen-off-at-night) |
+| A widget catalogue in the edit area: every widget with a live preview and what it needs | v0.13.0 | [v0.13.0 release notes](release-notes/v0.13.0.md) |
+| Screen on/off switch and quiet hours | v0.13.0, Mirror app 0.13.0 | [Quiet hours](api.md#quiet-hours-screen-off-at-night) |
 | Brightness that follows a light sensor | v0.13.0 (blueprint) | [Getting started: Recipe](getting-started.md#recipe-show-the-pane-when-someone-walks-up) |
 | Lemon Glass Panes on the Mirror 1.1 (NXP board) | v1.0.0, Linux kiosk 0.1.0 | [Installing Lemon Glass Panes on a Mirror 1.1](mirror-linux/install.md) |
 | Fastboot on Linux | Guide | [fastboot-linux.md](mirror-app/fastboot-linux.md) |
@@ -41,7 +40,6 @@ Each item has a status:
 | Item | Status | Notes |
 |---|---|---|
 | A shared place to find custom widgets other people make | Not started | Your own widgets (`config/glass_panes/widgets/`) and shared saved sets shipped in v1.3.0. |
-| A widget catalogue inside the edit area: every widget type with a preview and what to bind to it | In progress | Add > Widgets shows every widget with a live preview, what it needs and where to get it, with a search box. |
 | Casting from phones and computers, iPhones included | Not started | The mirror app already has an FCast receiver (the open protocol Grayjay uses), switched off: FCast works only from Android and desktop apps, so it waits until iPhones can cast too (AirPlay or Google Cast). |
 | Lower memory use on the mirror | In progress | The mirror has under 1 GB of memory. App 1.0.0 draws most widgets with Android's own views to save memory. What you can do today: [Keep the mirror running smoothly](performance.md). |
 

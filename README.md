@@ -8,29 +8,28 @@
 [![Version](https://img.shields.io/github/v/release/git-nimrod/glass-panes?label=version&color=a3df90)](https://github.com/git-nimrod/glass-panes/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/ueUDvpYGU)
 
-Lemon Glass Panes is a Home Assistant integration for taking over a Lululemon Studio mirror and turning it into something you actually want on your wall. I wanted the mirror to be fun, not just smart, so you design every screen yourself. Each screen is a **pane**, you build it in a drag-and-drop builder right in the Home Assistant sidebar, and your automations decide which pane the mirror shows and when.
+Lemon Glass Panes is a Home Assistant integration that turns a Lululemon Studio mirror into a display whose screens you design yourself. Each screen is a **pane**: you build it in a drag-and-drop builder in the Home Assistant sidebar, and your automations decide which pane the mirror shows and when.
 
-For the mirror itself (which board you have, what's inside, other projects, and going back to stock), see [lemon.glass](https://lemon.glass), the community guide to the Lululemon Studio mirror. Its Lemon Glass Panes section has these install guides too.
+For the mirror itself (which board you have, what's inside, other projects, and going back to stock), see [lemon.glass](https://lemon.glass), the community guide to the Lululemon Studio mirror.
 
 <p align="center">
   <img src="docs/images/builder-cover.png" alt="The Lemon Glass Panes builder: the pane list on the left and a quiet garden pane in the middle, with the time in words, the date, the weather, a quote, the moon and Monet's water lilies along the bottom" width="900">
 </p>
 
-<sub>The builder, showing a pane.</sub>
-
 ## What you need
 
-Lemon Glass Panes runs in Home Assistant, and each mirror gets an image with the Lemon Glass Panes software already on it. There are two mirror boards out there, and they take different paths, so check yours first:
+Lemon Glass Panes runs in Home Assistant, and each mirror gets an image with the Lemon Glass Panes software already on it. The two mirror boards take different images, so check yours first:
 
 | You have | FCC ID (sticker near the power input) | What you install |
 |---|---|---|
 | Home Assistant | Not needed | The Lemon Glass Panes integration from HACS: the builder and your panes. Install it first. ([`custom_components/glass_panes/`](custom_components/glass_panes)) |
-| Lululemon Studio mirror, board `MIR63A0-00-P1` (2AO) | `2AOSD-RLSYM1R0` | The lemon glass panes 2AO image: Android with the Lemon Glass Panes mirror app built in ([`mirror-app/`](mirror-app)). Tested on RevP21, and people have reported RevP18, RevP19 and RevP20 working too. |
+| Lululemon Studio mirror, board `MIR63A0-00-P1` (2AO) | `2AOSD-RLSYM1R0` | The lemon glass panes 2AO image: Android with the Lemon Glass Panes mirror app built in ([`mirror-app/`](mirror-app)). Tested on RevP21; RevP18, RevP19 and RevP20 are reported working. |
 | Mirror 1.1, NXP board (VPY) | `VPYLBEE5HY1MW` | The lemon glass VPY image: the community's [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror) Linux with the Lemon Glass Panes kiosk built in ([`mirror-linux/`](mirror-linux)). See [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). |
+| A tablet, wall panel or any web browser | Not needed | Nothing. It opens a sign-in link from the builder: [Use a tablet, wall panel or browser](docs/getting-started.md#use-a-tablet-wall-panel-or-browser). Tested less than the mirrors. |
 
-Right now the Android image (lemon glass panes 2AO) doesn't work on the `VPYLBEE5HY1MW` mirror. That's being looked into, and the goal is to have an Android image for it in the future. Before you buy or flash a mirror, check its FCC ID with [Which board do I have?](docs/mirror-app/hardware.md#which-board-do-i-have) or [Identify a Mirror](https://lemon.glass/guides/#doc/mirror/identify) on lemon.glass. Everything people have reported so far is in [Which mirrors work](docs/compatibility.md#which-mirrors-work).
+The Android image (lemon glass panes 2AO) doesn't work on the `VPYLBEE5HY1MW` mirror. Before you buy or flash a mirror, check its FCC ID with [Which board do I have?](docs/mirror-app/hardware.md#which-board-do-i-have) or [Identify a Mirror](https://lemon.glass/docs/mirror/identify/) on lemon.glass. Reported results are in [Which mirrors work](docs/compatibility.md#which-mirrors-work).
 
-Any web browser can show a pane too, so you can play with the builder before you touch a mirror.
+[lemon.glass](https://lemon.glass) calls the two boards Gen 1 and Gen 2: Gen 1 is the Lululemon Studio mirror (2AO), Gen 2 is the Mirror 1.1 (VPY).
 
 ## Install the integration (HACS)
 
@@ -48,12 +47,12 @@ If you'd rather install by hand, copy `custom_components/glass_panes/` into your
 
 ## Set up a mirror
 
-Flashing an image replaces Lululemon's software, and there's no self-serve way back yet. Read [Going back to stock](https://lemon.glass/guides/#doc/mirror/back-to-stock) on lemon.glass before you flash a mirror you might still want for Lululemon Studio.
+Flashing an image replaces Lululemon's software. The original Mirror goes back by messaging the maintainer privately on the lemon.glass Discord, and a Mirror 1.1 from the backup its flasher makes. Read [Going back to stock](https://lemon.glass/docs/mirror/back-to-stock/) on lemon.glass before you flash a mirror you might still want for Lululemon Studio.
 
 Flashing also ends Lululemon Studio on that mirror. Lululemon's terms don't allow other software on it, so they can close your Studio account, and it almost certainly voids any warranty you have left. You're changing hardware you own, at your own risk.
 
 1. Install the mirror software:
-   - Lululemon Studio mirror (2AO): follow [part 1 of the mirror guide](docs/mirror-app/install-android-lululemon-studio.md). The installer (Windows, Mac or Linux) flashes the **lemon glass panes 2AO** image, which already has the mirror app on it. (Earlier versions of this image were called `mirror-android-1` to `mirror-android-3`.)
+   - Lululemon Studio mirror (2AO): follow [part 1 of the mirror guide](docs/mirror-app/install-android-lululemon-studio.md). The Windows installer flashes the **lemon glass panes 2AO** image, which already has the mirror app on it. (Earlier versions of this image were called `mirror-android-1` to `mirror-android-3`.)
    - Mirror 1.1 (VPY): follow [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). Its flasher writes the **lemon glass VPY** image, which already has the Lemon Glass Panes kiosk on it. If your mirror already runs LemonadeMirror, one command over SSH adds Lemon Glass Panes instead.
 
    When it's done, the mirror shows a six-digit code and its address.
@@ -70,7 +69,7 @@ The full walkthrough is in [Getting started](docs/getting-started.md).
 
 **Builder and panes**
 - A drag-and-drop builder on a portrait (1080 x 1920) or wide (1920 x 1080) canvas, on a computer or a phone: pick entities, place and resize widgets on a 40 px grid, line them up, undo, and save.
-- Named looks for each widget, 6 colour themes (one made for two-way mirror glass) and 57 fonts under open licences. You can edit text right on the canvas.
+- Named looks for each widget, 6 colour themes (one made for two-way mirror glass) and 68 fonts under open licences. You can edit text right on the canvas.
 - Pictures and looping videos uploaded from your computer or phone, and photo slideshows from a Home Assistant media folder.
 - Home Assistant dashboard views and live cameras inside a pane.
 - Rules that change a widget's colour, size or icon when a value goes above, below or between numbers.
@@ -92,6 +91,82 @@ The full walkthrough is in [Getting started](docs/getting-started.md).
 - Camera presence, which only ever sends numbers, never pictures. See [The mirror's camera](docs/camera.md).
 - Swipe between panes with a sideways wave of your hand (Mirror app 1.0.0), and on a Mirror 1.1, the bottom button as tap, double press and hold.
 - The mirror's speaker as a media player that Music Assistant can play to.
+
+## Documentation
+
+**Start**
+
+| I want to... | Read |
+|---|---|
+| Install Lemon Glass Panes and make my first pane | [Getting started](docs/getting-started.md) |
+| Use a tablet, wall panel or browser instead of a mirror | [Use a tablet, wall panel or browser](docs/getting-started.md#use-a-tablet-wall-panel-or-browser) |
+| Check whether my mirror works | [Which mirrors work](docs/compatibility.md#which-mirrors-work), [Mirror hardware and what works](docs/mirror-app/hardware.md) |
+| Understand how it all fits together | [How Lemon Glass Panes works](docs/how-it-works.md) |
+
+**Lululemon Studio mirror (2AO, Gen 1)**
+
+| I want to... | Read |
+|---|---|
+| Install from Windows | [Part 1: install Android and the Lemon Glass Panes app](docs/mirror-app/install-android-lululemon-studio.md) |
+| Install from Linux | [Flash from Linux](docs/mirror-app/fastboot-linux.md) |
+| Look up values for the tested board | [RevP21 board notes](docs/mirror-app/board-revp21.md), [board revisions](docs/mirror-app/board-revisions.md) |
+| Update the app | [Update the mirror app](docs/mirror-app/update-app.md) |
+| Install the app by hand (images 1 and 2 only) | [Install the app by hand](docs/mirror-app/install-app-lululemon-studio.md) |
+| Run commands on the mirror | [adb command glossary](docs/mirror-app/adb-commands.md) |
+| Play music on the mirror | [Play music through the mirror](docs/mirror-app/audio.md) |
+
+**Mirror 1.1 (VPY, Gen 2)**
+
+| I want to... | Read |
+|---|---|
+| Install from Windows | [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md) |
+| Install from Linux or macOS | [Install lemon glass VPY from Linux or macOS](docs/mirror-linux/install-from-linux-or-mac.md) |
+| Look up values for the tested board | [Notes for the EVT A08 board](docs/mirror-linux/board-a08.md) |
+| Update the kiosk | [Update the kiosk](docs/mirror-linux/update-kiosk.md) |
+| Add the kiosk to a running LemonadeMirror | [Install the kiosk by hand](docs/mirror-linux/install-kiosk-by-hand.md) |
+| Run commands on the mirror | [Shell commands for the mirror](docs/mirror-linux/shell-commands.md) |
+| Play music on the mirror | [Sound on the mirror's speakers](docs/mirror-linux/audio.md) |
+| See what it can already do | [What your Mirror 1.1 can already do](docs/mirror-linux/what-it-can-do.md) |
+| Keep stock Android instead (experimental) | [Install on stock Android on a Mirror 1.1](docs/mirror-app/install-android-mirror-1.1.md) |
+
+**Use the mirror's features**
+
+| I want to... | Read |
+|---|---|
+| Light the screen when someone walks up, or tune presence | [Presence and gestures](docs/presence.md) |
+| Change panes with a wave of the hand | [Swipe between panes](docs/swipes.md) |
+| Talk to the mirror, or use it as a Bluetooth proxy | [Voice assistant, wake word and Bluetooth proxy](docs/voice-and-bluetooth.md) |
+| Show a video or picture full screen | [Show videos and pictures on the mirror](docs/screen-player.md) |
+| Put a live camera on a pane | [Live cameras on a pane](docs/cameras.md) |
+| Show a Home Assistant dashboard on the mirror | [Show a Home Assistant dashboard on the mirror](docs/dashboards.md) |
+| Know what the camera does, and what the mirror sees, hears and sends | [The mirror's camera](docs/camera.md), [Privacy](docs/privacy.md) |
+
+**Fix and update**
+
+| I want to... | Read |
+|---|---|
+| Fix something that isn't working | [Troubleshooting and FAQ](docs/troubleshooting.md) |
+| Know which app or kiosk version a feature needs | [Compatibility](docs/compatibility.md) |
+| See what changed in a release | [Release notes](docs/release-notes/README.md) |
+| Keep the mirror fast, or fix slow panes | [Keep the mirror running smoothly](docs/performance.md) |
+
+**Automate and build**
+
+| I want to... | Read |
+|---|---|
+| Call a service, or look up a mirror's entities | [Services, entities, web and websocket API](docs/api.md) |
+| Have an AI agent build panes | [Agents and automations](docs/agents.md) |
+| Write panes or widgets by hand | [Pane format](docs/pane-schema.md), [Custom widgets](docs/custom-widgets.md) |
+| Write a kiosk, or call the mirror app directly | [Mirror app API and presence webhook](docs/mirror-app/api.md), [Player and sign-in](docs/player.md) |
+
+**The mirror itself, and the project**
+
+| I want to... | Read |
+|---|---|
+| Learn about boards, hardware, firmware, safety, going back to stock | The [lemon.glass guides](https://lemon.glass/docs/) |
+| Look up an image's name, release and checksums | [Image names and releases](https://lemon.glass/docs/images/) on lemon.glass |
+| See what else people have done with their mirrors | [Projects](https://lemon.glass/projects/) on lemon.glass |
+| See how it's tested, or help out | [How Lemon Glass Panes is tested](docs/testing.md), [CONTRIBUTING](.github/CONTRIBUTING.md) |
 
 ## Widgets
 
@@ -156,42 +231,13 @@ A widget that needs data you don't have yet links to an integration that gives i
 
 ## Updates
 
-Update the integration through HACS. Updating keeps your panes, uploads and logins. The mirror app (`app-v...`) and the Linux kiosk (`kiosk-linux-v...`) have their own releases because they change less often, and Home Assistant shows an update for each mirror when a new one comes out. [Compatibility](docs/compatibility.md) lists which app version each feature needs, and what's coming next is in the [roadmap](docs/roadmap.md).
+Update the integration through HACS. Updating keeps your panes, uploads and logins. The mirror app (`app-v...`) and the Linux kiosk (`kiosk-linux-v...`) have their own releases, and Home Assistant shows an update for each mirror when a new one comes out. [Compatibility](docs/compatibility.md) lists which app version each feature needs, and what's coming next is in the [roadmap](docs/roadmap.md). What changed in each release: [release notes](docs/release-notes/README.md).
 
 ## Help and feedback
 
 - Found a problem? Press **Report an issue** in the builder's top bar. It opens [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose), and the form asks for your version numbers.
 - Please don't paste tokens, webhook addresses or other private details into an issue.
-- Questions, ideas, or just want to show off a pane? Come hang out on the [lemon.glass Discord](https://discord.gg/ueUDvpYGU). Lenny, the help bot there, answers Mirror and Lemon Glass Panes questions from these docs and the lemon.glass guides: mention @Lenny or use `/ask` in the help channel. If Lenny can't sort it out, it tags a maintainer.
-
-## Documentation
-
-| I want to... | Read |
-|---|---|
-| Install Lemon Glass Panes and make my first pane | [Getting started](docs/getting-started.md) |
-| Fix something that isn't working | [Troubleshooting and FAQ](docs/troubleshooting.md) |
-| Check whether my mirror works | [Which mirrors work](docs/compatibility.md#which-mirrors-work), [Mirror hardware and what works](docs/mirror-app/hardware.md) |
-| Put Lemon Glass Panes on a Lululemon Studio mirror (2AO) | [Part 1: install Android and the Lemon Glass Panes app](docs/mirror-app/install-android-lululemon-studio.md) ([Part 2](docs/mirror-app/install-app-lululemon-studio.md) is only for mirrors on images 1 or 2) |
-| Put Lemon Glass Panes on a Mirror 1.1 (VPY) | [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md) (experimental: [keep its own Android and add the app](docs/mirror-app/install-android-mirror-1.1.md)) |
-| Update the app on a mirror | [Update the mirror app](docs/mirror-app/update-app.md) |
-| Know what the camera does | [The mirror's camera](docs/camera.md) |
-| Talk to the mirror, or use it as a Bluetooth proxy | [Voice assistant, wake word and Bluetooth proxy](docs/voice-and-bluetooth.md) |
-| Play music on the mirror | [Play music through the mirror](docs/mirror-app/audio.md) |
-| Show a video or picture full screen | [Show videos and pictures on the mirror](docs/screen-player.md) |
-| Put a live camera on a pane | [Live cameras on a pane](docs/cameras.md) |
-| Change panes with a wave of the hand | [Swipe between panes](docs/swipes.md) |
-| Show a Home Assistant dashboard on the mirror | [Show a Home Assistant dashboard on the mirror](docs/dashboards.md) |
-| Keep the mirror fast, or fix slow panes | [Keep the mirror running smoothly](docs/performance.md) |
-| Know what the mirror sees, hears and sends | [Privacy](docs/privacy.md) |
-| Run commands on an Android mirror | [adb command glossary](docs/mirror-app/adb-commands.md) |
-| Automate it or talk to it from code | [Services, web and websocket API](docs/api.md), [Mirror app API and presence webhook](docs/mirror-app/api.md) |
-| Write my own widget | [Custom widgets](docs/custom-widgets.md) |
-| Have an AI agent build panes | [Agents and automations](docs/agents.md) |
-| Understand how it all fits together | [How Lemon Glass Panes works](docs/how-it-works.md), [Player and sign-in](docs/player.md), [Pane format](docs/pane-schema.md) |
-| Learn about the mirror itself: boards, hardware, firmware, safety, going back to stock | The [lemon.glass guides](https://lemon.glass/guides/) |
-| Look up an image's name, release and checksums | [Image names and releases](https://lemon.glass/guides/#doc/images) on lemon.glass |
-| See what else people have done with their mirrors | [Projects](https://lemon.glass/projects/) on lemon.glass |
-| See how it's tested, or help out | [How Lemon Glass Panes is tested](docs/testing.md), [CONTRIBUTING](.github/CONTRIBUTING.md) |
+- Questions and ideas go to the [lemon.glass Discord](https://discord.gg/ueUDvpYGU). Lenny, the help bot there, answers Mirror and Lemon Glass Panes questions from these docs and the lemon.glass guides: mention @Lenny or use `/ask` in the help channel. If Lenny can't sort it out, it tags a maintainer.
 
 ## Privacy
 
@@ -222,7 +268,7 @@ Built in:
 
 - Cut-outs from Claude Monet's *Water Lilies* (public domain) for the lily pond.
 - [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers (Apache 2.0).
-- 57 fonts under open licences. Each font's licence ships next to it in `custom_components/glass_panes/player/fonts/`.
+- 68 fonts under open licences. Each font's licence ships next to it in `custom_components/glass_panes/player/fonts/`.
 
 ## Not affiliated with lululemon
 

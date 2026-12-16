@@ -280,16 +280,26 @@ object PaneIsland {
 
     /**
      * What goes in a widget's spot instead of a browser box while memory stays critical (Kiosk.skipBoxes): a quiet note, said in the
-     * diary. The pane gets its box again the next time it is drawn after memory recovers.
+     * diary. Once memory recovers, MainActivity's memory watch redraws the pane on screen ([hasPaused]), which gives it its box back.
      */
     fun pausedNote(ctx: Context, what: String): View {
         Kiosk.log("memory", "paused $what: memory has stayed critical")
         return TextView(ctx).apply {
+            tag = PAUSED
             text = "Paused to save memory"
             setTextColor(Color.argb(90, 255, 255, 255))
             setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f)
             gravity = Gravity.CENTER
         }
+    }
+
+    private const val PAUSED = "gp-paused-to-save-memory"
+
+    /** True when a widget under [root] shows the [pausedNote]. */
+    fun hasPaused(root: View): Boolean {
+        if (root.tag == PAUSED) return true
+        if (root is ViewGroup) for (i in 0 until root.childCount) if (hasPaused(root.getChildAt(i))) return true
+        return false
     }
 
     /** The browser boxes and Vitro island pages shown under [root], for a screen capture. */

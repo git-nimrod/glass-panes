@@ -4,7 +4,7 @@ This is for the newer Lululemon Studio mirror, the NXP one. The sticker near the
 `VPYLBEE5HY1MW`"** and the case is usually marked "Mirror v1.1". If your sticker says `2AOSD-RLSYM1R0` instead, you have the
 Qualcomm board: use the [Android guide](../mirror-app/install-android-lululemon-studio.md). To check, see
 [Which board do I have?](../mirror-app/hardware.md#which-board-do-i-have) lemon.glass compares the known ways into this board in
-[Getting into a Gen 2](https://lemon.glass/guides/#doc/mirror/gen2-access).
+[Getting into a Gen 2](https://lemon.glass/docs/mirror/gen2-access/).
 
 Summary: get the mirror to its U-Boot prompt (this means opening the case), run the flasher from Windows, a Mac or Linux to back up
 the mirror and write the **lemon glass VPY** image, then pair the mirror in Home Assistant. If the mirror already runs LemonadeMirror, use
@@ -86,18 +86,14 @@ Get `glass-panes-mirror11-flasher.zip` from the newest **lemon glass VPY** relea
 - asks for your Wi-Fi name and password, a password for the mirror's `mirror` login, and asks you to type **I HAVE A BACKUP**
   before it erases anything
 
-**On a Mac or Linux:** put the two image files from the same release (`glass-panes-mirror11-rootfs.img.xz` and
-`glass-panes-mirror11-boot.img`) in the folder you extracted the zip into. Find the mirror's disk with `diskutil list` (Mac) or
-`lsblk` (Linux), then back it up and flash it:
-
-```
-sudo ./flash-mirror.sh /dev/sdX --backup-to mirror11-emmc-backup.img
-sudo ./flash-mirror.sh /dev/sdX
-```
-
-(On a Mac, use the `/dev/rdiskN` name; it is faster.)
+**On a Mac or Linux:** follow [Install lemon glass VPY from Linux or macOS](install-from-linux-or-mac.md).
 
 It only writes two partitions (`boot_b` and `userdata`). The bootloader, Android and the partition table stay as they are.
+
+**Not sure your board matches?** Flashers after v1.3.1216 can read the storage and write nothing:
+`sudo ./flash-mirror.sh /dev/sdX --check`. It prints the storage size and where each partition is, and says whether that matches the
+tested board. A different storage size alone is fine. If a partition is in another place, stop and report the printout
+([Reports](board-a08.md#reports)).
 
 ### 4. Tell U-Boot to start it
 
@@ -119,9 +115,9 @@ gouda-percha (the `PROG1` discovery and the RAM-only boot) and jmurzy; read thei
 
 > [!WARNING]
 > Unplug the mirror before you put the bridge on the `PROG1` pads or take it off. A small 0 Ω resistor sits right next to the pads, and
-> one owner's wire slid onto it while being removed: that blew the 12 V fuse and the 1.2 V supply that feeds the Ethernet chip and the
+> a wire that slid onto it while being removed blew the 12 V fuse and the 1.2 V supply that feeds the Ethernet chip and the
 > display link, and the board never showed a picture again. A wire held in place (tape or a clip) is safer than a loose part. Keep the
-> USB cable free of strain too: another owner's micro-USB connector came off the board with its pads when the mirror was moved.
+> USB cable free of strain too: a micro-USB connector has come off the board with its pads when a mirror was moved.
 
 1. Follow lulumirror1.1's steps up to and including **Test persistent USB boot**: download mode through the `PROG1` pads, expose the
    storage, **back up**, and the persistent USB boot. After that the mirror shows up as a USB disk every time it is powered on, with
@@ -135,6 +131,17 @@ gouda-percha (the `PROG1` discovery and the RAM-only boot) and jmurzy; read thei
    It changes only that one setting, and refuses to touch it when it can't find the mirror's saved settings where this board keeps
    them.
 3. Disconnect the USB cable, cut power and plug it back in. Then pair it as in step 5.
+
+With no console you can't see why a stage stalls, so check each one before the next:
+
+| Stage | When it works | If not |
+|---|---|---|
+| `PROG1` bridged, power on | The computer sees the board in download mode (`uuu -lsusb` lists it) and the screen stays dark | Nothing listed: check the bridge and the USB cable, with the mirror unplugged while you touch the pads |
+| lulumirror1.1 starts the board over USB | A new USB disk of about 13 to 15 GiB appears (`lsblk`) | The board drops off USB after the first stage: reported on rev A0B, stop there ([Board revisions](board-a08.md#board-revisions-reported)) |
+| `--check` | "This matches what the flasher needs" | "Not a match": stop and report the printout |
+| Backup | "backup OK" and a `.sha256` file next to it | Don't flash without it |
+| Flash | "Flash complete" | The flasher names what it refused; nothing is half-written before its checks pass |
+| First power-on after `--set-boot` | A few minutes, one restart by itself, then the six-digit code | No code: read `mirror-firstboot.log` ([If something goes wrong](#if-something-goes-wrong)) |
 
 To set only the start command again later (the image is already flashed), run `sh flash-mirror.sh /dev/sdX --set-boot` with no image
 files next to it. This route is new and has not been tried on a mirror by the project yet.
@@ -157,6 +164,8 @@ Everything the mirror can do from Home Assistant once it is paired, button and A
 Home Assistant shows an update for the mirror when there is a new kiosk release, and installs it when you press **Install**. The mirror checks that
 the update was signed by this project before it installs it, and if a new version fails to start three times it goes back to the
 one before. You can also run the install command again at any time.
+
+More: [Update the kiosk](update-kiosk.md).
 
 ## What works
 
@@ -209,20 +218,7 @@ Never hold the button for 5 seconds or more: that is the board's own power-off.
 
 ## Settings you set by hand
 
-Most settings come from Home Assistant. These few are set over SSH on the mirror with `sudo glass-panes set <name> <value>`,
-followed by `sudo systemctl restart gp-agent`. A value is never printed back.
-
-| Name | Values | What it does |
-|---|---|---|
-| `button_tap`, `button_double`, `button_hold` | `none`, `screen`, `reload`, `next`, `back` | What the bottom button does (above; also on the mirror's device page) |
-| `presence_webhook` | a webhook id | Sends presence to a Home Assistant automation as well. Not needed: Home Assistant reads presence by itself |
-| `alive_webhook` | a webhook id | A "still running" report every minute, with the main diary lines, so an automation can tell a mirror that is off from an empty room |
-| `pairing` | `on`, `off` | `on` lets Home Assistant pair the mirror again (see below) |
-| `default_brightness` | 0 to 100 | The backlight level the mirror starts with |
-| `native_video` | `on`, `off` | Plays videos with mpv above the page instead of in the page. Switch it on only if it is smoother |
-| `presence_screen`, `away_brightness` | `on`/`off`, 0 to 100 | Screen follows presence. Usually set from Home Assistant |
-| `gesture_rot`, `gesture_mirror` | `0`, `90`, `180`, `270`; `on`/`off` | Which way the camera picture is turned for swipes (above) |
-| `key` | text | The mirror's control key. Pairing sets it; change it only if you know you need to |
+The table of settings and every other command used on the mirror: [Shell commands for the mirror](shell-commands.md#settings-set-by-hand).
 
 ## If something goes wrong
 
@@ -258,37 +254,7 @@ Neither contains passwords or keys, so you can paste them into an issue.
 
 ## Already running LemonadeMirror?
 
-You do not need to flash anything. SSH into the mirror and run:
-
-```
-sudo apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/git-nimrod/glass-panes/main/mirror-linux/get.sh | sudo sh
-```
-
-It finds the newest Lemon Glass Panes kiosk release on GitHub, checks the download against the release's `SHA256SUMS`, and runs the
-installer, which:
-
-- checks it's on a Mirror 1.1 (it stops on anything else)
-- installs what it needs from Debian (Chromium in `cage`, `mpv` for the speaker, `ffmpeg` for presence, BlueZ, avahi and a few others)
-- adds its own user, `glasspanes`, with no password and no login
-- sets up two services, one for the screen and one for the small helper on port 8099 that Home Assistant talks to
-- switches off any other `kiosk.service` it finds, and remembers that so uninstalling switches it back on
-
-It doesn't touch the boot setup, the partitions or the Wi-Fi. At the end the mirror shows Lemon Glass Panes and a six-digit code.
-
-<details>
-<summary>Install without piping a script into sudo</summary>
-
-To do the same steps by hand, download `glass-panes-kiosk-linux-vX.Y.Z-install.tar.gz` and `SHA256SUMS` from the newest
-`kiosk-linux-v...` release on the [releases page](https://github.com/git-nimrod/glass-panes/releases), then on the mirror:
-
-```
-sha256sum -c --ignore-missing SHA256SUMS
-tar xzf glass-panes-kiosk-linux-v*-install.tar.gz
-sudo sh mirror-linux/install.sh
-```
-
-LemonadeMirror has no sftp, so if you copy the files over with `scp`, add `-O`.
-</details>
+No flashing is needed: [Install the kiosk by hand (LemonadeMirror only)](install-kiosk-by-hand.md).
 
 ## Going back to stock Android
 
@@ -313,14 +279,7 @@ cycle. LemonadeMirror notes that restoring has not been tested end to end yet, s
 
 ## Remove only Lemon Glass Panes
 
-```
-sudo sh /var/lib/glass-panes/installer/mirror-linux/install.sh --uninstall
-```
-
-That leaves LemonadeMirror as it was. It removes the services and the kiosk, and switches the earlier `kiosk.service` back on if
-there was one. Your settings stay in
-`/etc/glass-panes` and `/var/lib/glass-panes`, so delete those two folders too if you want it to forget the pairing. The Debian
-packages it installed stay.
+See [Remove only Lemon Glass Panes](install-kiosk-by-hand.md#remove-only-lemon-glass-panes).
 
 ## Source code
 

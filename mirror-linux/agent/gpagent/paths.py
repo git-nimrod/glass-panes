@@ -30,6 +30,10 @@ class Paths:
         return self._p("etc", "default", "glass-panes-kiosk")
 
     @property
+    def net_watch_state(self) -> Path:   # written by the root-owned network watchdog (system/net-watch.py); the agent only reads it
+        return self._p("run", "gp-netwatch", "state.json")
+
+    @property
     def state_dir(self) -> Path:         # the diary and the boot counter
         return self._p("var", "lib", "glass-panes")
 

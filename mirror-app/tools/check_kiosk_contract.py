@@ -58,8 +58,8 @@ def check(base: str, contract: dict[str, Any], fetch: Fetch = http_fetch, key: s
         return passed, [f"/status answered {status} without a JSON object; nothing else can be checked"]
     if "application/json" not in headers.get("content-type", ""):
         problems.append("/status: Content-Type is not application/json")
-    if headers.get("access-control-allow-origin") != "*":
-        problems.append("/status: no `Access-Control-Allow-Origin: *` header (the player page calls the kiosk from the page)")
+    if headers.get("access-control-allow-origin") == "*":
+        problems.append("/status: `Access-Control-Allow-Origin: *` lets any web page read the answer; send only the player page's own origin")
     for field in contract["status"]["required"]:
         (passed if field in doc else problems).append(f"/status has `{field}`" if field in doc else f"/status has no `{field}`")
     if doc.get("ok") is not True:

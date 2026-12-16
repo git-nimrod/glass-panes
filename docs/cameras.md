@@ -1,5 +1,7 @@
 # Live cameras on a pane
 
+For what the mirror's own built-in camera does, see [The mirror's camera](camera.md).
+
 The **camera** widget shows a Home Assistant camera live, inside a pane: a doorbell, the driveway, a baby monitor. It shows live video or nothing. It never shows still pictures or a slideshow, so a camera costs the mirror nothing while it isn't live.
 
 To show a camera full screen instead, play its stream on the mirror's Screen: [Show videos and pictures on the mirror](screen-player.md).
@@ -43,7 +45,7 @@ Instead of switching panes, the mirror can show the camera live in a corner, ove
 1. In Home Assistant, open **Settings > Automations & scenes > Blueprints > Import Blueprint** and paste `https://github.com/git-nimrod/glass-panes/blob/main/blueprints/automation/glass_panes/camera_corner.yaml`.
 2. Create an automation from it: pick what starts it, the display's pane selector (`select.glass_panes_<display>`), the camera, the corner, the size (small, medium or large) and how long to keep it up.
 
-From your own automations or scripts, call `glass_panes.show_camera` (and `glass_panes.hide_camera` to take it away early). A second call while the camera is up replaces it and starts the time again. While the corner camera is up, a camera widget on the pane underneath pauses, because the Android mirror plays one camera at a time. The corner camera plays whether or not someone is at the mirror: someone asked for it.
+From your own automations or scripts, call `glass_panes.show_camera` (and `glass_panes.hide_camera` to take it away early). A second call while the camera is up replaces it and starts the time again. While the corner camera is up, a camera widget on the pane underneath pauses, because the Android mirror plays one camera at a time. The corner camera plays whether or not someone is at the mirror.
 
 
 ## When the picture is live

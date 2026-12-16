@@ -81,6 +81,11 @@ class MainActivity : Activity() {
             val now = Kiosk.mono()
             val hasPage = (p.getString("url", "") ?: "").isNotEmpty()
 
+            // 0. dropped off the Wi-Fi: get back on (NetWatch.kt)
+            if (NetWatch.check(this@MainActivity, now)) native?.networkUp()   // back on: the native pane reconnects now
+            // 0b. a clock left in 1970 by a power cut: take Home Assistant's (ClockFix.kt)
+            ClockFix.maybeCheck(this@MainActivity, p.getString("url", "") ?: "", now)
+
             // 1. a load that never ended
             val timeoutS = Kiosk.loadTimeoutS(this@MainActivity)
             if (hasPage && Recovery.loadStalled(Kiosk.loadStartedMs, Kiosk.lastFinishedMs, now, timeoutS) && now >= nextStallRetryMs) {
@@ -160,7 +165,7 @@ class MainActivity : Activity() {
     private val netWatch = object : Runnable {
         override fun run() {
             if (Kiosk.boot.reachedAtMs(BootTimeline.Step.NETWORK) != null) return
-            if (isOnline()) { if (Kiosk.boot.reach(BootTimeline.Step.NETWORK)) Kiosk.log("network_up") }
+            if (isOnline()) { if (Kiosk.boot.reach(BootTimeline.Step.NETWORK)) { Kiosk.log("network_up"); native?.networkUp() } }
             else Kiosk.main.postDelayed(this, 2_000)
         }
     }
@@ -294,11 +299,16 @@ class MainActivity : Activity() {
             try {
                 val info = android.app.ActivityManager.RunningAppProcessInfo()
                 android.app.ActivityManager.getMyMemoryState(info)
-                val rounds = MemoryWatch.criticalRounds(Kiosk.criticalRounds, info.lastTrimLevel)
+                val mem = android.app.ActivityManager.MemoryInfo()
+                (getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mem)
+                val availableMb = mem.availMem / 1048576
+                val rounds = MemoryWatch.criticalRounds(Kiosk.criticalRounds, info.lastTrimLevel, availableMb)
                 val skip = MemoryWatch.skipBoxes(rounds)
-                if (skip != Kiosk.skipBoxes) Kiosk.log("memory", if (skip) "memory has stayed critical: widgets that need a browser box show as paused on the next pane"
-                    else "memory is no longer critical: browser boxes again from the next pane")
+                val was = Kiosk.skipBoxes
+                if (skip != was) Kiosk.log("memory", if (skip) "memory has stayed critical ($availableMb MB available): widgets that need a browser box show as paused on the next pane"
+                    else "memory is no longer critical ($availableMb MB available): paused widgets get their browser box again")
                 Kiosk.criticalRounds = rounds; Kiosk.skipBoxes = skip
+                if (was && !skip) native?.redrawIfPaused("memory recovered")      // don't leave a paused widget until the next pane change
                 if (MemoryWatch.shouldSignal(info.lastTrimLevel)) Kiosk.signalLowMemory("android trim level is still " + info.lastTrimLevel +
                     (if (Kiosk.browserBoxes > 0) " with " + Kiosk.browserBoxes + " browser box(es) on screen; a dashboard card in one can stay blank" else ""))
             } catch (e: Exception) { /* never let this break the screen */ }
@@ -905,6 +915,13 @@ class MainActivity : Activity() {
         val from = shownPct
         // someone walked up and Fade in is set: go up from the away level over ms (PresenceLight.rise) instead of at once
         val to = if (pct < 0) systemPct() else pct.toFloat()
+        updateVeil(pct == 0, ms)
+        if (PresenceLight.snaps(rise, ms, from, to)) {
+            // from dark: the light at its level at once, and the pane fades in (the veil here, the web player through /light)
+            Kiosk.litCount++
+            setWindowLevel(pct.toFloat())
+            return
+        }
         if (rise && ms > 0 && from >= 0f && to > from) {
             val began = Kiosk.mono()
             val step = object : Runnable {
@@ -923,6 +940,32 @@ class MainActivity : Activity() {
     }
 
     private var rising: Runnable? = null
+    private var veil: View? = null
+
+    /**
+     * The pane fade for the native renderer (the web player does the same itself, from /light): while the screen is dark and Fade
+     * in is set, a black sheet lies over the pane; when the light comes back it fades away over the fade time, so the pane rises out
+     * of the glass from 0 to 100 %. A sheet over everything rather than the pane's own alpha, so browser boxes and video go with it.
+     */
+    private fun updateVeil(dark: Boolean, ms: Int) {
+        if (native == null) { veil?.let { it.animate().cancel(); it.visibility = View.GONE }; return }
+        val v = veil ?: View(this).also {
+            it.setBackgroundColor(Color.BLACK)
+            it.translationZ = 1000f                   // above the panes and anything added over them later
+            it.visibility = View.GONE
+            veil = it
+            root.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        if (dark && ms > 0) {
+            v.animate().cancel()
+            v.alpha = 1f
+            v.visibility = View.VISIBLE
+            return
+        }
+        if (dark || v.visibility != View.VISIBLE) return
+        v.animate().cancel()
+        v.animate().alpha(0f).setDuration(ms.toLong()).withEndAction { v.visibility = View.GONE }.start()
+    }
     private var shownPct = -1f            // the level last put on the window (-1 = Android's own)
 
     /** 0..100 on the window, or below 0 for Android's own level. */

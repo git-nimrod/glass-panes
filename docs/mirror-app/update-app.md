@@ -14,9 +14,7 @@ If **Mirror app** says the mirror cannot install updates by itself, it runs an o
 
 ## With a computer (mirror-android-1 and 2)
 
-Updating takes a few minutes. You download the new `.apk`, install it over the old one with `adb`, and the mirror keeps its page address, login and settings. If you set up the mirror with [part 2 of the install guide](install-app-lululemon-studio.md), you already have everything you need.
-
-This page covers the app on the mirror. The Home Assistant side is updated separately through HACS, and a short section at the end covers it.
+Updating takes a few minutes. You download the new `.apk`, install it over the old one with `adb`, and the mirror keeps its page address, login and settings. The Home Assistant side updates separately: [Update the Home Assistant side](#update-the-home-assistant-side).
 
 ## Before you start
 

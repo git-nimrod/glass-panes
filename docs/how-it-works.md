@@ -1,7 +1,5 @@
 # How Lemon Glass Panes works
 
-This page describes the parts of Lemon Glass Panes and how they connect.
-
 ## The big picture
 
 ```
@@ -37,7 +35,7 @@ A **display** is a screen, usually a mirror. Each display gets one **`select` en
 
 ## Signing a display in
 
-A display signs in once with its own limited login. Pairing with the code on the mirror's screen creates the login and sends it to the mirror. For a browser or an older app, **Set up a sign-in link…** shows the link and token once, and Lemon Glass Panes does not store the token. The login is a separate read-only Home Assistant user, allowed only from your home network: it can read, not control. The one change it may make is which pane its own display shows, after a swipe.
+A display signs in once with its own limited login. Pairing with the code on the mirror's screen creates the login and sends it to the mirror. For a browser or an older app, **Make a sign-in link…** shows the link and token once, and Lemon Glass Panes does not store the token. The login is a separate read-only Home Assistant user, allowed only from your home network: it can read, not control. The one change it may make is which pane its own display shows, after a swipe.
 
 ## The mirror app and the Linux kiosk
 

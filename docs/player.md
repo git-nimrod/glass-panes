@@ -28,7 +28,7 @@ Then open `http://127.0.0.1:8765/player/index.html?pane=house&mock=1&debug=1`. S
 ## First-time sign-in
 A display signs in once and keeps the login on itself, in that browser's own storage.
 - **Pairing (mirror app 0.12.0 and later, the Linux kiosk):** pair the mirror with the code on its screen (**Mirrors > Add mirror**). Home Assistant creates the login and sends it to the mirror.
-- **Sign-in link (a browser, or an older app):** in the sidebar open **Lemon Glass Panes > Mirrors**, then press **Set up a sign-in link…** on the display.
+- **Sign-in link (a browser, or an older app):** in the sidebar open **Lemon Glass Panes > Mirrors**, then press **Make a sign-in link…** on the mirror's page.
   - Home Assistant makes a separate read-only user for that display ("Lemon Glass Panes: <name>"). It can only sign in from your home network. It gets one long-lived token, which the builder shows once.
   - Open the link it gives you on the display. The link carries the token in the part after `#`, which is never sent to any server. The player saves the token and removes it from the address.
   - **Replace** makes a new token (the old one stops working). **Revoke** removes the user and with it the token. Removing the display also removes its login.
@@ -90,14 +90,13 @@ The option `style` picks the look: `card` (the default: album art with a glow, t
   - There is no blur, shadow, filter, size or position animation, and no JavaScript timers or loops.
   - The spin exists only while a song is playing. Paused or idle, nothing moves.
   - With the system setting "reduce motion" (`prefers-reduced-motion`), the disc does not spin and the arm jumps into place.
-  - The turn times (8 s for the record, 6 s for the CD) may change after testing on more mirrors.
 - The builder's Demo data switch and a widget's "Preview with sample data" box play a made-up track with made-up art (a small inline drawing, nothing from the internet).
 
 ## Sports
 Live games show the period ("3rd") or the break ("End of 2nd"), never a running game clock.
 - During a break, the clock text wins: it shows "End of 2nd", "Halftime" or "Intermission". Team Tracker keeps the period number through a break, so the number alone would read "2nd".
 - Otherwise the period comes from the sensor's `quarter` (or `period`) attribute when it is a number. Without one it is pulled out of the clock text ("3rd", "OT"). If neither gives one, it shows "Live". In the `box` layout the red dot comes before it ("● 3rd").
-- The period is read from the sensor's attributes as described above. This has not been checked against every Team Tracker version. If a live game shows the wrong period, open an issue.
+- This has not been checked against every Team Tracker version. If a live game shows the wrong period, open an issue.
 - Upcoming games still show their start time.
 - In the `rows` layout, each game shows only its status beside the logos and score ("3rd", "Lions win · Final", "Spurs play at 7"). The matchup text and the TV network are left out, because the logos and score show who is playing.
 - The "Next:" lines for games further out do name the teams, since there are no logos for those.

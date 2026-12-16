@@ -1,12 +1,13 @@
 """The control server on port 8099: the same calls, answers and rules as the Android app's ControlService.kt.
 
-Rules kept from the Android app:
+Rules kept from the Android app (who may call is decided in access.py):
 - Every call is a GET and answers JSON.
-- A web page from another site can't drive the mirror: a request with an Origin header must come from the player's own site or from
-  the mirror itself (other devices' foreign pages get 403). Answers carry `Access-Control-Allow-Origin: *` (kiosk API 1).
+- The Host name must be an IP address or a home-network name (no DNS rebinding). A request with an Origin header must come from the
+  player's own site (or this agent's own screens on the mirror). Only the player's site gets `Access-Control-Allow-Origin` (its own).
 - A call this mirror does not have (not in /status `capabilities`) answers 404 {"ok":false,"error":"not found"}.
-- With a control key set, calls from other devices need ?key=..., compared in constant time. /pair is the exception (its credential is
-  the code on the screen). Calls from the mirror itself never need the key.
+- Not paired yet: other devices may only call /pair, /status and /. With a control key set, calls from other devices need ?key=...,
+  compared in constant time (the X-Glass-Panes-Key header from integration 1.4 on; ?key= still accepted); /pair is the exception (its credential is the code on the screen). On the mirror itself only the player's
+  own page and a few harmless calls (/alive, /status, /sign, /video/stop, /brightness/N and the agent's own screens) skip the key.
 Linux-only additions, answered to the mirror itself only: /start (where Chromium goes: the pairing screen, or the start-up screen),
 /setup/state (the pairing screen's poll) and /boot/state (the start-up screen's poll). /boot/tree.png is the start-up screen's tree.
 """
@@ -18,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from . import probes, recovery
+from . import access, events, probes, recovery
 from .agent import Agent
 from .audio import clean_text
 from .bootpage import TREE_PNG, boot_page
@@ -41,7 +42,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin", "") if self.headers else ""
+        if origin and origin == self.agent.page_origin():             # only the paired player's page may read the answer
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.send_header("Content-Length", str(len(body)))
@@ -55,23 +59,22 @@ class Handler(BaseHTTPRequestHandler):
     def _err(self, code: int, text: str) -> None:
         self._json(code, {"ok": False, "error": text})
 
+    def _local(self) -> bool:
+        return self.client_address[0] in ("127.0.0.1", "::1")
+
     # ---- the request ----
     def do_GET(self) -> None:  # noqa: N802 - the name http.server expects
         a = self.agent
         target = urlsplit(self.path)
         path = target.path
         args = {k: v[0] for k, v in parse_qs(target.query, keep_blank_values=True).items()}
-        local = self.client_address[0] in ("127.0.0.1", "::1")
+        local = self._local()
         origin = self.headers.get("Origin", "")
-        page_origin = a.page_origin()
-        if origin and origin != "null" and origin != page_origin and not local:
-            return self._err(403, "not allowed from this web page")
-
         want_key = a.settings.get("key") or ""
-        given = args.get("key", "")
-        key_ok = hmac.compare_digest(want_key.encode(), given.encode())
-        if want_key and not key_ok and not local and path != "/pair":
-            return self._err(403, "bad key")
+        no = access.refuse(path, host=self.headers.get("Host", ""), origin=origin, page_origin=a.page_origin(), local=local,
+                           want_key=want_key, key=access.given_key(args, self.headers))
+        if no:
+            return self._err(*no)
 
         if path in ("/", "/status"):
             return self._json(200, a.status())
@@ -102,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True, "paired": not a.pairing_open(), "code": pretty(a.pairing.code),
                                     "address": local_address(), "locked": a.pairing.locked(a.now())})
         if path == "/pair":
-            return self._pair(args)
+            return self._pair(access.pair_args(args, self.headers))
         if path == "/page/address":
             if "origin" not in args:
                 return self._json(200, {"ok": True, "page_address": a.page_address_json()})
@@ -177,9 +180,26 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/video/stop":
                 a.video.stop()
                 return self._json(200, {"ok": True})
-        if path == "/sign":                       # the player asks every second whether to show the mic sign (Linux kiosks only)
+        if path == "/light" and "pane_fade" in caps:
+            try:
+                wait = float(args.get("wait") or 0)
+                dark = None if "dark" not in args else args["dark"] == "1"
+                lit = int(args["lit"]) if "lit" in args else None
+            except ValueError:
+                return self._err(400, "wait is seconds, dark 0 or 1, lit a number")
+            return self._json(200, a.light_json(wait if wait == wait else 0, dark, lit))
+        if path == "/events":                     # answers when something changed, so nobody has to ask every few seconds (events.py)
+            since = _int(args.get("since", "0"))
+            if since is None or since < 0:
+                return self._err(400, "since must be a number, 0 or more")
+            return self._json(200, a.events.wait(since, events.wait_seconds(args.get("wait"))))
+        if path == "/sign":                       # the mic sign, the swipe arrow and gesture setup's words (Linux kiosks only)
+            # ?since=N&wait=S (the kiosk 0.1.7): answer once /events' "sign" number is past N, so the page asks about twice a minute
+            # instead of every second. An older page sends neither and gets its answer at once.
+            since = _int(args.get("since", "")) if "since" in args else None
+            seq = a.events.wait_topic("sign", since if since is not None and since >= 0 else None, events.wait_seconds(args.get("wait")))
             return self._json(200, {"ok": True, "sign": a.esp.sign(), "swipes": a.gestures.swipes, "last": a.gestures.last,
-                                    "setup": a.gestures.setup.screen()})
+                                    "setup": a.gestures.setup.screen(), "seq": seq})
         if path == "/esphome" and "esphome" in caps:
             return self._json(200, {"ok": True, "esphome": a.esp.json()})
         if path.startswith("/esphome/") and "esphome" in caps:
@@ -421,10 +441,11 @@ class Handler(BaseHTTPRequestHandler):
         """Chromium asks first when a page on a home-network address calls 127.0.0.1 (Private Network Access). Say yes only to the
         paired Home Assistant's page; GET is all the player uses."""
         origin = self.headers.get("Origin", "")
-        ok = bool(origin) and origin == self.agent.page_origin()
+        ok = bool(origin) and origin == self.agent.page_origin() and access.host_ok(self.headers.get("Host", ""))
         self.send_response(204 if ok else 403)
         if ok:
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET")
             self.send_header("Access-Control-Allow-Private-Network", "true")
             self.send_header("Access-Control-Max-Age", "600")
@@ -436,11 +457,12 @@ class Handler(BaseHTTPRequestHandler):
         a = self.agent
         target = urlsplit(self.path)
         args = {k: v[0] for k, v in parse_qs(target.query, keep_blank_values=True).items()}
-        local = self.client_address[0] in ("127.0.0.1", "::1")
-        if self.headers.get("Origin", "") and not local:
+        if not access.host_ok(self.headers.get("Host", "")):
+            return self._err(403, "not allowed from this address name")
+        if self.headers.get("Origin", "") or self._local():          # updates come only from Home Assistant
             return self._err(403, "not allowed from this web page")
         want_key = a.settings.get("key") or ""
-        if want_key and not local and not hmac.compare_digest(want_key.encode(), args.get("key", "").encode()):
+        if not want_key or not hmac.compare_digest(want_key.encode(), access.given_key(args, self.headers).encode()):
             return self._err(403, "bad key")
         if target.path != "/update/install" or "app_update" not in a.capabilities():
             return self._err(404, "not found")

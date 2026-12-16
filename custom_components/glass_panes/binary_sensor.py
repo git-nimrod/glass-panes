@@ -39,17 +39,24 @@ class SomeoneThere(MirrorControl, BinarySensorEntity):
     def __init__(self, manager, display_id: str) -> None:
         super().__init__(manager, display_id)
         self._present: bool | None = None
+        self._read_at: float | None = None        # when the mirror was last asked (mirror_events' clock)
         self._watched: str | None = None
         self._unwatch = None
 
     async def async_added_to_hass(self) -> None:
-        async def poll(_now) -> None:
+        async def read() -> None:
             before = (self._present, self._attr_available)
             await self.async_update()
             if (self._present, self._attr_available) != before:      # write only when it changes: no state churn every 3 seconds
                 self.async_write_ha_state()
 
+        async def poll(_now) -> None:
+            # a mirror that says when presence changes (its `events` capability) is asked once a minute, not every 3 seconds
+            if not self._manager.mirror_events.slow(self._display_id, self._read_at):
+                await read()
+
         self.async_on_remove(async_track_time_interval(self.hass, poll, PRESENCE_EVERY, cancel_on_shutdown=True))
+        self.async_on_remove(self._manager.mirror_events.listen(self._display_id, {"presence"}, read))
         self.async_on_remove(self._stop_watching)
 
     def _stop_watching(self) -> None:
@@ -79,6 +86,7 @@ class SomeoneThere(MirrorControl, BinarySensorEntity):
     async def async_update(self) -> None:
         self._watch()
         problem, result = await self._manager.mirror_presence(self._display_id)
+        self._read_at = self._manager.mirror_events.now()
         ok = problem is None and bool(result) and result.get("ok") is True
         self._attr_available = ok
         self._present = bool(result.get("present")) if ok and result.get("running") else None

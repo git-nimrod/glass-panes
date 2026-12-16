@@ -7,6 +7,9 @@ entities; switch them on in the entity settings. Buttons for panes you make your
 
 Each display with a mirror also gets one mirror button (mirror app 0.13.0, the Linux kiosk): **Forget ESPHome key**, for a mirror whose
 ESPHome entry was deleted and added again, or that moved to another Home Assistant.
+
+And each display gets **Next pane** and **Previous pane**: they step through the mirror's Pane order (the list its swipes and the Gen 2
+bottom button use; every pane when it is empty), so a remote, a wall switch or a Gen 1 mirror (no button of its own) can do the same.
 """
 
 from __future__ import annotations
@@ -33,6 +36,10 @@ def button_unique_id(display_id: str, pane_id: str) -> str:
     return f"{DOMAIN}_{display_id}__{pane_id}"
 
 
+def step_unique_id(display_id: str, forward: bool) -> str:
+    return mirror_unique_id(display_id, "next_pane" if forward else "previous_pane")
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
@@ -45,6 +52,11 @@ async def async_setup_entry(
     def add_missing() -> None:
         new = []
         for display_id in sorted(manager.display_store.displays):
+            for forward in (True, False):
+                unique_id = step_unique_id(display_id, forward)
+                if unique_id not in made:
+                    made.add(unique_id)
+                    new.append(StepPaneButton(manager, display_id, forward))
             for pane_id in manager.pane_ids():
                 unique_id = button_unique_id(display_id, pane_id)
                 if unique_id not in made:
@@ -60,6 +72,7 @@ async def async_setup_entry(
         live = {button_unique_id(d, p) for d in manager.display_store.displays for p in manager.pane_ids()}
         # the mirror buttons look after themselves (mirror_entities.async_setup_controls)
         live |= {mirror_unique_id(d, s) for d in manager.display_store.displays for s in MIRROR_BUTTON_SUFFIXES}
+        live |= {step_unique_id(d, f) for d in manager.display_store.displays for f in (True, False)}
         for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
             if reg.domain == "button" and reg.unique_id.startswith(f"{DOMAIN}_") and reg.unique_id not in live:
                 registry.async_remove(reg.entity_id)
@@ -122,6 +135,32 @@ class PaneButton(ButtonEntity):
 
     async def async_press(self) -> None:
         problem = await self._manager.set_display_pane(self._display_id, self._pane_id)
+        if problem:
+            raise ServiceValidationError(problem)
+
+
+class StepPaneButton(ButtonEntity):
+    """Show the next (or previous) pane in the display's Pane order, wrapping around (Manager.step_display_pane)."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    def __init__(self, manager: Manager, display_id: str, forward: bool) -> None:
+        self._manager = manager
+        self._display_id = display_id
+        self._forward = forward
+        self._attr_unique_id = step_unique_id(display_id, forward)
+        self._attr_name = "Next pane" if forward else "Previous pane"
+        self._attr_icon = "mdi:page-next-outline" if forward else "mdi:page-previous-outline"
+        record = manager.display_store.displays.get(display_id)
+        if record:
+            self._attr_device_info = DeviceInfo(
+                identifiers={(DOMAIN, display_id)}, name=f"Glass Panes {record['name']}",
+                manufacturer="Lemon Glass Panes", model="Display",
+            )
+
+    async def async_press(self) -> None:
+        problem, _shown = await self._manager.step_display_pane(self._display_id, self._forward)
         if problem:
             raise ServiceValidationError(problem)
 

@@ -53,6 +53,16 @@ def swipe_panes(value: Any) -> list[str] | None:
     return out
 
 
+def step_pane(panes: list[str], current: str | None, forward: bool) -> str | None:
+    """The pane after (or before) `current` in `panes`, wrapping around; the first (or last) when `current` is not in the list. The same
+    rule as the kiosks' own step (gestures.py step, Gestures.kt), so a press in Home Assistant and a swipe on the mirror agree."""
+    if not panes:
+        return None
+    if current not in panes:
+        return panes[0] if forward else panes[-1]
+    return panes[(panes.index(current) + (1 if forward else -1)) % len(panes)]
+
+
 def stale_swipe_lists(status: Any, known: Any) -> dict[str, list[str]]:
     """The swipe lists a mirror keeps that name panes Home Assistant no longer has (one deleted after it went into a list), each
     without those panes: {"panes": [...]} for sideways, {"up_down_panes": [...]} for up and down. A list left empty is not offered:
@@ -326,7 +336,7 @@ REQUIRED_CAPABILITIES = frozenset({"status", "reload", "log", "pair", "brightnes
 KNOWN_CAPABILITIES = REQUIRED_CAPABILITIES | frozenset({
     "screen", "presence", "presence_screen", "presence_external", "presence_zone", "swipes", "video", "camera", "audio", "recovery", "display_fix", "rotation", "mic_test", "bluetooth_test",
     "engine", "app_update", "esphome", "bluetooth_proxy", "voice", "wake_word", "custom_wake_word", "wake_chime", "front", "screen_capture", "cast", "gesture_tuning", "gesture_setup", "gesture_zone", "boot_screen", "button",
-    "music_player", "page_address", "pair_again"})
+    "music_player", "page_address", "pair_again", "key_header", "events", "pane_fade"})
 PLATFORMS = ("android", "linux")
 _BOARD = re.compile(r"^[a-z0-9_.-]{1,40}\Z")
 
@@ -449,6 +459,7 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
             "present": _bool(presence_raw.get("present")),
             "state": clean_text(presence_raw.get("state"), 80),
             "last_report": clean_text(presence_raw.get("last_report"), 120),
+            "picture_brightness": _num(presence_raw.get("picture_brightness")),   # how bright the camera's picture is, 0-255 (-1 = no look yet)
             "settings": settings,
         },
         "memory": memory,
@@ -460,7 +471,51 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
         "music": shape_music(raw.get("music")),             # the Music Assistant player (music_player kiosks); None from older ones
         "page_address": shape_page_address(raw.get("page_address")),     # page_address kiosks (app 1.3.1, Linux kiosk 0.1.5); None from older ones
         "boot_screen": {"logo": raw["boot_screen"]["logo"]} if isinstance(raw.get("boot_screen"), dict) and isinstance(raw["boot_screen"].get("logo"), bool) else None,
+        "network_watch": shape_network_watch(raw.get("network_watch")),   # both kiosks with the network watchdog; None from older ones
+        "gpu": shape_gpu(raw.get("gpu")),                                  # Linux kiosk: the browser's drawing set-up
+        "cpu": shape_cpu(raw.get("cpu")),                                  # Linux kiosk: CPU seconds used per part
+        "requests": shape_requests(raw.get("requests")),                   # Gen 1 app: kiosk API requests per minute, per path
     }
+
+
+def shape_requests(raw: Any) -> dict[str, Any] | None:
+    """How many requests the kiosk answered in the last full minute and the last five, and per path (paths only, checked)."""
+    if not isinstance(raw, dict):
+        return None
+    by = raw.get("by_path_5_min") if isinstance(raw.get("by_path_5_min"), dict) else {}
+    paths = {k: int(v) for k, v in list(by.items())[:10]
+             if isinstance(k, str) and re.fullmatch(r"[A-Za-z0-9/_]{1,30}", k) and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+    out = {k: (int(raw[k]) if isinstance(raw.get(k), int) and not isinstance(raw.get(k), bool) and raw[k] >= 0 else None) for k in ("last_min", "last_5_min")}
+    return {**out, "by_path_5_min": paths}
+
+
+def shape_network_watch(raw: Any) -> dict[str, Any] | None:
+    """The kiosk's network watchdog: online now, seconds down, reconnect tries, drops and the last step it took. None when absent."""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = {k: raw[k] if isinstance(raw.get(k), bool) else None for k in ("online", "seen_online", "reconnect")}
+    for k in ("down_s", "tries", "drops", "reboot_after_min"):
+        n = _num(raw.get(k))
+        out[k] = int(n) if n is not None and n >= 0 else None
+    step = raw.get("last_step")
+    out["last_step"] = step if isinstance(step, str) and re.fullmatch(r"[a-z_]{0,20}", step) else None
+    return out
+
+
+def shape_gpu(raw: Any) -> dict[str, Any] | None:
+    """Linux kiosk: does the browser run a GPU process, and its drawing flags (plain flag text only)."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("process"), bool):
+        return None
+    flags = raw.get("flags") if isinstance(raw.get("flags"), list) else []
+    return {"process": raw["process"], "flags": [f for f in flags[:10] if isinstance(f, str) and re.fullmatch(r"[A-Za-z0-9=_,.\-]{1,60}", f)]}
+
+
+def shape_cpu(raw: Any) -> dict[str, Any] | None:
+    """Linux kiosk: CPU seconds used by the agent, the browser and the camera since they started, and the number of cores."""
+    if not isinstance(raw, dict):
+        return None
+    out = {k: _num(raw.get(k)) for k in ("agent_s", "browser_s", "camera_s", "cores")}
+    return out if any(v is not None for v in out.values()) else None
 
 
 def shape_page_address(raw: Any) -> dict[str, Any] | None:
@@ -958,7 +1013,7 @@ def verdict(memory: dict[str, Any]) -> dict[str, str]:
         lead = "" if result["level"] == "ok" else result["text"] + " "
         return {"level": "low" if result["level"] == "low" else "tight", "text": lead +
                 f"Memory stayed critical, so {many} on the pane on screen that need a browser box show as paused ({shown} available)."
-                " They come back the next time the pane is drawn after memory recovers. Taking heavy widgets (maps, radar, news, dashboards)"
+                " They come back once memory recovers (on mirror apps before 1.4.0, at the next pane change). Taking heavy widgets (maps, radar, news, dashboards)"
                 " off the pane gives it room."}
     boxes, trim = memory.get("browser_boxes"), memory.get("trim_level")
     if boxes and trim is not None and trim >= 15:    # 15 = TRIM_MEMORY_RUNNING_CRITICAL (issue #32)

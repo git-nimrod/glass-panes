@@ -86,6 +86,22 @@ show_pane:
       selector:
         text:
 
+step_pane:
+  fields:
+    display:
+      required: true
+      example: mirror
+      selector:
+        text:
+    direction:
+      required: false
+      default: next
+      selector:
+        select:
+          options:
+            - next
+            - previous
+
 show_camera:
   fields:
     display:

@@ -1,8 +1,9 @@
 # The mirror's camera: what Lemon Glass Panes does with it
 
+Putting a doorbell or other Home Assistant camera on a pane is a different page: [Live cameras on a pane](cameras.md).
+
 A Lululemon Studio mirror has a camera above the glass. Lemon Glass Panes uses it for two things: noticing that someone is at the mirror
-(**presence**) and **swiping between panes**. Both work from changes in light only. This page describes what happens
-to the camera's pictures.
+(**presence**) and **swiping between panes**. Both work from changes in light only.
 
 **Summary:** Lemon Glass Panes gives no one a view through the mirror's camera, including you, Home Assistant and other devices on
 your network. The pictures stay in the mirror's memory, they are never saved, and Lemon Glass Panes has no function that shows or sends one.
@@ -34,7 +35,7 @@ No picture, grid, face or recording is ever written to the mirror's storage, sen
 ### Research tools (off unless someone asks for them)
 
 The app also carries tools for people researching new gestures. They do nothing until someone with the mirror's key asks for them over the
-network with the mirror's key, and they stop by themselves after the time asked for (at most 10 minutes).
+network, and they stop by themselves after the time asked for (at most 10 minutes).
 
 - **Hand cursor and camera check** (`/probe/cursor`, `/probe/orient`): for as long as they run, the camera works at up to 640 pixels
   wide and a body-pose model (MoveNet, on the mirror itself) finds 17 body points, such as shoulders and wrists, in each picture. It
@@ -69,7 +70,7 @@ More on the microphone, Bluetooth and what reaches the internet: [Privacy](priva
 
 ## Checking it yourself
 
-Lemon Glass Panes is open source. The code for everything on this page is in these files:
+The code for everything on this page is in these files:
 
 - The Android mirror app: `mirror-app/app/src/main/java/com/nimrod/mirrorkiosk/Presence.kt`, `MotionFeatures.kt` and `Gestures.kt`.
 - The Mirror 1.1 kiosk: `mirror-linux/agent/gpagent/presence.py` and `gestures.py`.

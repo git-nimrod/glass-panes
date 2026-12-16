@@ -17,7 +17,7 @@ The app is for the Lululemon Studio mirror. Any other screen with a browser (a t
 ## What the app does
 
 - **Shows one page full screen** (the Lemon Glass Panes player for your display): black background, no browser bars, screen kept awake. It is the device's home screen, so Android starts it at boot and restarts it if it crashes.
-- **Launch screen**: a black screen with the Lemon Glass Panes boot animation while the page loads. If the network or Home Assistant is not reachable, it shows "Waiting for Wi-Fi or Home Assistant" and retries automatically. The mirror never shows white or a browser error page. If no page address is set, it says "Not set up yet".
+- **Launch screen**: a black screen with the lemon tree logo above a loading bar while the page loads (app 1.2.0 and later; the **Start-up logo** switch off shows only the bar). If the network or Home Assistant is not reachable, it shows "Waiting for Wi-Fi or Home Assistant" and retries automatically. The mirror never shows white or a browser error page. If no page address is set, it says "Not set up yet".
 - **Control server on port 8099** (local network), so Home Assistant and the player can talk to it (below).
 - **Native video**: Android's own player draws a looping video above the page (the browser engine cannot start a video decoder on this device).
 - **Camera presence**: motion from changes in light, no faces. See `docs/mirror-app/install-app-lululemon-studio.md` ("What the camera does and does not do").
@@ -47,7 +47,7 @@ The app is for the Lululemon Studio mirror. Any other screen with a browser (a t
 
 ### `/status` fields
 
-These fields are unchanged: `ok`, `app`, `page_ok`, `seconds_since_page_load`, `brightness`, `video`, `display_pp`, `display_pp_detail`, `uptime_s`. New or changed fields:
+Also in `/status`: `ok`, `app`, `page_ok`, `seconds_since_page_load`, `brightness`, `video`, `display_pp`, `display_pp_detail`, `uptime_s`. The rest:
 
 | Field | Meaning |
 |---|---|
@@ -80,7 +80,7 @@ These fields are unchanged: `ok`, `app`, `page_ok`, `seconds_since_page_load`, `
 | `processes` | The list behind those two numbers: `[{"name": "...", "pss_mb": n}, ...]` |
 | `presence_enabled` | Whether camera presence is on, so readings can be compared with and without it |
 
-"PSS" is the memory a process holds, with memory shared between processes divided among them, so adding the processes together does not count anything twice. The numbers move with whatever the page and video are doing. To learn what a given pane or video costs, read `/status` while it is on screen. **Checked on a real mirror (Nov 4 2026, a fresh install):** `/status` returned real numbers (929 MB total, 330 MB available, `low_memory` false), and `engine_pss_mb` (128 MB) covered the browser engine's separate processes (a content tab, the GPU process and the crash helper), so it does see the engine's processes on Android 6.0.1. Numbers from one unit and one pane, not a benchmark.
+"PSS" is the memory a process holds, with memory shared between processes divided among them, so adding the processes together does not count anything twice. The numbers move with whatever the page and video are doing. To learn what a given pane or video costs, read `/status` while it is on screen. On the tested mirror (Android 6.0.1), `engine_pss_mb` covers the browser engine's separate processes (a content tab, the GPU process and the crash helper).
 
 ## Build it yourself
 

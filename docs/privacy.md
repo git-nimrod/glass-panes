@@ -1,7 +1,5 @@
 # Privacy: what Lemon Glass Panes sees and sends
 
-A Lululemon Studio mirror has a camera, a microphone and Bluetooth, and it hangs in a room people live in. This page lists what Lemon Glass Panes does with each one, what stays in your home, and what reaches the internet.
-
 **In short:** everything stays in your Home Assistant and on the mirror. Lemon Glass Panes has no account, no cloud service and no usage tracking. The camera gives numbers, never pictures. The microphone and Bluetooth are off until you switch them on.
 
 ## The camera

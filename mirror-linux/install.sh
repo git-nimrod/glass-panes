@@ -40,8 +40,8 @@ die() { printf '%s\n' "Lemon Glass Panes: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run with sudo"
 
 if [ "${1:-}" = "--uninstall" ]; then
-  systemctl disable --now gp-kiosk.service gp-agent.service 2>/dev/null || true
-  rm -f /etc/systemd/system/gp-kiosk.service /etc/systemd/system/gp-agent.service \
+  systemctl disable --now gp-kiosk.service gp-agent.service gp-netwatch.service 2>/dev/null || true
+  rm -f /etc/systemd/system/gp-kiosk.service /etc/systemd/system/gp-agent.service /etc/systemd/system/gp-netwatch.service \
         /etc/udev/rules.d/99-glass-panes-backlight.rules /etc/pam.d/glass-panes-kiosk "$POLICY_DIR/glass-panes.json"         /usr/local/bin/glass-panes
   rm -rf "$LIB" "$STATE/app" /opt/sendspin /opt/sendspin.old
   if [ -r "$NOTE" ] && grep -q '^other_kiosk=1$' "$NOTE"; then
@@ -126,6 +126,9 @@ else
 fi
 install -m 644 "$HERE/system/gp-agent.service" /etc/systemd/system/gp-agent.service
 install -m 644 "$HERE/system/gp-kiosk.service" /etc/systemd/system/gp-kiosk.service
+# the network watchdog runs as root, so it is installed root-owned here and is never part of the kiosk's self-update
+install -m 755 "$HERE/system/net-watch.py" "$LIB/net-watch.py"
+install -m 644 "$HERE/system/gp-netwatch.service" /etc/systemd/system/gp-netwatch.service
 install -m 644 "$HERE/system/pam-glass-panes-kiosk" /etc/pam.d/glass-panes-kiosk
 install -m 644 "$HERE/system/99-glass-panes-backlight.rules" /etc/udev/rules.d/99-glass-panes-backlight.rules
 
@@ -151,7 +154,7 @@ fi
 
 [ "$IMAGE" = 1 ] || systemctl daemon-reload
 systemctl set-default graphical.target
-systemctl enable gp-agent.service gp-kiosk.service
+systemctl enable gp-agent.service gp-kiosk.service gp-netwatch.service
 if [ "$IMAGE" = 1 ]; then
   say "installed into the image; the mirror shows its pairing code after its first boot"
   exit 0
@@ -159,6 +162,7 @@ fi
 # restart, not just start: on a second run the old agent is still running the old code with its old groups
 systemctl restart gp-agent.service
 systemctl restart gp-kiosk.service
+systemctl restart gp-netwatch.service
 
 ADDR=$(hostname -I 2>/dev/null | awk '{print $1}')
 say "done. The mirror should show a six-digit code."

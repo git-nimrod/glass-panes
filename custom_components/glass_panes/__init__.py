@@ -128,6 +128,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         manager = hass.data.get(DOMAIN, {}).get("manager")
         if manager is not None:
             await manager.stop_all_previews()        # a reload clears a preview (the manager itself stays until a restart)
+            manager.mirror_events.stop_all()         # the waiting calls to the mirrors end; the next status read starts them again
         frontend.async_remove_panel(hass, PANEL_URL_PATH)
         async_remove_services(hass)
         unregister = hass.data.get(DOMAIN, {}).pop("unregister_llm_api", None)

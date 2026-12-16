@@ -1,6 +1,9 @@
 # Getting started
 
-This guide installs Lemon Glass Panes, builds a first pane and puts it on a screen. Steps 1 to 6 work with any web browser as the screen; step 7 covers the Lululemon Studio mirror.
+Steps 1 to 6 work with any web browser as the screen; step 7 covers the Lululemon Studio mirror.
+
+- Mirror already installed and paired from a [lemon.glass](https://lemon.glass/docs/) guide? Start at [3. Make a pane](#3-make-a-pane).
+- No mirror, only a tablet, wall panel or browser? Do steps 1 to 3, then [Use a tablet, wall panel or browser](#use-a-tablet-wall-panel-or-browser).
 
 You need:
 - Home Assistant (the project is tested on 2026.10).
@@ -62,7 +65,7 @@ You need:
 
 ## 4. Add a mirror
 
-A new mirror running the Lemon Glass Panes app (0.12.0 or newer) or the Linux kiosk shows a six-digit code and its address. To get the software onto a mirror first, follow the install guide for your board in the [README](../README.md#set-up-a-mirror) or on [lemon.glass](https://lemon.glass/guides/), which also covers the mirror's hardware and other projects.
+A new mirror running the Lemon Glass Panes app (0.12.0 or newer) or the Linux kiosk shows a six-digit code and its address. To get the software onto a mirror first, follow the install guide for your board in the [README](../README.md#set-up-a-mirror) or on [lemon.glass](https://lemon.glass/docs/), which also covers the mirror's hardware and other projects.
 
 1. Press **Add mirror** in the top bar (it reads **Add mirror** until you have one; after that it is at the top of each mirror's page).
 2. Type the code and the address, and enter a name (for example "Hall mirror"). If the screen shows the code but no address, the mirror wasn't on Wi-Fi yet when it drew the screen. No restart needed: take the address from the installer window or your router's device list. The mirror shows up there as `android-` followed by its serial number (or just the serial number); an IP scanner finds it too. Restarting the mirror while it shows the code is fine as well.
@@ -70,13 +73,16 @@ A new mirror running the Lemon Glass Panes app (0.12.0 or newer) or the Linux ki
 
 The mirror's page opens. Its first line shows the connection: **Connected**, **Signed in with a link**, or **Not connected yet** (pair again under **Connection**). More detail: [installing the app, step 7](mirror-app/install-app-lululemon-studio.md#7-start-the-app-and-point-it-at-your-display).
 
-**Mirror app older than 0.12, or a browser (no code on the screen):**
+### Use a tablet, wall panel or browser
+
+A screen that shows no pairing code (any browser, or a Mirror app older than 0.12) opens a sign-in link instead:
+
 1. On the mirror's page, under **Connection**, open **Fine-tune** and press **Make a sign-in link…**.
 2. Enter a name and press **Add and make the link**.
 3. Copy the sign-in link and token. The builder shows them once, and Lemon Glass Panes does not store the token.
-4. Send them to the mirror with `adb`, as in [installing the app, step 7a](mirror-app/install-app-lululemon-studio.md#7a-get-your-player-address-from-glass-panes), or open the link in the browser.
+4. Send them to the mirror with `adb`, as in [installing the app, step 7a](mirror-app/install-app-lululemon-studio.md#7a-get-your-player-address-from-lemon-glass-panes), or open the link in the browser.
 
-The display's **id** is its name in lowercase with underscores: "Hall mirror" becomes `hall_mirror`. The card shows it in grey under the name, as part of `select.glass_panes_hall_mirror`. The **Open this display's player** link on the card contains the exact id.
+The display's **id** is its name in lowercase with underscores: "Hall mirror" becomes `hall_mirror`. The card shows it in grey under the name, as part of `select.glass_panes_hall_mirror`. The **Open this mirror’s page in a tab** link on the mirror's page contains the exact id.
 
 The login is a separate, read-only Home Assistant user for that one display, and it only works from your home network. It can read whatever a pane might show and can't control anything; it may only change which pane its own display shows. **Revoke** deletes the user. **Replace** makes a new login and stops the old one working.
 
@@ -144,141 +150,10 @@ With Mirror app 1.0.0 or the Linux kiosk, **Screen: Lights up when someone walks
 
 To make the backlight follow the room's light instead, import `https://github.com/git-nimrod/glass-panes/blob/main/blueprints/automation/glass_panes/light_sensor_brightness.yaml` the same way. Pick a sensor that reports light in lux, the mirror's **Brightness** number, the light levels for a dark and a bright room, and the lowest and highest brightness. It changes the brightness at most once per wait (30 seconds by default) and ignores small changes. Use only one of the two blueprints per display: both set the same number.
 
-### Presence and gestures: what each one watches
+### Presence, gestures and the mirror's entities
 
-Both use the mirror's camera, and both work from changes in light only. No picture is kept or sent, and nothing recognises a face.
-
-| | Presence | Gestures (swipes) |
-|---|---|---|
-| Question it answers | Is anyone in the room in front of the mirror? | Did someone at the mirror sweep a hand? |
-| Where it looks | The camera's whole view, as far as **How close** allows | The **Gesture zone**: the middle of the view, and with **Close to the mirror only** on, near the mirror. With **Check someone is standing there** on, only with a person standing about where you stood in **Set up gestures** |
-| What counts | Any movement | A sweep that starts from stillness, travels far enough, and then stops or comes back |
-| What does not count | Nothing moving for **Stays on after they leave** | Walking through the room, coming into view, walking out of view, small movements far away |
-| Settings | **Presence** on the mirror's page | **Gestures** on the mirror's page |
-
-The two do not affect each other. Raising **How close** so presence notices someone across the room does not make swipes more sensitive, and a swipe does not need presence to be on.
-
-A swipe to your left shows the next pane and a swipe to your right the one before. The pane changes about a fifth of a second after your hand stops, because the mirror waits to see that the movement ended. Swipes up and down are off until you choose what they do under **Swipes up and down** (Mirror app 1.1): tell Home Assistant, change pane, or both.
-
-#### Leaving out part of the view (pets, a television, a doorway)
-
-Under **Presence** on the mirror's page, **Ignore part of the view** leaves a strip of the camera's view out of both presence and swipes:
-
-- **Floor** is for a pet that walks near the mirror. Start with a quarter and raise it if the pet still counts.
-- **Top**, **Left** and **Right** are for things that move but are not people: a television, a curtain, a fan, a window, a doorway to a busy hallway.
-
-A floor strip only covers pets near the mirror. A pet further away appears higher in the camera's view, above the strip. For that, switch on **Only notice something tall**. The camera sits at about head height, so a standing person's head is near the same line of the view however far away they are, and a pet stays well below it until it is several metres away. With this on, the mirror counts someone as there only when movement reaches that line, or is big enough to be someone right at the glass. Once someone is there, any movement keeps it on.
-
-**Only notice something tall** needs **Set up gestures** to have run once, because that is where the mirror measures the line (your head, while you stand still). It can miss a small child, or someone who comes in sitting down. A pet cannot wake the mirror, but it can keep it awake for a while after you leave.
-
-#### Teaching the mirror your swipes
-
-**Gestures** > **Set up gestures…** on the mirror's page opens a setup screen, and the mirror shows the same steps. You teach it one sweep at a time (Mirror app 1.1):
-
-1. Stand where you usually stand. The mirror draws you as a stick figure when it can see you, and tells you how to stand (step back, step closer, to your left or right) until it says this is a good spot. Press **Next**, or raise a hand to your head. Only the body points are used; the camera's picture is never shown, kept or sent.
-2. Press **Teach** next to a gesture. Swipes to your left and to your right are needed; swipes up and down are optional.
-3. Stand still until the mirror says **Go**, then make one sweep and let your arm come back.
-4. The mirror shows what it caught, as an arrow over the figure and as a distance and time. Press **Keep** or **Redo**. To keep it without touching anything, raise a hand to your head.
-5. Repeat. Ten of each gesture is best; six of each arm swipe is the least. After ten the mirror moves to the next gesture.
-6. Press **Finish and save**.
-
-To choose where it works, use **Where it should work** on the same screen. **Mark swipe area** asks you to stand at the left edge, the right edge and the back of where swipes should count; **Mark presence area** asks for the left and right edges of where the mirror should notice you. At each one press **Mark here**, or raise a hand to your head. A mark is saved straight away. Marked swipe sides replace the **Gesture zone** width until you pick a width again, and the presence marks set **Ignore part of the view** for the left and right.
-
-Only sweeps you kept are learned from, so the arm coming back, or anything else that moved, does not count. The camera runs at its quickest frame rate while the setup is open and returns to normal afterwards. Teaching swipes up and down saves their numbers; choose what they do under **Swipes up and down**.
-
-#### The standing check
-
-**Set up gestures** also measures where you stand. While you stand still between sweeps the mirror looks at your outline and keeps one number: how wide your shoulders are in the camera's view. A setup that got that number switches **Check someone is standing there** on.
-
-After that, a movement that looks like a swipe is taken only when the mirror finds a person:
-
-- facing the mirror, with shoulders at least 60 % as wide as it measured (so up to about two thirds further back than where you stood),
-- in the middle of the view, inside the **Gesture zone** (or the swipe area you marked),
-- who was standing still there for about a second before the swipe, and whose shoulders did not move during it.
-
-Someone walking past is side-on, so their shoulders look narrow however close they are, and someone across the room looks small. Neither changes the pane.
-
-The check uses a body-outline model (17 body points, no face, numbers only). It looks about once a second while something is moving in view, every two seconds while someone stands there, and not at all in an empty, still room; one more look is taken when a swipe is about to count. It takes a little over a tenth of a second on the tested unit and starts while the mirror waits for your hand to stop, so a swipe is not slower. Run **Set up gestures** again if you move the mirror or stand somewhere else. **Forget setup** switches the check off.
-
-In a dim room (picture brightness under 35) the model is not reliable, so the check steps aside and the movement rules decide alone.
-
-#### In low light
-
-The camera has no infrared light of its own, so it needs some light in the room. These are measurements from the tested unit; **Diagnostics** on the mirror's page shows the camera's picture brightness (0 to 255) for your room.
-
-| Room | Picture brightness | Presence | Gestures |
-|---|---|---|---|
-| Lit (daylight or a lamp) | 35 and up | Works | Work, and the standing check runs |
-| Dim (light through an open door) | About 6 to 9 | Works. Someone walking in is noticed in about a second | Not reliable. The camera slows to about 7 pictures a second to gather light, so a quick sweep is seen in too few pictures. Use a slower, wider arm sweep, or add light. The standing check is skipped |
-| Dark (door closed, no lamp) | About 3 | Does not work. The camera sees no change at all | Do not work |
-
-In a dim room the mirror lowers how much change it needs and asks the camera for longer exposures by itself. For a room that is dark when people walk in, choose another presence sensor (a radar sensor, for example) under **Presence** > **Also use a sensor**. That sensor only helps presence: gestures always need the camera, so they need light.
-With Mirror app 1.0.0 or the Linux kiosk, **Light up when someone walks up** does the same job on the mirror itself, without a round trip through Home Assistant. Use one or the other, not both. See "Screen follows presence" below.
-
-To make the backlight follow the room's light instead, import `https://github.com/git-nimrod/glass-panes/blob/main/blueprints/automation/glass_panes/light_sensor_brightness.yaml` the same way. Pick a sensor that reports light in lux, the mirror's **Brightness** number, the light levels for a dark and a bright room, and the lowest and highest brightness. It changes the brightness at most once per wait (30 seconds by default) and ignores small changes. Use only one of the two blueprints per display: both set the same number.
-
-#### Screen follows presence (Mirror app 1.0.0, the Linux kiosk)
-
-The mirror can light its own screen the moment its camera sees someone, and dim it again after they leave. It needs presence detection on.
-
-1. Open **Lemon Glass Panes** in the sidebar and open the mirror's page (the gear on its chip in the top bar).
-2. Under **Screen**, switch on **Light up when someone walks up**.
-3. Set **Brightness while nobody is there** (0 is as dark as the panel goes; on the tested 2AO mirror Android keeps about 4 %).
-4. Under **Presence**, **Stays on after they leave** sets how long it waits before dimming. **Fade in when the light comes on** under **Screen** sets how gently the light comes up.
-
-In Home Assistant these are `switch.glass_panes_<display>_screen_follows_presence` and `number.glass_panes_<display>_away_brightness`. The **Brightness** number stays at the level you asked for; the **Brightness now** sensor shows what the screen really shows. If you use the presence brightness blueprint above for this mirror, switch that automation off.
-
-### Entities Home Assistant creates for a mirror
-
-After a display is connected to a mirror, Home Assistant adds these entities to the display's device:
-
-| Entity | What it is | Notes |
-|---|---|---|
-| `number.glass_panes_<display>_brightness` | The backlight, 0 to 100 % | Shows the mirror's setting, read every 10 seconds. Unknown until something sets it. 0 is the panel's lowest light, not off. |
-| `switch.glass_panes_<display>_presence_detection` | Camera presence on or off | Follows the mirror, including changes made on the mirror's page. Numbers only, never pictures. |
-| `binary_sensor.glass_panes_<display>_someone_there` | On while the mirror sees someone | Home Assistant reads it every 3 seconds. No webhook needed. |
-| `event.glass_panes_<display>_gesture` | A swipe was made at the mirror (Mirror app 1.1) | Fires with `swipe_left`, `swipe_right`, `swipe_up` or `swipe_down`. Use it as an automation trigger. Sideways swipes also change the pane by themselves. |
-| `switch.glass_panes_<display>_screen` | The screen on or off (mirror app 0.13.0 and later) | Off is fully black on mirror-android-2 and later, and the mirror stays on the network. On images older than mirror-android-3, run `adb shell dpm set-active-admin com.nimrod.mirrorkiosk/.ScreenAdmin` once before the first "off". Unavailable with an older app. |
-| `select.glass_panes_<display>_screen_mode` | **Manual**, **Auto (quiet hours)**, **Always on**, **Always off** | Starts on Manual. See "Quiet hours" below. |
-| `time.glass_panes_<display>_screen_quiet_hours_start` / `..._end` | When quiet hours start and end | Used only in Auto. Home Assistant's time zone. Default 23:00 to 07:00. The same time for both means no quiet hours. |
-| `switch.glass_panes_<display>_bluetooth_proxy` | The mirror as a Bluetooth proxy (mirror app 0.13.0 and later) | Off by default. See [Voice and Bluetooth](voice-and-bluetooth.md). |
-| `switch.glass_panes_<display>_voice` | The mirror as a voice assistant (mirror app 0.13.0 and later) | Off by default. Its `voice_state` attribute shows what it is waiting for ([what each value means](voice-and-bluetooth.md#voice_state-values)). |
-| `switch.glass_panes_<display>_music_assistant_player` | The mirror as a Music Assistant speaker (Sendspin; the mirror app 1.3.0, the Linux kiosk 0.1.4) | Off by default. Its `state` attribute says where pairing stands. Home Assistant 2026.11 or newer pairs it with Music Assistant by itself. See [Audio](mirror-app/audio.md). |
-| `switch.glass_panes_<display>_wake_word` | Listen for a wake word on the mirror (mirror app 0.13.0 and later) | Off by default. Needs Voice on. |
-| `switch.glass_panes_<display>_esphome_lock` | Accept ESPHome connections only from the paired Home Assistant (mirror app 0.13.0 and later) | On by default. A setting, under **Configuration**. See [Voice and Bluetooth](voice-and-bluetooth.md#home-assistant-cannot-connect-on-port-6053). |
-| `media_player.glass_panes_<display>_speaker` | The mirror's speaker (mirror app 0.11.0 and later) | Sound only; Music Assistant can use it. See [Play music through the mirror](mirror-app/audio.md). |
-| `media_player.glass_panes_<display>_screen` | A video, picture or song full screen over the pane (mirror app 1.0.0 and later) | See [Show videos and pictures on the mirror](screen-player.md). |
-| `select.glass_panes_<display>_presence_sensitivity` | How big a change in light counts as someone: **Up close only**, **Near**, **Normal**, **Across the room**, **Anything it sees** | Same as **Notice people** under **Presence** on the mirror's page. |
-| `select.glass_panes_<display>_presence_stays_on_for` | How long **Someone there** stays on after the last movement: 30 seconds to 10 minutes | Same as **Stays on after they leave** on the mirror's page. |
-| `select.glass_panes_<display>_update_style` | How often the pane redraws: **Live**, **Calm**, **Still (e-ink)** | See [Keep the mirror running smoothly](performance.md). |
-| `select.glass_panes_<display>_fade_in` | How gently the pane fades in when the light comes on: **Off** to **3 seconds** | |
-| `switch.glass_panes_<display>_screen_follows_presence`, `number.glass_panes_<display>_away_brightness`, `sensor.glass_panes_<display>_brightness_now` | The mirror lights its own screen when it sees someone (mirror app 1.0.0, the Linux kiosk) | See "Screen follows presence" above. |
-| `update.glass_panes_<display>_mirror_app` | A new mirror app or Linux kiosk release, installed when you press **Install** | Installing by itself needs the lemon glass panes 2AO image (or mirror-android-3), or the Linux kiosk. See [Update the mirror app](mirror-app/update-app.md). |
-| `binary_sensor.glass_panes_<display>_page_loaded`, `sensor.glass_panes_<display>_memory_available`, `..._mirror_app_memory`, `..._mirror_app_running_for`, `..._mirror_app_version` | Diagnostic readings: whether the pane page loaded, memory, how long the app has run, its version | Under **Diagnostic** on the device. See [Keep the mirror running smoothly](performance.md). |
-| `switch.glass_panes_<display>_swipe_between_panes` | Swipe between panes (mirror app 1.0.0 and later) | Off by default. Needs presence detection on. See [Swipe between panes](swipes.md). |
-| `switch.glass_panes_<display>_startup_logo` | Start-up logo (mirror app 1.2.0 and later) | On by default: the lemon tree logo above the loading bar while the mirror starts. Off shows only the bar. Words show only when a step is slow. |
-| `select.glass_panes_<display>_screen_orientation` | Which way up the picture is: **Portrait**, **Landscape**, or either one upside down (mirrors whose app or kiosk can turn its picture) | Under **Configuration**. For a mirror hung on its side or upside down. Make the panes wide to fill a sideways screen (step 3). See [compatibility](compatibility.md). |
-| `button.glass_panes_<display>_reload_page` | Load the mirror's page again (any mirror app version, the Linux kiosk) | Under **Configuration**. For a page that looks stuck or out of date; the mirror shows its current pane again. Also **Reload page** under **Diagnostics** on the mirror's page in the builder. |
-| `button.glass_panes_<display>_forget_esphome_key` | Make the mirror forget its ESPHome encryption key (mirror app 0.13.0 and later) | Under **Configuration**. For when adding the mirror in ESPHome again fails with a key error. See [Voice and Bluetooth](voice-and-bluetooth.md#home-assistant-says-invalid-encryption-key). |
-
-These entities need mirror app 0.10.3 or newer, unless the table says otherwise. They appear when a display has a mirror address and disappear when it is removed. For a few seconds after Home Assistant starts they show an unknown value.
-
-#### Voice and Bluetooth proxy (mirror app 0.13.0)
-
-The mirror can be a voice assistant with its own microphone and speaker, listen for a wake word, and act as a Bluetooth proxy. All three are off until you switch them on. Setup, what the mirror shows while it listens, privacy and troubleshooting are in [Voice assistant, wake word and Bluetooth proxy](voice-and-bluetooth.md).
-
-#### Quiet hours (screen off at night)
-
-1. Open **Settings > Devices & services > Lemon Glass Panes**, then the display's device.
-2. Set **Screen quiet hours start** and **Screen quiet hours end** (for example 23:00 and 07:00).
-3. Set **Screen mode** to **Off in quiet hours**. On the mirror's page, choose **Screen: Off in quiet hours** and set the two times there.
-
-How each mode behaves:
-- **Auto:** the screen turns off when quiet hours start and on when they end. In between, you can turn the **Screen** switch on; Auto changes it again at the next start or end.
-- **Always on** and **Always off:** Lemon Glass Panes puts the screen back within 30 seconds if the mirror restarts or something else switches it, and the Screen switch refuses the other state until you pick Manual or Auto.
-- **Manual** (default): Lemon Glass Panes does not switch the screen.
-
-To switch the screen on another signal (nobody home, a bedtime scene), leave the mode on Manual and switch **Screen** from your own automation.
+- What presence and gestures watch, leaving part of the view out, the standing check, low light and the screen following presence: [Presence and gestures](presence.md).
+- Every entity Home Assistant creates for a mirror, voice and Bluetooth, and quiet hours: [Entities for a mirror](api.md#entities-for-a-mirror).
 
 ## 6. Share a pane
 
@@ -286,7 +161,7 @@ To switch the screen on another signal (nobody home, a bedtime scene), leave the
 
 ## 7. Put it on a Lululemon Studio mirror
 
-Installing the mirror software takes two steps, and the first one **permanently erases the mirror's original software**.
+Installing the mirror software takes two steps, and the first one **erases the mirror's original software**. Going back to it means messaging the maintainer privately on the [lemon.glass Discord](https://discord.gg/ueUDvpYGU).
 
 ### Check the board before you flash
 
@@ -299,7 +174,7 @@ To check the board:
 
 ### Overview of the install
 
-You need a Windows computer with Google's `platform-tools` (`adb` and `fastboot`) and a micro-USB cable that carries data. The guides explain each step; this is a summary.
+You need a Windows computer with Google's `platform-tools` (`adb` and `fastboot`) and a micro-USB cable that carries data.
 
 **Install Android and the app** ([full guide](mirror-app/install-android-lululemon-studio.md)). Download the `lemonglass-panes-2ao-v1.2.1209` release (lemon glass panes 2AO). Hold **VOL-** while the mirror powers on to enter fastboot. Then, from the folder with the download, run:
 
@@ -341,21 +216,10 @@ Each group shows the few settings people change most. **Fine-tune** under a grou
 | Diagnostics (closed) | Memory, app version and update, swipe counts, exact presence numbers, **Measure what presence costs…** | |
 
 **Brightness:** a pane can set its own brightness (**Brightness while this pane shows**, in the pane's settings). Whichever happened last wins: switching to that pane, or moving the mirror's Brightness slider. The mirror reloading its page or a save of the same pane doesn't count, so your slider setting stays. The Screen group says how many panes set their own.
-| Section | What it holds |
-|---|---|
-| Status | Whether the page is loaded, which pane is showing, and whether someone is there |
-| **Screen** | Screen on, Screen mode, quiet hours, brightness, fade in, and **Light up when someone walks up** (Mirror app 1.0.0) |
-| **Presence** | Notice people, how close, how long it stays on, the walk-up automation, and **Also use a sensor** |
-| **Gestures** | Swipe between panes, the panes to swipe through, **Set up gestures** (the mirror's screen leads you through ten swipes each way) and **Tuning** (Mirror app 1.0.0). See [Swipe between panes](swipes.md) |
-| **Update style** | Live, Calm or Still (e-ink): how often the pane redraws. See [Keep the mirror running smoothly](performance.md) |
-| **Speaker** | What the mirror is playing, volume, Pause, Resume and Stop. See [Play music through the mirror](mirror-app/audio.md) |
-| **Voice and Bluetooth** | Voice assistant, Wake word and Bluetooth proxy switches |
-| Diagnostics | Memory, app version and how long the app has been running. See [Keep the mirror running smoothly](performance.md) |
-| Advanced | Exact presence numbers, **Measure what presence costs…** and the connection |
 
 **Measure what presence costs…** asks first, then turns presence off for about 20 seconds, compares the mirror's memory before and after, and turns presence back on. It shows the numbers the mirror reported and when they were read.
 
-Home Assistant talks to the mirror, not your browser, so Home Assistant must be able to reach the mirror's address. Lemon Glass Panes saves the key but never shows it again. To change it, press **Change connection...** and type a new one.
+Home Assistant talks to the mirror, not your browser, so Home Assistant must be able to reach the mirror's address. Lemon Glass Panes saves the key but never shows it again. To change it, press **Change address and key…** and type a new one.
 
 ## 8. Agents and automations
 
@@ -368,13 +232,13 @@ Every builder action is also available as a service, with the same checks. An AI
 - **Removing:** go to **Settings > Devices & services > Lemon Glass Panes**, open the three-dot menu, and choose **Delete**. Then you can remove it in HACS.
   - Deleting the integration **revokes every display login**. Home Assistant deletes the "Lemon Glass Panes: ..." users, their tokens stop working, and signed-in displays go blank.
   - Home Assistant removes the pane `select` and button entities.
-  - Your **panes, display list, bindings and uploaded pictures and videos are kept** (in `config/.storage/` and Lemon Glass Panes' media storage). If you add the integration again, they come back; pair each display again, or press **Set up a sign-in link…** on it.
+  - Your **panes, display list, bindings and uploaded pictures and videos are kept** (in `config/.storage/` and Lemon Glass Panes' media storage). If you add the integration again, they come back; pair each display again, or press **Make a sign-in link…** on it.
   - To delete everything, stop Home Assistant and delete the `glass_panes.*` files and the uploaded media.
   - If you used **Home Assistant card** widgets, the **Lemon Glass Panes cards** dashboard stays too. Delete it in **Settings > Dashboards** if you don't want it.
 
 ### Remove an old or doubled-up mirror
 
-This usually happens after a mirror gets flashed or set up again and paired with **Add mirror**. You end up with two mirrors (often both called "Mirror"), and the new one's entities get a `_2` on the end.
+Pairing a reflashed or reset mirror with **Add mirror** leaves two mirrors (often both called "Mirror"), and the new one's entities end in `_2`.
 
 1. Open **Lemon Glass Panes** in the sidebar.
 2. Click the gear on the old mirror's chip in the top bar. If both have the same name, the old one is the one you added first: its entities don't end in `_2`, and if the mirror came back on a new address, its **Status** says it isn't connected. Removing the one the mirror is actually using signs the mirror out, so check before you confirm.
@@ -384,6 +248,6 @@ That removes the mirror, its entities, its device in Home Assistant, its login a
 
 From 1.2.2 you can also do it from Home Assistant: **Settings > Devices & services > Lemon Glass Panes**, open the old mirror's device, then **⋮ > Delete**. It does the same thing. Don't use **Disable** for this: it only hides the device in Home Assistant, and the mirror stays in the builder.
 
-To skip all this next time, use **Connection > Pair again…** on the existing mirror's page instead of **Add mirror** whenever you reflash or reset it.
+To avoid this, use **Connection > Pair again…** on the existing mirror's page instead of **Add mirror** whenever you reflash or reset it.
 
 For problems, see [troubleshooting.md](troubleshooting.md).

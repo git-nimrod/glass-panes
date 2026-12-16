@@ -6,7 +6,7 @@ The flashing commands are the same as on Windows. Only the setup around them dif
 
 > **Status:** the project's tested flash was done from Windows. These Linux steps use the same fastboot commands and standard Ubuntu tools, but the project has not run them end to end on a mirror. If you do, [report how it went](https://github.com/git-nimrod/glass-panes/issues/new/choose).
 
-> **Check your board first.** Everything in [part 1, step 0](install-android-lululemon-studio.md#step-0-make-sure-your-mirror-has-the-right-board) still applies, and so does the warning: flashing **permanently erases the lululemon software**.
+> **Check your board first.** Everything in [part 1, step 0](install-android-lululemon-studio.md#step-0-make-sure-your-mirror-has-the-right-board) still applies, and so does the warning: flashing **erases the lululemon software**.
 
 ## What you need
 
@@ -123,4 +123,4 @@ adb devices -l
 
 ## Next
 
-[Part 2: install the Lemon Glass Panes app](install-app-lululemon-studio.md). Its `adb` commands work the same here; where it shows a Windows PowerShell line (copying or checking a file), use the Linux equivalent (`cp`, `sha256sum`), or finish part 2 from Windows once the mirror runs Android.
+The image already has the mirror app. [Pair it in Home Assistant](install-android-lululemon-studio.md#5-pair-it-in-home-assistant).

@@ -220,8 +220,8 @@ async function main() {
         client.track([ents.update_style]);
         client.onChange((id) => { if (id === ents.update_style || id === null) follow(); });
       }
-      // fade in when the screen light comes on (fadein.js, loaded only for a mirror that has the setting)
-      if (ents.fade_in) import('./fadein.js').then((m) => m.startFadeIn(stage, client, ents)).catch((e) => logError('fade in', e));
+      // fade in when the light comes on (fadein.js)
+      if (ents.fade_in) import('./fadein.js').then((m) => m.startFadeIn(stage, client, ents, !cfg.island && cfg.kiosk && cfg)).catch((e) => logError('fade in', e));
     } else logError('display', new Error('there is no display "' + cfg.display + '"'));
   }
   wanted = cfg.pane;

@@ -44,7 +44,7 @@ The switch's **state** attribute, and the line under it on the mirror's page, sa
 Good to know:
 
 - The 2AO mirror finds Music Assistant on the network by itself, or tries port 8927 on your Home Assistant host. Music Assistant needs to run on the same network, with that port reachable.
-- The mirror finds Music Assistant, or Music Assistant finds the mirror, on the network by itself. On the VPY mirror, Music Assistant connects to the mirror's port 8928.
+- On the VPY mirror, Music Assistant connects to the mirror's port 8928.
 - On the 2AO mirror, while the voice assistant listens or answers, or the Speaker plays an announcement, the music goes quiet and comes back in step with its group. The VPY mirror doesn't do this yet.
 - Music Assistant sets this player's volume itself. The Speaker's volume slider doesn't change it.
 - On the 2AO mirror the music arrives as plain PCM, about 1.5 Mbit/s on Wi-Fi while it plays.
@@ -67,4 +67,4 @@ Lemon Glass Panes does not sign in to any music service, and Plexamp and Spotify
 - **Older app:** with a Mirror app older than 0.11.0, the Speaker entity exists but stays unavailable until the app is updated ([Update the mirror app](update-app.md)).
 - **Nothing is recorded.** The speaker only plays. The microphone is a separate feature, off by default: [Voice assistant, wake word and Bluetooth proxy](../voice-and-bluetooth.md).
 
-More about the mirror's speaker and other hardware: [lemon.glass hardware page](https://lemon.glass/guides/#doc/mirror/hardware).
+More about the mirror's speaker and other hardware: [lemon.glass hardware page](https://lemon.glass/docs/mirror/hardware/).

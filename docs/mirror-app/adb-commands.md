@@ -1,7 +1,5 @@
 # `adb`, `fastboot` and `scrcpy` command glossary
 
-This page lists every command the guides use with the mirror: what it does, when you need it, and what it can break. Look up a command when a guide links here.
-
 Run them all in **PowerShell**, on the computer plugged into the mirror's micro-USB port. Words in `<angle brackets>` are placeholders for your own values.
 
 **Where the tools come from:** `adb` and `fastboot` are part of Google's *Platform-Tools*, which Android Studio's SDK Manager installs. `scrcpy` is a separate free tool (`winget install Genymobile.scrcpy`). To avoid typing the folder each time, add it to the path for the current window:
@@ -72,14 +70,14 @@ adb shell "am start -n com.nimrod.mirrorkiosk/.MainActivity --es url '<page addr
 | Setting | Meaning |
 |---|---|
 | `--es url '...'` | The player address for this mirror: `<Home Assistant address>/glass_panes/player/index.html?display=<display id>&kiosk=1&tokenkey=glass_panes_token` |
-| `--es token '...'` | The display's login token (made with **Set up login** in the builder, shown once). Never share or screenshot it |
+| `--es token '...'` | The display's login token (made with **Make a sign-in link…** in the builder, shown once). Never share or screenshot it |
 | `--es webhook '...'` | The id of the Home Assistant webhook that receives presence reports (id only, not the address) |
 | `--es alive_webhook '...'` | The id of a second Home Assistant webhook that receives the "still alive" messages (0.11.0+; see [api.md](api.md)). Nothing is sent without it |
 | `--es pair 1` | App 0.12.0+: show the pairing code again (to pair a mirror that is already set up with a new code). `--es pair 0` cancels it. See [install-app-lululemon-studio.md](install-app-lululemon-studio.md) |
 | `--es key '...'` | Optional password for the control server (port 8099), required from other devices if set |
 | `--es rotation '...'` | `portrait`, `portrait_reverse`, `landscape`, `landscape_reverse` or `auto`. **Unproven**: see "Turning the picture" below |
 
-If you see `Warning: Activity not started, its current task has been brought to the front`, don't worry. It is normal when the app was already running, and the app still received the new settings.
+`Warning: Activity not started, its current task has been brought to the front` is normal when the app was already running, and the app still received the new settings.
 
 ## Screen and rotation
 
@@ -93,7 +91,7 @@ If you see `Warning: Activity not started, its current task has been brought to 
 
 ### Turning the picture
 
-Use the two `settings put` commands above. They are the supported way. The app also has its own setting (`/rotation/<value>` on the control server, or `--es rotation`). On a mirror whose Android rotation was already set to portrait, it changed nothing, because Android keeps the system rotation in that case and ignores the app's request. Nobody has tried it on a mirror with the system rotation left at `0`, so treat it as experimental.
+Use the two `settings put` commands above. They are the supported way. The app also has its own setting (`/rotation/<value>` on the control server, or `--es rotation`). On a mirror whose Android rotation was already set to portrait, it changed nothing, because Android keeps the system rotation in that case and ignores the app's request. It is untested on a mirror with the system rotation left at `0`.
 
 ## Flashing the Android (part 1, see [install-android-lululemon-studio.md](install-android-lululemon-studio.md))
 
@@ -121,7 +119,7 @@ These are web addresses on the mirror (`http://<mirror address>:8099/...`), list
 
 ## Windows quoting, the one thing that goes wrong
 
-Most failed commands fail because of quotes. Three habits help:
+Most failed commands fail because of quotes:
 
 - Paste long `adb shell "..."` commands as **one line**. A line break in the middle breaks them.
 - Inside the double quotes, use **single quotes** around values. The ending must be `'"` (single then double).

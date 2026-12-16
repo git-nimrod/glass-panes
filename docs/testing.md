@@ -1,6 +1,6 @@
 # How Lemon Glass Panes is tested
 
-Lemon Glass Panes controls what a screen in your home shows and creates Home Assistant logins, so every release goes through automated checks in four groups. The test code is not published; this page lists what the checks cover.
+Every release goes through automated checks in four groups. The test code is not published.
 
 ## Inside a real Home Assistant
 

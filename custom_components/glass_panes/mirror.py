@@ -7,8 +7,11 @@ Rules this file keeps:
 - Only the fixed paths below are ever called, on the address the owner typed (checked by mirror_lib.parse_endpoint).
 - Redirects are never followed: a mirror that answers with one is refused, so a call cannot be bounced to another place.
 - Short timeouts, a size limit on the answer, and nothing the mirror sends is passed on except the fields we know (mirror_lib).
-- The key is sent as `?key=` (the only way the app takes it) and is never logged. Error texts are written here, never copied
-  from an exception, because an exception message can contain the address.
+- The key goes in the X-Glass-Panes-Key header, so it is never part of an address (a log line, a proxy, a history). Mirrors that
+  don't say `key_header` in their /status (app 1.3.2, Linux kiosk 0.1.6 and older) only read `?key=`: they get it there. A mirror
+  we know nothing about yet is asked for /status with the header first; an older one answers "bad key" and is asked again with
+  `?key=` once, then remembered. The key is never logged. Error texts are written here, never copied from an exception, because an
+  exception message can contain the address.
 """
 
 from __future__ import annotations
@@ -29,19 +32,71 @@ MAX_BYTES = 65536              # the biggest answer we will read
 MEASURE_WAIT_S = 20            # how long presence stays off during a measurement (tests set this to 0)
 
 
+KEY_HEADER = "X-Glass-Panes-Key"
+TOKEN_HEADER = "X-Glass-Panes-Token"  # nosec B105 - a header name, not a secret
+
+# endpoint -> True when the mirror takes the key in the header (its `key_header` capability), False when it needs ?key=. Learned
+# from every /status answer; lost on a restart of Home Assistant, which learns it again with the first /status.
+_TAKES_HEADER: dict[str, bool] = {}
+
+
+def takes_header(endpoint: str) -> bool | None:
+    return _TAKES_HEADER.get(endpoint)
+
+
+def _note_status(endpoint: str, path: str, data: dict[str, Any]) -> None:
+    if path in ("/status", "/") and isinstance(data.get("capabilities"), list):
+        _TAKES_HEADER[endpoint] = "key_header" in data["capabilities"]
+    elif path in ("/status", "/") and data.get("ok") is True:
+        _TAKES_HEADER[endpoint] = False                    # an app too old to list what it can
+
+
+def _with_key(endpoint: str, key: str | None, query: dict[str, str], header: bool) -> dict[str, str]:
+    """Headers for the request; puts the key in `query` instead when the mirror only reads it there."""
+    if not key:
+        return {}
+    if header:
+        return {KEY_HEADER: key}
+    query["key"] = key
+    return {}
+
+
 class MirrorError(Exception):
     """The text is meant for the owner and contains no address and no key."""
 
 
-async def call(hass: HomeAssistant, endpoint: str, key: str | None, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-    """GET one fixed path on the mirror and return its JSON answer. Raises MirrorError with a plain-language reason."""
+async def call(hass: HomeAssistant, endpoint: str, key: str | None, path: str, params: dict[str, Any] | None = None,
+               *, headers: dict[str, str] | None = None, timeout: float = REQUEST_TIMEOUT_S) -> dict[str, Any]:
+    """GET one fixed path on the mirror and return its JSON answer. Raises MirrorError with a plain-language reason.
+    `headers` are extra headers (pairing sends the login there). `timeout` is longer only for /events, which the mirror holds."""
+    known = _TAKES_HEADER.get(endpoint)
+    header = known is True or (known is None and path in ("/status", "/"))
+    status, body = await _get(hass, endpoint, key, path, params, header, headers, timeout)
+    if key and header and status == 403 and _error_of(body) == "bad key":
+        _TAKES_HEADER[endpoint] = False                        # an older mirror (or one rolled back to one): it reads only ?key=
+        status, body = await _get(hass, endpoint, key, path, params, False, headers, timeout)
+    data = _check(status, body, path)
+    _note_status(endpoint, path, data)
+    return data
+
+
+def _error_of(body: bytes) -> str:
+    try:
+        data = json.loads(body.decode("utf-8", "replace"))
+    except ValueError:
+        return ""
+    return lib.clean_text(data.get("error"), 120) if isinstance(data, dict) else ""
+
+
+async def _get(hass: HomeAssistant, endpoint: str, key: str | None, path: str, params: dict[str, Any] | None, header: bool,
+               extra: dict[str, str] | None, timeout: float = REQUEST_TIMEOUT_S) -> tuple[int, bytes]:
     query = {k: str(v) for k, v in (params or {}).items()}
-    if key:
-        query["key"] = key
+    headers = {**(extra or {}), **_with_key(endpoint, key, query, header)}
     url = endpoint + path + ("?" + urlencode(query) if query else "")
     session = async_get_clientsession(hass)
     try:
-        async with session.get(url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S)) as response:
+        async with session.get(url, allow_redirects=False, headers=headers or None,
+                               timeout=aiohttp.ClientTimeout(total=timeout)) as response:
             status = response.status
             declared = response.headers.get("Content-Length", "")
             if declared.isdigit() and int(declared) > MAX_BYTES:
@@ -66,6 +121,10 @@ async def call(hass: HomeAssistant, endpoint: str, key: str | None, path: str, p
         raise MirrorError("Could not make a secure connection. The mirror app speaks plain http; use an http:// address.") from None
     except (aiohttp.ClientError, OSError):
         raise MirrorError("Could not reach the mirror. Check its address and that the mirror app is running.") from None
+    return status, body
+
+
+def _check(status: int, body: bytes, path: str) -> dict[str, Any]:
     if 300 <= status < 400:
         raise MirrorError("The mirror answered with a redirect. Redirects are never followed, so nothing was done. Check the address.")
     if status == 403 and path == "/pair":
@@ -86,6 +145,17 @@ async def call(hass: HomeAssistant, endpoint: str, key: str | None, path: str, p
     return data
 
 
+async def learn(hass: HomeAssistant, endpoint: str, key: str | None) -> bool:
+    """Whether the mirror takes the key in the header, reading /status once if it is not known yet (before an upload or a picture,
+    which are not worth sending twice). A mirror that can't be read is treated as an older one."""
+    if endpoint not in _TAKES_HEADER:
+        try:
+            await call(hass, endpoint, key, "/status")
+        except MirrorError:
+            return False
+    return _TAKES_HEADER.get(endpoint) is True
+
+
 MAX_PICTURE_BYTES = 6 * 1024 * 1024     # a full 1080 x 1920 PNG of a busy pane is about 2 MB; mostly black panes are far smaller
 PICTURE_TIMEOUT_S = 20                  # the mirror draws and compresses the picture first (a few seconds on its slow CPU)
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -95,12 +165,11 @@ async def picture(hass: HomeAssistant, endpoint: str, key: str | None, path: str
     """GET one fixed path that answers with a PNG (the screen capture) and return the bytes. Same rules as call(): no redirects, a size
     cap on what is read, plain-language errors. Anything that is not a PNG is refused."""
     query = {k: str(v) for k, v in (params or {}).items()}
-    if key:
-        query["key"] = key
+    headers = _with_key(endpoint, key, query, await learn(hass, endpoint, key) if key else False)
     url = endpoint + path + ("?" + urlencode(query) if query else "")
     session = async_get_clientsession(hass)
     try:
-        async with session.get(url, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=PICTURE_TIMEOUT_S)) as response:
+        async with session.get(url, allow_redirects=False, headers=headers or None, timeout=aiohttp.ClientTimeout(total=PICTURE_TIMEOUT_S)) as response:
             status = response.status
             stream = response.content
             body = b""
@@ -145,14 +214,13 @@ async def upload(hass: HomeAssistant, endpoint: str, key: str | None, path: str,
     the length up front; aiohttp reads a file in a worker thread). `what` and `verb` word the errors ("did not install the update").
     Same rules as `call`: no redirects, a capped answer, plain-language errors with no address or key."""
     query = {k: str(v) for k, v in (params or {}).items()}
-    if key:
-        query["key"] = key
+    key_headers = _with_key(endpoint, key, query, await learn(hass, endpoint, key) if key else False)
     url = endpoint + path + ("?" + urlencode(query) if query else "")
     session = async_get_clientsession(hass)
     f = await hass.async_add_executor_job(open, file_path, "rb") if content is None else None
     kind = "application/vnd.android.package-archive" if content is None else "application/octet-stream"
     try:
-        async with session.post(url, data=f if content is None else content, allow_redirects=False, headers={"Content-Type": kind},
+        async with session.post(url, data=f if content is None else content, allow_redirects=False, headers={"Content-Type": kind, **key_headers},
                                 timeout=aiohttp.ClientTimeout(total=UPLOAD_TIMEOUT_S)) as response:
             status = response.status
             body = await response.content.read(MAX_BYTES + 1)

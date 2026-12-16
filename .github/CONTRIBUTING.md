@@ -12,7 +12,7 @@ Lemon Glass Panes is built for the **Lululemon Studio mirror**. Reports from rea
 
 - **Never paste secrets** into an issue or a pull request: no access tokens, webhook addresses, passwords, mirror serial numbers or Wi-Fi details. Blur entity names you'd rather not share.
 - **No personal data in changes.** No IP addresses, entity ids from a real house, names or photos. Shipped panes carry no entity ids.
-- **Code an agent can call never handles a token.** Pairing and the builder's **Set up a sign-in link…** button are the only places a token is made.
+- **Code an agent can call never handles a token.** Pairing and the builder's **Make a sign-in link…** button are the only places a token is made.
 - **Check Home Assistant's own source before relying on an API**, and say so in your change if you're unsure.
 
 ## Pull requests
@@ -23,7 +23,7 @@ Pull requests aren't merged here. The code is developed in a separate repository
 
 ## Versions
 
-The Home Assistant integration, the Android mirror app and the Linux kiosk have separate version numbers, because the apps change less often. [`docs/compatibility.md`](../docs/compatibility.md) says which app version each feature needs.
+The Home Assistant integration, the Android mirror app and the Linux kiosk have separate version numbers. [`docs/compatibility.md`](../docs/compatibility.md) says which app version each feature needs.
 
 ## Where things are
 

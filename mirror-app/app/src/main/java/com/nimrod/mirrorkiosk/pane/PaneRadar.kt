@@ -123,7 +123,7 @@ object PaneRadar {
             thread(name = "pane-radar", isDaemon = true) {
                 val url = if (entity != null) PaneMedia.pictureUrl(host, entity, pw, ph) else freshUrl(address!!, now)
                 val bmp = url?.let { PaneMedia.loadBitmap(it, pw, ph) }
-                val fetched = System.currentTimeMillis()
+                val fetched = com.nimrod.mirrorkiosk.ClockFix.now()
                 view.post {
                     busy = false
                     // the old picture stays up when a fetch fails; with none yet (Wi-Fi still coming up after a start), try again in 30 s, not minutes

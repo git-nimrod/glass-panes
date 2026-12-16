@@ -65,7 +65,7 @@ Notes from the report:
 | Stock software | What was flashed | Result | Report |
 |---|---|---|---|
 | 1.27.0 | The ready-made `mirror-android-2` images, from macOS | Works, presence, microphone and speaker included (app 0.12.0) | [#11](https://github.com/git-nimrod/glass-panes/issues/11) |
-| 1.21.0 (stock kernel `-perf-ga517f00fb8b`) | Rebuilt by its owner with another community project's tools (stock kernel kept; Wi-Fi worked once its driver was rebuilt for that kernel) | The project's images were not tried. Their Wi-Fi driver is built for the 1.27.0 kernel, so expect Wi-Fi not to start on a 1.21.0 unit as is | [report](https://github.com/GlassworksHQ/glassworks/discussions/1807) |
+| 1.21.0 (stock kernel `-perf-ga517f00fb8b`) | Rebuilt by its owner with another community project's tools (stock kernel kept; Wi-Fi worked once its driver was rebuilt for that kernel) | The project's images were not tried. RevP18 units have behaved differently from one owner to the next: if Wi-Fi or anything else fails, [open an issue](https://github.com/git-nimrod/glass-panes/issues) or ask on the lemon.glass Discord | [report](https://github.com/GlassworksHQ/glassworks/discussions/1807) |
 | 1.14.2 | Reported to behave differently: it needed kernel module changes | Not tested by the project | Other owners |
 
 Notes from the 1.27.0 report:
@@ -79,7 +79,7 @@ Notes from the 1.27.0 report:
 |---|---|---|---|
 | not reported | The lemon glass panes 2AO image with the installer, no problems during the install | Pairs and runs (app 1.2.2) | Another owner, Dec 2026 |
 
-No bootloader values were reported for this one. If you have a RevP11, the `fastboot getvar` lines above help everyone who comes after you.
+No bootloader values were reported for this one. If you have a RevP11, please report the `fastboot getvar` lines above.
 
 ## Add your board
 

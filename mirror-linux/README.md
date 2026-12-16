@@ -1,10 +1,10 @@
 # Lemon Glass Panes kiosk for Linux mirrors
 
 The third part of this repo, kept apart from the other two (the integration in `custom_components/`, the Android app in `mirror-app/`).
-It turns a mirror that already runs Linux into a Lemon Glass Panes display. First target: the NXP Lululemon mirror (FCC ID `VPYLBEE5HY1MW`)
+It turns a mirror that already runs Linux into a Lemon Glass Panes display, here the NXP Lululemon mirror (FCC ID `VPYLBEE5HY1MW`)
 running the community's LemonadeMirror port. It ships two ways: built into the **lemon glass VPY** image (made from `image/`, which flashes LemonadeMirror with the kiosk already on it), or installed over SSH on a mirror that already runs LemonadeMirror.
 
-**Status:** tested on a PC (including with ESPHome's own client and the project's contract checker) and on a tester's Mirror 1.1, where pairing, panes, the kiosk API check and presence worked.
+**Status:** released, in the lemon glass VPY image and as `kiosk-linux-v0.1.6`. Tested on a PC (including with ESPHome's own client and the project's contract checker) and on a tester's Mirror 1.1, where pairing, panes, the kiosk API check and presence worked.
 
 ## What is in here
 

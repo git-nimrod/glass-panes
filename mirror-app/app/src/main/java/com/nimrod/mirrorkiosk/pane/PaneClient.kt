@@ -48,10 +48,22 @@ class PaneClient(private val haBase: String, private val token: String, private 
             while (running) {
                 try { session(); tries = 0 } catch (e: Exception) { cb.onProblem(e.javaClass.simpleName + ": " + (e.message ?: "")) }
                 if (!running) break
-                Thread.sleep(minOf(60_000L, 2_000L shl minOf(tries++, 5)))
+                if (pause(minOf(60_000L, 2_000L shl minOf(tries++, 5)))) tries = 0
             }
         }
     }
+
+    // The wait between tries ends early when the network comes up ([networkUp]): on a cold boot Wi-Fi joins after ~2 minutes, and
+    // the doubling wait (up to 64 s) used to leave the mirror on its loading screen for most of another minute after that.
+    private val wake = Object()
+    private var nudged = false
+    private fun pause(ms: Long): Boolean = synchronized(wake) {
+        if (!nudged) wake.wait(ms)
+        val was = nudged; nudged = false; was
+    }
+
+    /** The network just came up: try Home Assistant again now instead of at the end of the current wait. */
+    fun networkUp() = synchronized(wake) { nudged = true; wake.notifyAll() }
 
     fun stop() { running = false; try { ws?.close() } catch (e: Exception) { } }
 
@@ -61,9 +73,9 @@ class PaneClient(private val haBase: String, private val token: String, private 
     /** A signed link for an uploaded picture (the media list is read at most every 30 minutes). */
     fun mediaUrl(id: String): String? {
         val m = media
-        val map = if (m != null && System.currentTimeMillis() - m.first < 1_800_000 && m.second.containsKey(id)) m.second else try {
+        val map = if (m != null && com.nimrod.mirrorkiosk.ClockFix.now() - m.first < 1_800_000 && m.second.containsKey(id)) m.second else try {
             getJson("/api/glass_panes/media").obj()["media"].list().map { it.obj() }
-                .mapNotNull { r -> r.str("id")?.let { i -> r.str("url")?.let { u -> i to u } } }.toMap().also { media = System.currentTimeMillis() to it }
+                .mapNotNull { r -> r.str("id")?.let { i -> r.str("url")?.let { u -> i to u } } }.toMap().also { media = com.nimrod.mirrorkiosk.ClockFix.now() to it }
         } catch (e: Exception) { return null }
         return map[id]?.let { absolute(it) }
     }

@@ -49,7 +49,7 @@ object PaneSlides {
         }
 
         private fun relist(folder: String, photo: String?) {
-            listing = true; relistAt = System.currentTimeMillis() + 30 * 60_000L
+            listing = true; relistAt = com.nimrod.mirrorkiosk.ClockFix.now() + 30 * 60_000L
             thread(name = "pane-slides", isDaemon = true) {
                 val r = try {
                     host.io.get("/api/glass_panes/slideshow?folder=" + java.net.URLEncoder.encode(folder, "UTF-8") + "&w=$W&h=$H" +
@@ -62,7 +62,7 @@ object PaneSlides {
                     items = got
                     if (changed || order.isEmpty()) { order = slideOrder(items.size, opts["shuffle"] != false, last); pos = 0 }
                     say(when (r.str("problem")) { "folder_not_found" -> "Folder not found"; "photo_not_found" -> "Photo not found"; null -> if (items.isEmpty()) "No photos in this folder" else ""; else -> "Photos unavailable" })
-                    if (front < 0) { nextAt = 0L; render(System.currentTimeMillis(), host.io.zone) }
+                    if (front < 0) { nextAt = 0L; render(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone) }
                 }
             }
         }
@@ -87,7 +87,7 @@ object PaneSlides {
                     busy = false
                     if (bmp == null) {
                         // three bad pictures in a row: the addresses may have expired, so ask for new ones a minute later
-                        if (++errors < 3) next(true) else { errors = 0; relistAt = System.currentTimeMillis() + 60_000L }
+                        if (++errors < 3) next(true) else { errors = 0; relistAt = com.nimrod.mirrorkiosk.ClockFix.now() + 60_000L }
                         return@post
                     }
                     val old = if (front < 0) null else layers[front]

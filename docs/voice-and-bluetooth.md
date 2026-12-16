@@ -160,7 +160,7 @@ The answer plays on the mirror's speaker at the volume Home Assistant set for it
 - **Bluetooth:** the addresses of nearby devices go only to the connected Home Assistant. They are not logged or shown in the mirror's status.
 - **One Home Assistant at a time.** By default, port 6053 accepts connections only from the Home Assistant the mirror is paired with, and only one connection at a time.
 
-The camera is separate and works the same way as before: [The mirror's camera](camera.md).
+The camera is covered in [The mirror's camera](camera.md).
 
 ## Entities and attributes
 
@@ -172,7 +172,7 @@ The camera is separate and works the same way as before: [The mirror's camera](c
 | `switch.glass_panes_<display>_esphome_lock` | None. On (the default) means port 6053 accepts only the Home Assistant address the mirror was paired with. Under **Configuration** |
 | `button.glass_panes_<display>_forget_esphome_key` | `has_key` (the mirror holds an encryption key from Home Assistant). Pressing it makes the mirror forget that key. Under **Configuration** |
 
-Changing any of the three switches makes Home Assistant reconnect to the mirror, so the **Glass Panes mirror** device shows as unavailable for a few seconds. With both **Voice** and **Bluetooth proxy** off, the mirror closes port 6053 and that device stays unavailable. This is expected. Delete the ESPHome device if you stop using these features.
+Changing any of the three switches makes Home Assistant reconnect to the mirror, so the **Glass Panes mirror** device shows as unavailable for a few seconds. With both **Voice** and **Bluetooth proxy** off, the mirror closes port 6053 and that device stays unavailable. Delete the ESPHome device if you stop using these features.
 
 ## Troubleshooting
 
@@ -201,7 +201,7 @@ If you switch **Voice** off later, **Wake word** can stay on, but it does nothin
 ### The Wake word switch is unavailable
 
 - **2AO mirror:** the mirror app is older than 0.13.0. Update it ([Update the mirror app](mirror-app/update-app.md)).
-- **VPY mirror:** the `pymicro-wakeword` library is not installed. See [Known limits](#vpy-mirror-11-linux).
+- **VPY mirror:** the `pymicro-wakeword` library is not installed. See [Known limits](#vpy-mirror-mirror-11-linux).
 
 ### The mirror never shows up under Discovered
 
@@ -245,7 +245,7 @@ The mirror listens for at most 15 seconds per conversation. Once Home Assistant 
 ### 2AO mirror (Android)
 
 - Wi-Fi and Bluetooth share one radio and antenna on this board. The proxy scans about a quarter of the time so Wi-Fi keeps enough airtime. Pairing a busy Bluetooth device such as a keyboard or game controller directly to the mirror can slow its Wi-Fi.
-- Android's echo canceller is off by default, and which microphone setting works best on this mirror is still being tried. How well the wake word is heard over the mirror's own music has not been measured.
+- Android's echo canceller is off by default. How well the wake word is heard over the mirror's own music has not been measured.
 
 ### VPY mirror (Mirror 1.1, Linux)
 

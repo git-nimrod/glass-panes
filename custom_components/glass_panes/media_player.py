@@ -115,6 +115,7 @@ class DisplayAudio(MediaPlayerEntity):
         self._manager = manager
         self._display_id = display_id
         self._audio: dict[str, Any] | None = None
+        self._read_at: float | None = None        # when the mirror was last asked (mirror_events' clock)
         self._attr_unique_id = unique_id(display_id)
         self._attr_available = False
         record = manager.display_store.displays.get(display_id)
@@ -189,11 +190,17 @@ class DisplayAudio(MediaPlayerEntity):
         return {"error": self._audio["error"]} if self._audio and self._audio.get("error") else {}
 
     async def async_added_to_hass(self) -> None:
-        async def poll(_now) -> None:
+        async def read() -> None:
             await self.async_update()
             self.async_write_ha_state()
 
+        async def poll(_now) -> None:
+            # a mirror that says when this changes (its `events` capability) is asked once a minute, not every 10 seconds
+            if not self._manager.mirror_events.slow(self._display_id, self._read_at):
+                await read()
+
         self.async_on_remove(async_track_time_interval(self.hass, poll, POLL_EVERY, cancel_on_shutdown=True))
+        self.async_on_remove(self._manager.mirror_events.listen(self._display_id, {"audio"}, read))
 
         @callback
         def only_media_players(data: Any) -> bool:
@@ -212,6 +219,7 @@ class DisplayAudio(MediaPlayerEntity):
 
     async def async_update(self) -> None:
         problem, result = await self._manager.mirror_audio(self._display_id, "status")
+        self._read_at = self._manager.mirror_events.now()
         audio = result.get("audio") if result and result.get("ok") else None
         self._attr_available = problem is None and audio is not None
         self._audio = audio
@@ -319,6 +327,7 @@ class DisplayScreen(MediaPlayerEntity):
         self._manager = manager
         self._display_id = display_id
         self._cast: dict[str, Any] | None = None
+        self._read_at: float | None = None        # when the mirror was last asked (mirror_events' clock)
         self._attr_unique_id = screen_unique_id(display_id)
         self._attr_available = False
         record = manager.display_store.displays.get(display_id)
@@ -365,14 +374,21 @@ class DisplayScreen(MediaPlayerEntity):
         return attrs
 
     async def async_added_to_hass(self) -> None:
-        async def poll(_now) -> None:
+        async def read() -> None:
             await self.async_update()
             self.async_write_ha_state()
 
+        async def poll(_now) -> None:
+            # a mirror that says when this changes (its `events` capability) is asked once a minute, not every 10 seconds
+            if not self._manager.mirror_events.slow(self._display_id, self._read_at):
+                await read()
+
         self.async_on_remove(async_track_time_interval(self.hass, poll, POLL_EVERY, cancel_on_shutdown=True))
+        self.async_on_remove(self._manager.mirror_events.listen(self._display_id, {"screen"}, read))
 
     async def async_update(self) -> None:
         problem, result = await self._manager.mirror_cast(self._display_id, "status")
+        self._read_at = self._manager.mirror_events.now()
         cast = result.get("cast") if result and result.get("ok") else None
         self._attr_available = problem is None and cast is not None          # an older app answers 404: no Screen
         self._cast = cast

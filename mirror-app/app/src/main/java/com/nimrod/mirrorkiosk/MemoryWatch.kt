@@ -23,8 +23,18 @@ object MemoryWatch {
      */
     const val SKIP_AFTER = 2
 
-    fun criticalRounds(before: Int, trimLevel: Int): Int =
-        if (trimLevel == RUNNING_CRITICAL || trimLevel >= 40) before + 1 else 0
+    /**
+     * Android 6 does not say "critical" from free memory: ActivityManagerService sets RUNNING_CRITICAL for the app in front when 3
+     * or fewer cached and empty background processes are left (ProcessList.TRIM_CRITICAL_THRESHOLD, AOSP android-6.0.1). A kiosk
+     * with few apps sits there with hundreds of MB free, and a map card showed "Paused to save memory" with ~450 MB available
+     * (Discord, Dec 16, 2026). So a round only counts while available memory (ActivityManager.MemoryInfo.availMem) is also under
+     * this floor. 200 MB leaves room for a box's page (~71 MB, Nov 30) and is not measured as the best number: tune it on a mirror.
+     */
+    const val FLOOR_MB = 200L
+
+    /** [availableMb] < 0 = unknown: the trim level alone decides, as before the floor. */
+    fun criticalRounds(before: Int, trimLevel: Int, availableMb: Long = -1): Int =
+        if ((trimLevel == RUNNING_CRITICAL || trimLevel >= 40) && (availableMb < 0 || availableMb < FLOOR_MB)) before + 1 else 0
 
     fun skipBoxes(rounds: Int): Boolean = rounds >= SKIP_AFTER
 

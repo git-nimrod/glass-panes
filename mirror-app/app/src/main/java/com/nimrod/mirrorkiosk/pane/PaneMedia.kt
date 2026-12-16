@@ -187,7 +187,7 @@ object PaneMedia {
                     thread(name = "pane-cover", isDaemon = true) {
                         val big = pictureUrl(host, eid, size, size)?.let { loadBitmap(it, size, size) }
                         val small = pictureUrl(host, eid, 128, 128)?.let { loadBitmap(it, 128, 128) } ?: big
-                        view.post { if (coverSrc == src) { cover = big; glow = small; shownKey = null; render(System.currentTimeMillis(), host.io.zone) } }
+                        view.post { if (coverSrc == src) { cover = big; glow = small; shownKey = null; render(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone) } }
                     }
                 }
             }

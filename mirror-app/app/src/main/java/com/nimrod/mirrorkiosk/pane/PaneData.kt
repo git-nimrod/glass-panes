@@ -51,8 +51,8 @@ object PaneData {
                 view.post {
                     busy = false
                     got.onSuccess { data = it; failed = false; tries = 0 }
-                    got.onFailure { e -> failed = true; retryAfter(tries++, e as? Exception ?: Exception(e))?.let { nextAt = System.currentTimeMillis() + it } }
-                    draw(System.currentTimeMillis(), host.io.zone)
+                    got.onFailure { e -> failed = true; retryAfter(tries++, e as? Exception ?: Exception(e))?.let { nextAt = com.nimrod.mirrorkiosk.ClockFix.now() + it } }
+                    draw(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone)
                 }
             }
         }
@@ -492,7 +492,7 @@ object PaneData {
             kotlin.concurrent.thread(name = "pane-logo", isDaemon = true) {
                 var bmp: android.graphics.Bitmap? = null
                 for (u in logoTries(url)) { bmp = PaneMedia.loadBitmap(u, 200, 200); if (bmp != null) break }
-                view.post { logos[url] = bmp; shownKey = null; render(System.currentTimeMillis(), host.io.zone) }
+                view.post { logos[url] = bmp; shownKey = null; render(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone) }
             }
         }
 
@@ -573,7 +573,7 @@ object PaneData {
 
         /** util.js time.dayTime: "7 pm" today, "Wed 7 pm" another day. */
         private fun dayTime(t: Long, zone: String?) =
-            if (PaneText.sameDay(t, System.currentTimeMillis(), zone)) PaneFormat.ampm(t, zone) else PaneText.parts(t, zone).wd.take(3) + " " + PaneFormat.ampm(t, zone)
+            if (PaneText.sameDay(t, com.nimrod.mirrorkiosk.ClockFix.now(), zone)) PaneFormat.ampm(t, zone) else PaneText.parts(t, zone).wd.take(3) + " " + PaneFormat.ampm(t, zone)
 
         private fun boxes(list: List<Game>, now: Long, zone: String?) {
             val o = opts

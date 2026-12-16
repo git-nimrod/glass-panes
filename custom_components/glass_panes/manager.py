@@ -33,6 +33,7 @@ from . import bindings as bindings_lib
 from . import displays as displays_lib
 from . import app_update_lib, mirror, mirror_lib
 from .app_updates import AppUpdater
+from .mirror_events import MirrorEvents
 from . import panes as panes_lib
 from .const import (
     DEFAULT_PANE,
@@ -105,7 +106,9 @@ class Manager:
         self.group_store = GroupStore(hass)                    # loaded the first time a group is asked for
         self._last_seen: dict[str, datetime] = {}           # when each paired mirror last answered (for the offline repair issue)
         self._page_moves: dict[str, float] = {}          # when Home Assistant last sent each mirror its own address (monotonic seconds)
+        self._status_read_at: dict[str, float] = {}           # when that read finished (loop time), for sharing it briefly
         self._status_reads: dict[str, asyncio.Task] = {}      # the /status read under way for each display, so the controls of one display share it
+        self.mirror_events = MirrorEvents(hass, self._mirror_target)   # one waiting call per mirror that lists `events` (mirror_events.py)
         self._photo_lock = asyncio.Lock()                    # one picture is shrunk at a time, so a big folder cannot starve Home Assistant
         self._cards_lock = asyncio.Lock()                    # cards_dashboard.sync, one at a time
         self.feed_cache: Any = None                           # feed_cache.FeedCache, made the first time an rss widget asks
@@ -947,7 +950,7 @@ class Manager:
         "button_tap": ("select", "button_tap"), "button_double": ("select", "button_double"), "button_hold": ("select", "button_hold"),
         "walk_up_pane": ("select", "walk_up_pane"), "walk_up_after": ("select", "walk_up_after"),
         "screen_player": ("media_player", "screen"), "speaker": ("media_player", "audio"), "app_update": ("update", "app_update"),
-        "brightness_now": ("sensor", "brightness_now"), "voice": ("switch", "voice"), "bluetooth_proxy": ("switch", "bluetooth_proxy"),
+        "brightness_now": ("sensor", "brightness_now"), "room_light": ("sensor", "room_light"), "voice": ("switch", "voice"), "bluetooth_proxy": ("switch", "bluetooth_proxy"),
         "wake_word": ("switch", "wake_word"), "wake_chime": ("switch", "wake_chime"), "music_player": ("switch", "music_player"), "page_loaded": ("binary_sensor", "page_loaded"),
         "memory_available": ("sensor", "memory_available"), "app_memory": ("sensor", "app_memory"),
         "app_uptime": ("sensor", "app_uptime"), "app_version": ("sensor", "app_version"),
@@ -1043,6 +1046,7 @@ class Manager:
             await self.display_store.async_save()
         ir.async_delete_issue(self.hass, DOMAIN, f"mirror_offline_{display_id}")
         self._last_seen.pop(display_id, None)
+        self.mirror_events.stop(display_id)
         async_dispatcher_send(self.hass, SIGNAL_DISPLAY_REMOVED, display_id)
         return True
 
@@ -1139,6 +1143,23 @@ class Manager:
         async_dispatcher_send(self.hass, SIGNAL_DISPLAY_UPDATED, display_id)
         return None
 
+    async def step_display_pane(self, display_id: str, forward: bool) -> tuple[str | None, str | None]:
+        """Show the next (or previous) pane, the way a swipe or the Gen 2 button steps: through the mirror's Pane order (the list it keeps
+        as swipe_panes, read from its status) or, with no list or no mirror, every pane in the pane selector's order. Wraps around.
+        Returns (problem, the pane now shown)."""
+        if display_id not in self.display_store.displays:
+            return f"there is no display '{display_id}'", None
+        order = self.pane_ids()
+        chosen: list[str] = []
+        _problem, status = await self.mirror_status_cached(display_id)      # a problem here = no mirror set up: every pane
+        if isinstance(status, dict) and status.get("ok"):
+            listed = mirror_lib.swipe_panes(((status.get("presence") or {}).get("settings") or {}).get("swipe_panes"))
+            chosen = [p for p in (listed or []) if p in order]
+        target = mirror_lib.step_pane(chosen or order, self.display_store.displays[display_id]["pane"], forward)
+        if target is None:
+            return "there are no panes to step through", None
+        return await self.set_display_pane(display_id, target), target
+
     # ------------------------------------------------------------------ a display's mirror (the Mirror Kiosk app's control server)
     # Home Assistant makes these calls (see mirror.py). Every method returns (problem, result): `problem` is set when the request itself
     # cannot be done (no such display, no mirror set up, a value out of range, not confirmed); otherwise `result` is a dict with
@@ -1204,7 +1225,12 @@ class Manager:
             return problem or "could not make the display's login"
         key = secrets.token_urlsafe(24)
         try:
-            await mirror.call(self.hass, address, None, "/pair", {"code": digits, "url": player, "token": login["token"], "key": key})
+            if await mirror.learn(self.hass, address, record.get("key") if record.get("endpoint") == address else None):
+                # the login and the new key travel in headers, never in the address (app and Linux kiosk with `key_header`)
+                await mirror.call(self.hass, address, None, "/pair", {"code": digits, "url": player},
+                                  headers={mirror.TOKEN_HEADER: login["token"], mirror.KEY_HEADER: key})
+            else:
+                await mirror.call(self.hass, address, None, "/pair", {"code": digits, "url": player, "token": login["token"], "key": key})
         except mirror.MirrorError as err:
             await self._settle_login(display_id, login, delivered=False)
             return str(err)
@@ -1343,6 +1369,8 @@ class Manager:
         if not problem and result and result.get("ok"):
             self._send_fade_if_needed(display_id, result)
             self._move_page_if_needed(display_id, result)
+            if isinstance(display_id, str):
+                self.mirror_events.note_status(display_id, result)
         return problem, result
 
     def _move_page_if_needed(self, display_id: Any, status: dict[str, Any]) -> None:
@@ -1401,15 +1429,24 @@ class Manager:
         if fade is not None:
             self.hass.async_create_task(self.mirror_tune(display_id, {"fade": fade}))    # after this read, so it never waits on itself
 
+    STATUS_FRESH_S = 5.0        # a finished /status read is shared for this long (see mirror_status_cached)
+
     async def mirror_status_cached(self, display_id: Any) -> tuple[str | None, dict[str, Any] | None]:
-        """The mirror's status. Callers that ask while a read is already running join it, so the number and the switch of one display,
-        whose timers fire together, cost one call between them. A read that has finished is never reused: every poll is a fresh look."""
+        """The mirror's status, ONE read per display for all of its controls. Callers that ask while a read is running join it, and
+        a read that finished less than STATUS_FRESH_S ago is used again: a display has some twenty controls whose 30-second timers
+        fire a little apart, and each fresh /status makes the mirror measure its memory. A command or a change the mirror reports
+        calls forget_status_read first, so what follows those is always a new look."""
         running = self._status_reads.get(display_id)
         if running is not None and not running.done():
             return await asyncio.shield(running)
+        loop = asyncio.get_running_loop()
+        if (running is not None and not running.cancelled() and running.exception() is None
+                and loop.time() - self._status_read_at.get(display_id, float("-inf")) < self.STATUS_FRESH_S):
+            return running.result()
         task = self.hass.async_create_task(self.mirror_status(display_id))          # a tracked task, so Home Assistant waits for it on shutdown
         self._status_reads[display_id] = task
         problem, result = await asyncio.shield(task)
+        self._status_read_at[display_id] = loop.time()
         if problem is None and isinstance(display_id, str):              # a problem means no mirror set up: nothing to warn about
             self._note_reachable(display_id, bool(result and result.get("ok")))
         return problem, result
@@ -1418,6 +1455,7 @@ class Manager:
     def forget_status_read(self, display_id: str) -> None:
         """The next mirror_status_cached starts a fresh read instead of joining one that may predate a change just made."""
         self._status_reads.pop(display_id, None)
+        self._status_read_at.pop(display_id, None)
 
     OFFLINE_AFTER = timedelta(minutes=15)
 
