@@ -128,6 +128,9 @@ This board is a different design from the Qualcomm one. Instead of the lemon gla
 - Once your mirror runs LemonadeMirror, Lemon Glass Panes goes on top with one line over SSH: [Installing Lemon Glass Panes on a Mirror 1.1](mirror-linux/install.md).
 
 **Qualcomm board (FCC ID `2AOSD-RLSYM1R0`)**
+
+**Rooting or flashing `boot` on this board has no known fix if it goes wrong.** Owners have bricked mirrors with `fastboot flash boot` (lk2nd or an AOSP `boot.img`). `fastboot boot <file>` writes nothing, but refuses unsigned images. If you have root, back up `boot` first.
+
 - This project's two guides: [Part 1: install Android](mirror-app/install-android-lululemon-studio.md) and [Part 2: install the app](mirror-app/install-app-lululemon-studio.md).
 - [shihanqu/lululemon-mirror-kit](https://github.com/shihanqu/lululemon-mirror-kit): scripts around this project's Android image that add a device-owner "agent" app, so the mirror can be managed over Wi-Fi (status, screenshots, app installs) after a first setup over USB. Reports RevP18 to RevP21.
 - A long-running [XDA thread about the mirror](https://xdaforums.com/t/lululemon-mirror.4752046/) where much of the early work on this mirror was posted.

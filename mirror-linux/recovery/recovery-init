@@ -1,0 +1,64 @@
+#!/bin/sh
+# PID 1 of the RAM recovery: Wi-Fi, DHCP, Dropbear on port 2222.
+# Any failure reboots, and the one-shot bootcmd has already been restored, so the mirror returns to Linux.
+
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+mkdir -p /proc /sys /dev /run /tmp
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /run
+mkdir -p /run/wpa_supplicant
+
+exec >> /run/recovery.log 2>&1
+set -x
+
+fail()
+{
+    echo "RECOVERY FAILED: $*"
+    sleep 30
+    sync
+    busybox reboot -f
+    while true; do sleep 10; done
+}
+
+hostname mirror-recovery
+echo "MIRROR 1.1 RECOVERY v0.4 - log: /run/recovery.log - leave with: busybox reboot -f" > /etc/motd
+
+modprobe brcmfmac || fail "Wi-Fi driver"
+modprobe brcmfmac_wcc || true
+rfkill unblock wifi || true
+
+for n in $(busybox seq 1 30); do
+    [ -d /sys/class/net/wlan0 ] && break
+    sleep 1
+done
+[ -d /sys/class/net/wlan0 ] || fail "No wlan0"
+
+ip link set lo up
+ip link set wlan0 up || fail "Wi-Fi interface"
+
+wpa_supplicant -B -i wlan0 -C /run/wpa_supplicant -c /etc/recovery-wifi.conf || fail "WPA startup"
+
+CONNECTED=0
+for n in $(busybox seq 1 60); do
+    if wpa_cli -p /run/wpa_supplicant -i wlan0 status | grep -q '^wpa_state=COMPLETED$'; then
+        CONNECTED=1
+        break
+    fi
+    sleep 1
+done
+[ "$CONNECTED" = 1 ] || fail "Wi-Fi authentication"
+
+busybox udhcpc -i wlan0 -s /dhcp.sh -n -q -t 10 -T 3 || fail "DHCP"
+ip addr show wlan0
+
+dropbear -E -s -j -k -p 2222 -r /etc/dropbear/host_key || fail "SSH server"
+echo "Recovery SSH listening on port 2222"
+
+while true; do
+    sleep 60
+done

@@ -237,7 +237,7 @@ followed by `sudo systemctl restart gp-agent`. A value is never printed back.
 - **The camera never starts** (no `/dev/video10`). Some Mirror 1.1 units have an OV5645 camera instead of the OV5640 the image expects.
   `sudo sh /var/lib/glass-panes/installer/mirror-linux/tools/fix-ov5645-camera.sh --check` says which one you have. If it says OV5645, run it again without
   `--check` and reboot. It keeps every original file (`--undo` puts them back) and leaves an OV5640 alone. Run it again after reflashing.
-  Tested on one mirror so far (kiosk 0.1.4, worked out by tonyvan222, [#46](https://github.com/git-nimrod/glass-panes/issues/46)).
+  `--check` changes nothing and works on a mirror that is already fixed (kiosk 0.1.6). Worked out by tonyvan222 ([#46](https://github.com/git-nimrod/glass-panes/issues/46)); the fix itself is tested on one mirror so far.
 - **After the first boot there is no code and the mirror never shows up on the network** (images up to v1.3.1215). The first-boot setup
   stopped before it set up Wi-Fi. Share the mirror's storage over USB again (step 2) and open `mirror-firstboot.log` on the **MIRRORBOOT** drive.
   `amp tables not found in boot_a` means this mirror's speaker tuning differs from the unit the image was made on, and the image can't
@@ -248,6 +248,10 @@ followed by `sudo systemctl restart gp-agent`. A value is never printed back.
 - **You need to pair it again** (Home Assistant was lost or reinstalled, or the mirror moves to another one). `sudo glass-panes set pairing on`,
   then `sudo systemctl restart gp-agent gp-kiosk`. The mirror shows a code: **Add mirror > Pair with a code**. Before kiosk 0.1.4 the screen
   keeps the old page: read the code on the mirror with `curl -s http://127.0.0.1:8099/setup/state` instead.
+
+- **You want a way back in over Wi-Fi if Linux stops booting.** tonyvan222's [RAM recovery](../../mirror-linux/recovery/README.md) adds a small
+  recovery system on its own partition that joins Wi-Fi and opens SSH, so you can reflash without opening the case. It's experimental: keep
+  your eMMC backup and the PROG1 route ready.
 
 To check the mirror from your computer, open `http://<mirror address>:8099/status`, and for its log, `http://<mirror address>:8099/log`.
 Neither contains passwords or keys, so you can paste them into an issue.

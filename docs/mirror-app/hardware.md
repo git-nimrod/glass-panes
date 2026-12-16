@@ -48,7 +48,10 @@ On the tested unit, `fastboot getvar <name>` returned these. Run the same on you
 
 The ready-made images were made for these sizes. If your mirror reports a different `partition-size:userdata` or `partition-size:system`, **stop and open an issue** before you flash. fastboot may print the numbers in hex.
 
-The locked bootloader refuses reads (no backups, no partition dumps) and accepts writes to `system` and `userdata` only. That is why there is no way back to the original software.
+The locked bootloader refuses reads (no backups, no partition dumps). That is why there is no way back to the original software.
+
+> [!WARNING]
+> **Don't root it, and never run `fastboot flash boot`.** The locked bootloader still lets you write `boot`, but it only starts Lululemon's own signed one, and nobody has a copy to put back. Owners have bricked mirrors this way (with lk2nd or an AOSP `boot.img`). If you root or flash `boot` and hit problems, **there's no known fix**: the mirror is likely done for good. `fastboot boot <file>` is the safe way to try an image (it writes nothing), but the locked bootloader refuses unsigned ones, so it isn't a way in either. If you have root anyway, back up `boot` before you touch it.
 
 ## Order of operations
 

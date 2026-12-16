@@ -104,6 +104,7 @@ Use the two `settings put` commands above. They are the supported way. The app a
 | `fastboot getvar <name>` | Reads one value from the bootloader (for example `product`, `partition-size:userdata`). `getvar all` prints nothing on this bootloader | ✅ |
 | `fastboot flash system system.img` | Writes the Android system. **Permanently replaces the system** (about 82 seconds, in four chunks) | ⛔ |
 | `fastboot -S 0 flash userdata userdata.sparse` | Writes the data partition **whole** (`-S 0` matters) and **erases everything in it** | ⛔ |
+| `fastboot flash boot <file>` | **Never.** The bootloader accepts it, then only starts Lululemon's own signed `boot`. Owners have bricked mirrors this way, with no known fix. Root has the same risk. `fastboot boot <file>` writes nothing, but refuses unsigned images | ⛔ |
 | `fastboot reboot` | Starts the mirror normally. Cut the wall power for a few seconds afterwards for a clean picture | ✅ |
 
 ## Keys and checks on your computer

@@ -13,6 +13,9 @@ With the lemon glass panes 2AO image the app is built in, so you **don't need pa
 > [!CAUTION]
 > **There is no way back.** This **permanently erases the lululemon software**. You can't take a backup first, because the bootloader refuses reads. Don't do this to a mirror you still want to use as a Lululemon mirror.
 
+> [!WARNING]
+> **Don't root it, and never run `fastboot flash boot`.** The locked bootloader still lets you write `boot`, but it only starts Lululemon's own signed one, and nobody has a copy to put back. Owners have bricked mirrors this way (with lk2nd or an AOSP `boot.img`). If you root or flash `boot` and hit problems, **there's no known fix**: the mirror is likely done for good. `fastboot boot <file>` is the safe way to try an image (it writes nothing), but the locked bootloader refuses unsigned ones, so it isn't a way in either. If you have root anyway, back up `boot` before you touch it.
+
 > [!NOTE]
 > **Tested on:** one unit. Board `MIR63A0-00-P1` (sticker reads `PCA#500240 RevP21`), stock software 1.25.0, flashed from Windows 11. Other boards and firmware versions are listed in [Which mirrors work](../compatibility.md#which-mirrors-work). Reports for other units are welcome.
 
@@ -194,7 +197,7 @@ fastboot reboot
 
 - `system.img` is sparse, and fastboot splits it itself. Do **not** use `-S` on it.
 - `userdata` **must be sent whole** (`-S 0`).
-- The locked bootloader accepts writes to `system` and `userdata` only.
+- Write `system` and `userdata` only. The locked bootloader also accepts `boot`, and writing it bricks the mirror with no known fix (see the warning at the top).
 
 **4. Join Wi-Fi.** About 5 minutes after the reboot, `adb devices -l` should list the mirror as `device` (`unauthorized` means your computer isn't using the project key: check step 2 and that you ran `adb kill-server`). Then give the app your network (it adds it to Android's Wi-Fi settings):
 

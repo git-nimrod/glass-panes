@@ -1,0 +1,17 @@
+setenv kernel_addr 0x40480000
+setenv fdt_addr 0x44480000
+setenv ramdisk_addr 0x48000000
+setenv bootargs "console=ttymxc1,115200 rdinit=/recovery-init panic=10 fbcon=rotate:3"
+
+mmc dev 2
+
+if fatload mmc 2:d ${kernel_addr} /Image; then
+    if fatload mmc 2:d ${fdt_addr} /imx8mm-mirror.dtb; then
+        if fatload mmc 2:d ${ramdisk_addr} /recovery.img; then
+            setenv ramdisk_size ${filesize}
+            booti ${kernel_addr} ${ramdisk_addr}:${ramdisk_size} ${fdt_addr}
+        fi
+    fi
+fi
+
+reset

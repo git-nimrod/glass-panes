@@ -42,18 +42,25 @@ camhub_scripts() {
 }
 
 # The sensor's chip id (registers 0x300a/0x300b), read with its power pin held high. Prints 5640, 5645 or nothing.
+# When a camera driver is already bound to the sensor (a mirror that is already fixed), the driver owns the power pin and
+# keeps it high, so gpioset would only fail with "Device or resource busy": read the id without touching the pin.
 chip_id() {
   command -v i2ctransfer >/dev/null || die "i2ctransfer is missing (apt install i2c-tools)"
-  command -v gpioset >/dev/null || die "gpioset is missing (apt install gpiod)"
-  if gpioset --help 2>&1 | grep -q -- '--chip'; then            # libgpiod 2
-    gpioset --chip gpiochip0 "$PIN=1" & held=$!
-  else                                                           # libgpiod 1
-    gpioset --mode=signal gpiochip0 "$PIN=1" & held=$!
+  held=""
+  if [ ! -e "/sys/bus/i2c/devices/$BUS-00${ADDR#0x}/driver" ]; then
+    command -v gpioset >/dev/null || die "gpioset is missing (apt install gpiod)"
+    if gpioset --help 2>&1 | grep -q -- '--chip'; then            # libgpiod 2
+      gpioset --chip gpiochip0 "$PIN=1" & held=$!
+    else                                                           # libgpiod 1
+      gpioset --mode=signal gpiochip0 "$PIN=1" & held=$!
+    fi
+    sleep 0.3
   fi
-  sleep 0.3
   id=$(i2ctransfer -f -y "$BUS" w2@"$ADDR" 0x30 0x0a r2 2>/dev/null | tr -d ' ' | sed 's/0x//g') || id=""
-  kill "$held" 2>/dev/null || true
-  wait "$held" 2>/dev/null || true
+  if [ -n "$held" ]; then
+    kill "$held" 2>/dev/null || true
+    wait "$held" 2>/dev/null || true
+  fi
   echo "$id"
 }
 

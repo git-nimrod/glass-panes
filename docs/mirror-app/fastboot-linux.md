@@ -90,6 +90,7 @@ sudo fastboot reboot
 
 - `system.img` goes in 4 chunks, about 82 seconds, all `OKAY`. Do **not** use `-S` on it.
 - `userdata` must be sent whole (`-S 0`).
+- Never `fastboot flash boot`: it bricks the mirror with no known fix.
 
 ## 6. Use the project ADB key, then set the mirror up
 

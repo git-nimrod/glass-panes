@@ -1,0 +1,4 @@
+# Copy this file to authorized_keys and replace the line below with your own SSH public key
+# (the .pub file, for example from: ssh-keygen -t ed25519 -f ~/.ssh/mirror_recovery).
+# One key per line. Lines starting with # are ignored.
+ssh-ed25519 AAAA...replace-with-your-key... you@your-pc

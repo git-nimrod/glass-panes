@@ -42,7 +42,7 @@ What does **not** work, or is limited:
 | Time zone | Stuck on UTC. Lemon Glass Panes shows your Home Assistant's time zone, so you don't need to change it |
 | A soft reboot | Can leave stripes in thin text. A full power cut fixes it, and the app turns off the display feature that causes it |
 | Root | None (`adb` runs as the `shell` user) |
-| The bootloader | Locked. It refuses reads (no backup of the original software is possible) and accepts writes to `system` and `userdata` only. There is no way back to the lululemon software |
+| The bootloader | Locked. It refuses reads (no backup of the original software is possible). It also accepts writes to `boot`, which bricks the mirror with no known fix: only ever write `system` and `userdata`. There is no way back to the lululemon software |
 | Turning it fully off | Needs a smart plug; the app cannot power the board down |
 
 ## Buttons and modes
@@ -73,7 +73,7 @@ fastboot getvar partition-size:userdata
 
 **3. By hand only: use the project ADB key** ([Install by hand](install-android-lululemon-studio.md#install-by-hand)).
 
-**4. Flash** (this permanently erases the lululemon software):
+**4. Flash** (this permanently erases the lululemon software). Never `fastboot flash boot`: there's no known fix if it goes wrong ([why](install-android-lululemon-studio.md)).
 
 ```bash
 fastboot flash system system.img
