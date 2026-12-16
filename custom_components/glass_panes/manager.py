@@ -326,8 +326,23 @@ class Manager:
             if pane["id"] not in self.pane_store.panes and len(self.pane_store.panes) >= panes_lib.MAX_USER_PANES:
                 return [f"too many saved panes (the limit is {panes_lib.MAX_USER_PANES})"]
             await self.pane_store.async_put(pane)
+        self.note_hidden_panes()                    # a pane saved over a hidden one's id replaces it
         async_dispatcher_send(self.hass, SIGNAL_PANES_CHANGED)
         return []
+
+    @callback
+    def note_hidden_panes(self) -> None:
+        """A repair issue (Settings > Repairs) while saved panes are set aside: this version can't read them (a widget or setting from
+        another build or a newer version), so they are not shown. They are kept in storage, so saying which ones matters: a person
+        who changed versions would otherwise only see panes missing. Gone once none are set aside."""
+        hidden = self.pane_store.set_aside
+        if not hidden:
+            ir.async_delete_issue(self.hass, DOMAIN, "panes_set_aside")
+            return
+        names = sorted(str(p.get("name") or pid) if isinstance(p, dict) else str(pid) for pid, p in hidden.items())
+        ir.async_create_issue(self.hass, DOMAIN, "panes_set_aside", is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                              translation_key="panes_set_aside",
+                              translation_placeholders={"names": ", ".join(names)})
 
     # ------------------------------------------------------------------ reusable widget groups
 

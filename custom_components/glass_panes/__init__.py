@@ -88,6 +88,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await data["manager"].reload_custom_widgets()
 
     await data["manager"].async_repair_displays()
+    data["manager"].note_hidden_panes()
     if "unregister_llm_api" not in data:
         data["unregister_llm_api"] = llm.async_register_api(hass, GlassPanesAPI(hass))
     async_register_services(hass, data["manager"])

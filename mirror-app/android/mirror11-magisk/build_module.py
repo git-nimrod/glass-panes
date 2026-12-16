@@ -10,6 +10,7 @@ FILES = [
     "module.prop",
     "service.sh",
     "system/etc/permissions/privapp-permissions-com.nimrod.mirrorkiosk.xml",
+    "system/vendor/priv-app/co.mirror.elevator/.replace",   # empty: Magisk hides the stock co.mirror.elevator (see service.sh)
     "META-INF/com/google/android/update-binary",
     "META-INF/com/google/android/updater-script",
 ]

@@ -2,7 +2,10 @@
 # Runs after every boot (Magisk late_start service): Mirror Kiosk becomes the home screen, the stock Mirror apps stay off.
 PKG=com.nimrod.mirrorkiosk
 until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done
-for p in com.mirror.launcher co.mirror.elevator com.mirror.services com.mirror.watchdog \
+# co.mirror.elevator is not in this list: it is a persistent app, so Android starts it even when disabled, and a disabled copy
+# crash-loops (~13 a second, logd near a full core; Glassworks, verified on a Mirror 1.1 Dec 14, 2026). The module hides it
+# instead: system/vendor/priv-app/co.mirror.elevator/.replace masks its folder (Magisk whiteout), so Android never sees it.
+for p in com.mirror.launcher com.mirror.services com.mirror.watchdog \
          co.mirror.mirrorAp com.mirror.mirrorupdater co.mirror.datacap co.mirror.otaupdater; do
   pm list packages -e "$p" | grep -qx "package:$p" && pm disable-user --user 0 "$p"
 done

@@ -986,6 +986,10 @@
     "mirror_offline": {
       "title": "Mirror {name} isn't answering",
       "description": "Home Assistant hasn't reached the Lemon Glass Panes app on {name} for 15 minutes. Check that the mirror has power and Wi-Fi. If it is on, open the mirror's page in Lemon Glass Panes to see its last status. This message goes away by itself once the mirror answers again."
+    },
+    "panes_set_aside": {
+      "title": "Some saved panes are hidden",
+      "description": "This version of Lemon Glass Panes can't show these saved panes: {names}. They use a widget or setting it doesn't have, usually because they were made in a different build or a newer version. They are kept, not deleted: go back to the version they were made in and they show again. This message goes away once no pane is hidden."
     }
   }
 }

@@ -33,6 +33,9 @@ class NativePaneHost(
     @Volatile var parked = false; private set
     /** Drawing the screen now: running and not handed to the web player. */
     val drawing: Boolean get() = active && !parked
+    /** A pane has been drawn natively at least once since this renderer started. Until then the screen still shows the loading
+     *  screen, even though [drawing] is already true (app 1.3.2: that hid every failed connect from Home Assistant's address fix). */
+    @Volatile private var shownOnce = false
     @Volatile var status = "starting"; private set
     private val io = object : PaneView.Io {
         override fun mediaUrl(id: String) = client.mediaUrl(id)
@@ -280,6 +283,7 @@ class NativePaneHost(
             Kiosk.browserBoxes = boxes.size - paused; Kiosk.boxesPaused = paused
             val now = Kiosk.mono()
             Kiosk.pageOk = true; Kiosk.lastLoadMs = now; Kiosk.lastFinishedMs = now; Kiosk.lastAliveMs = now
+            shownOnce = true
             if (Kiosk.boot.reach(BootTimeline.Step.PAGE)) Kiosk.log("page_loaded", "native, " + Kiosk.boot.secondsTo(BootTimeline.Step.PAGE) + " s after the app started")
             status = "showing " + Kiosk.shownPane + (if (boxes.isEmpty()) "" else if (paused > 0) " (paused to save memory: " else " (in browser boxes: " + boxes.entries.joinToString("; ") { it.key + " - " + it.value } + ")")
             Kiosk.log("native", status)
@@ -305,7 +309,9 @@ class NativePaneHost(
     override fun onProblem(why: String) {
         status = "reconnecting: $why"
         Kiosk.log("native", status)
-        if (!drawing) Kiosk.noteCantReach()          // nothing on screen yet: the loading screen names the address
+        // nothing of ours on screen yet (or the web player has it): count it as "can't reach Home Assistant", so the loading screen
+        // names the address and Home Assistant can send its new one (cant_reach_s in /status)
+        if (cantReach(drawing, shownOnce)) Kiosk.noteCantReach()
     }
 
     /** A swipe on the mirror itself: show [id] at once (Gestures.switchPane reports it to Home Assistant). */
@@ -342,6 +348,9 @@ class NativePaneHost(
         private val COMMON_WEIGHTS = listOf(300, 400, 500, 600, 700)
         // video and camera hold a decoder or a stream; a dashboard keeps its own live HA connection while hidden (its zoom is remembered)
         private val UNKEPT = setOf("video", "camera", "ha_dashboard")
+
+        /** Does a lost connection count as "can't reach Home Assistant"? Yes unless a pane we drew is on screen. */
+        fun cantReach(drawing: Boolean, shownOnce: Boolean): Boolean = !drawing || !shownOnce
 
         fun displayOf(url: String): String? = try {
             URI(url).rawQuery?.split("&")?.map { it.split("=", limit = 2) }?.firstOrNull { it[0] == "display" }?.getOrNull(1)

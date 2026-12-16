@@ -73,7 +73,7 @@ format a disk, choose **Cancel**.
 
 ### 3. Back up and flash
 
-Get `glass-panes-mirror11-flasher.zip` from the newest **lemon glass VPY** release (for example `lemon glass VPY v1.3.1215`) on the
+Get `glass-panes-mirror11-flasher.zip` from the newest **lemon glass VPY** release (for example `lemon glass VPY v1.3.1216`) on the
 [releases page](https://github.com/git-nimrod/glass-panes/releases).
 
 **On Windows:** right-click the zip, choose **Extract All...**, open the folder it makes, and double-click
@@ -107,7 +107,8 @@ then cut the power and plug it back in.
 ### 5. First boot
 
 The first boot takes a few minutes. The mirror pulls its Wi-Fi and speaker firmware from its own Android partitions (so the lemon glass VPY image
-does not include Lululemon's files), sets itself up and restarts once. Then it shows Lemon Glass Panes and a six-digit code.
+does not include Lululemon's files), sets itself up and restarts once. Then it shows Lemon Glass Panes and a six-digit code. If no code ever
+shows, see [If something goes wrong](#if-something-goes-wrong).
 
 
 ### Without a serial console: the PROG1 route
@@ -237,6 +238,11 @@ followed by `sudo systemctl restart gp-agent`. A value is never printed back.
   `sudo sh /var/lib/glass-panes/installer/mirror-linux/tools/fix-ov5645-camera.sh --check` says which one you have. If it says OV5645, run it again without
   `--check` and reboot. It keeps every original file (`--undo` puts them back) and leaves an OV5640 alone. Run it again after reflashing.
   Tested on one mirror so far (kiosk 0.1.4, worked out by tonyvan222, [#46](https://github.com/git-nimrod/glass-panes/issues/46)).
+- **After the first boot there is no code and the mirror never shows up on the network** (images up to v1.3.1215). The first-boot setup
+  stopped before it set up Wi-Fi. Share the mirror's storage over USB again (step 2) and open `mirror-firstboot.log` on the **MIRRORBOOT** drive.
+  `amp tables not found in boot_a` means this mirror's speaker tuning differs from the unit the image was made on, and the image can't
+  finish on it ([lemonademirror #3](https://github.com/ikiiftekhar2/lemonademirror/issues/3)). Flash v1.3.1216 or newer, which
+  finishes anyway.
 - **Wi-Fi is spotty, or Bluetooth devices drop, while Bluetooth is busy.** Wi-Fi and Bluetooth share one radio and get in each
   other's way on 2.4 GHz. Put the mirror on a 5 GHz network.
 - **You need to pair it again** (Home Assistant was lost or reinstalled, or the mirror moves to another one). `sudo glass-panes set pairing on`,

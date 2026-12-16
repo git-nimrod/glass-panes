@@ -21,10 +21,13 @@ The ready-made Android image for the Lululemon Studio mirror (FCC ID `2AOSD-RLSY
 
 ```
 e8e83770f6a640eedc0ffee891e02fe45c2fdfb9e10cae55a0c9a6be5915aa0f  system.img
-71752702c34d094d905373889fe46a3b6f87ca7691961098fee56f1a6d59bc9c  userdata.sparse
+6040c517bb98ff6d7d8f10c23374dbe5b7bba3a3ce200a76518689730fe496f4  userdata.sparse
 ```
 
 The same lines are in `SHA256SUMS` below, and the installer checks both for you.
+
+> [!NOTE]
+> `userdata.sparse` was replaced on Dec 15, 2026. The first upload (`71752702...`) made the mirror write about 5 GB of zeros, so "Writing 'userdata'" sat there for a long time. The new one skips the empty space like v1.0.1226 did, so that step should take seconds again. What ends up on the mirror is the same. If you already flashed the old one, there's nothing to redo.
 
 ### Install
 

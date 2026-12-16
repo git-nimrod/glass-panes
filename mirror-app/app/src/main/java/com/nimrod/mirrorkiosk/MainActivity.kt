@@ -88,6 +88,7 @@ class MainActivity : Activity() {
                 stallsInRow++
                 Kiosk.log("load_stalled", "no end after " + timeoutS + " s, try " + stallsInRow + ", fresh browser session")
                 Kiosk.pageOk = false
+                Kiosk.noteCantReach()                    // a load that never ends is a failed try too (app 1.3.2)
                 restartNow.run()
                 return
             }
