@@ -12,7 +12,7 @@ Each integration release, and the mirror software published alongside it. A newe
 
 | Integration | Mirror app (2AO) | Linux kiosk (Mirror 1.1) | Mirror image |
 |---|---|---|---|
-| 1.4.0 | 1.4.0 | 0.1.7 | |
+| 1.4.0 | 1.4.0 | 0.1.7 | lemon glass VPY v1.4.1217 |
 | 1.3.2 | 1.3.2 | 0.1.6 | lemon glass VPY v1.3.1216 |
 | 1.3.1 | 1.3.1 | 0.1.5 | lemon glass VPY v1.3.1215 |
 | 1.3.0 | 1.3.0 | 0.1.4 | |

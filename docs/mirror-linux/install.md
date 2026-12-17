@@ -74,7 +74,7 @@ format a disk, choose **Cancel**.
 
 ### 3. Back up and flash
 
-Get `glass-panes-mirror11-flasher.zip` from the newest **lemon glass VPY** release (for example `lemon glass VPY v1.3.1216`) on the
+Get `glass-panes-mirror11-flasher.zip` from the newest **lemon glass VPY** release (for example `lemon glass VPY v1.4.1217`) on the
 [releases page](https://github.com/git-nimrod/glass-panes/releases).
 
 **On Windows:** right-click the zip, choose **Extract All...**, open the folder it makes, and double-click

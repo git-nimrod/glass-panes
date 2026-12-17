@@ -70,6 +70,7 @@ Four things are released separately, each with its own version numbers. [Compati
 - [lemonglass-panes-2ao-v1.2.1209](lemonglass-panes-2ao-v1.2.1209.md)
 - [lemonglass-panes-2ao-v1.0.1226](lemonglass-panes-2ao-v1.0.1226.md)
 - [mirror-android-2](mirror-android-2.md)
+- [lemonglass-vpy-v1.4.1217](lemonglass-vpy-v1.4.1217.md)
 - [lemonglass-vpy-v1.3.1216](lemonglass-vpy-v1.3.1216.md)
 - [lemonglass-vpy-v1.3.1215](lemonglass-vpy-v1.3.1215.md)
 - [lemonglass-vpy-v1.0.1226](lemonglass-vpy-v1.0.1226.md)
