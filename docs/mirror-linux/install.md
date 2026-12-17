@@ -20,7 +20,8 @@ Want to keep the mirror's own Android 10 instead? There is an [experimental Andr
 > [!WARNING]
 > **Board rev A0B:** one Mirror 1.1 printed "Mirror v 1.1 EVT rev A0B", with a Kingston memory chip, stopped right after the first
 > boot stage when started over USB in programming mode ([lemonademirror #4](https://github.com/ikiiftekhar2/lemonademirror/issues/4)).
-> The guides were written on rev A08 boards. If yours says A0B, ask on [lemon.glass Discord](https://discord.gg/ueUDvpYGU) first.
+> LemonadeMirror's author's own unit is an A0B and gets in over a serial console instead: its stock U-Boot stops if you send keys from the
+> moment power is on. So on A0B, use the serial route (step 1), not `PROG1`, and ask on [lemon.glass Discord](https://discord.gg/ueUDvpYGU) if you get stuck.
 
 ## Credits
 
@@ -43,8 +44,8 @@ panes on the Android mirror are built on, and Kiln, the Glassworks web installer
 - A Mirror 1.1, and a way to its U-Boot prompt: the case open and a USB-to-serial (UART) adapter on its console. This is the
   most difficult step; it is covered by [gouda-percha's guide](https://failedattempts.neocities.org/) and LemonadeMirror's
   [Stop at the U-Boot prompt](https://github.com/ikiiftekhar2/lemonademirror/blob/main/docs/06-flash-image.md#1-stop-at-the-u-boot-prompt).
-- **No serial adapter?** k8rgrl's [lulumirror1.1](https://github.com/DungeonMasterZoo/lulumirror1.1) gets in another way, from a Linux
-  computer: bridge the two `PROG1` pads, start the mirror over USB, back it up, and set it to come up as a USB disk by itself. See
+- **No serial adapter?** k8rgrl's [lulumirror1.1](https://github.com/DungeonMasterZoo/lulumirror1.1) gets in another way, from a Windows or
+  Linux computer: bridge the two `PROG1` pads, start the mirror over USB, back it up, and set it to come up as a USB disk by itself. See
   [Without a serial console](#without-a-serial-console-the-prog1-route) below.
 - You don't need to install LemonadeMirror first. The lemon glass VPY image already includes it, and the flasher writes both
   together. You only use LemonadeMirror's guide to reach the U-Boot prompt.
@@ -110,7 +111,7 @@ shows, see [If something goes wrong](#if-something-goes-wrong).
 ### Without a serial console: the PROG1 route
 
 k8rgrl's [lulumirror1.1](https://github.com/DungeonMasterZoo/lulumirror1.1) reaches the mirror's storage with no serial adapter.
-It runs on a Linux computer, in Docker, and needs the case open to bridge two pads once. Credit for the route goes to k8rgrl,
+It runs in Docker on a Windows or Linux computer (its [Windows](https://github.com/DungeonMasterZoo/lulumirror1.1/blob/main/docs/windows.md) page; a Mac is untested, see its [macOS](https://github.com/DungeonMasterZoo/lulumirror1.1/blob/main/docs/macos.md) page), and needs the case open to bridge two pads once. Credit for the route goes to k8rgrl,
 gouda-percha (the `PROG1` discovery and the RAM-only boot) and jmurzy; read their warnings first.
 
 > [!WARNING]

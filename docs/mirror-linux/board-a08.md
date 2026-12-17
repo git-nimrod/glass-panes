@@ -8,7 +8,7 @@ Reference values and commands for the Gen 2 board the guides were written on, ma
 |---|---|
 | Sticker near the power input | "Contains: FCC ID `VPYLBEE5HY1MW`" (the Murata Wi-Fi and Bluetooth module) |
 | Board marking | `Mirror V1.1 EVT rev A08`, model `M1.1-10090080` on one unit |
-| Other revision reported | `EVT rev A0B`, one unit, stopped right after the first boot stage over USB. Ask on the [Discord](https://discord.gg/ueUDvpYGU) before writing anything[^lm4] |
+| Other revision reported | `EVT rev A0B`, one unit, stopped right after the first boot stage over USB. LemonadeMirror's author's unit is also A0B and gets in over the serial console instead (different signed first stage)[^lm4] |
 
 ## Board revisions reported
 

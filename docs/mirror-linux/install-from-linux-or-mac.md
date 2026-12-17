@@ -58,9 +58,9 @@ Expected result: a completed write, and two lines printed for the mirror's bootl
 
 On the serial console, press Ctrl+C to leave USB mode, type the two lines the flasher printed one at a time, then cut the power and plug it back in.
 
-### Without a serial console (Linux only)
+### Without a serial console
 
-k8rgrl's [lulumirror1.1](https://github.com/DungeonMasterZoo/lulumirror1.1) reaches the storage through the `PROG1` pads from a Linux computer, in Docker. Read the `PROG1` warning in [step 1 of the Windows guide](install.md#2-share-the-mirrors-storage-over-usb) first.
+k8rgrl's [lulumirror1.1](https://github.com/DungeonMasterZoo/lulumirror1.1) reaches the storage through the `PROG1` pads, in Docker, from Linux or Windows. A Mac is untested: see its [macOS](https://github.com/DungeonMasterZoo/lulumirror1.1/blob/main/docs/macos.md) page. Read the `PROG1` warning in [step 1 of the Windows guide](install.md#2-share-the-mirrors-storage-over-usb) first.
 
 1. Follow lulumirror1.1's steps up to and including **Test persistent USB boot**, including its backup.
 2. Instead of its **Flash** and **Boot Linux** steps, run:
