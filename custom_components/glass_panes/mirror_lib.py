@@ -455,6 +455,8 @@ def shape_status(raw: Any) -> dict[str, Any] | None:
         # which way up the picture is (one of ORIENTATIONS). The Linux kiosk before 0.1.4 always says "portrait", whatever it shows.
         "orientation": raw["orientation"] if raw.get("orientation") in ORIENTATIONS else None,
         "uptime_s": _num(raw.get("uptime_s")),
+        # app 1.4.1: how far Android's clock is behind Home Assistant's while the pane draws Home Assistant's time (#62). None from older ones.
+        "clock": {"offset_s": int(raw["clock"]["offset_s"])} if isinstance(raw.get("clock"), dict) and _num(raw["clock"].get("offset_s")) is not None else None,
         "presence": {
             "present": _bool(presence_raw.get("present")),
             "state": clean_text(presence_raw.get("state"), 80),

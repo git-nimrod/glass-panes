@@ -953,7 +953,7 @@ class Manager:
         "brightness_now": ("sensor", "brightness_now"), "room_light": ("sensor", "room_light"), "voice": ("switch", "voice"), "bluetooth_proxy": ("switch", "bluetooth_proxy"),
         "wake_word": ("switch", "wake_word"), "wake_chime": ("switch", "wake_chime"), "music_player": ("switch", "music_player"), "page_loaded": ("binary_sensor", "page_loaded"),
         "memory_available": ("sensor", "memory_available"), "app_memory": ("sensor", "app_memory"),
-        "app_uptime": ("sensor", "app_uptime"), "app_version": ("sensor", "app_version"),
+        "app_uptime": ("sensor", "app_uptime"), "app_version": ("sensor", "app_version"), "clock_behind": ("sensor", "clock_behind"),
         "reload_page": ("button", "reload_page"),
     }
 

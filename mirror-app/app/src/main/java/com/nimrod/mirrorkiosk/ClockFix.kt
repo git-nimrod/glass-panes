@@ -30,6 +30,9 @@ object ClockFix {
     /** Home Assistant's time minus Android's, when Android's is wrong and may not be set by us (0 otherwise). */
     @Volatile var offsetMs = 0L; private set
 
+    /** For /status: how far Android's clock is behind Home Assistant's while the pane draws Home Assistant's time (0 = it agrees). */
+    fun json(): String = "{\"offset_s\":" + (offsetMs / 1000) + "}"
+
     /** The time to show people: Android's clock, corrected by [offsetMs]. */
     fun now(): Long = System.currentTimeMillis() + offsetMs
 

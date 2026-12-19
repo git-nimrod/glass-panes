@@ -25,6 +25,7 @@ Both follow the mirror's real state, so they change by themselves if something e
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
@@ -33,9 +34,12 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 
 from . import mirror_lib
 from .mirror_entities import MirrorControl, async_setup_controls
+
+REREAD_AFTER_S = 4          # the Screen switch reads the mirror again this long after a switch (DisplayScreen._read_again_soon)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
@@ -110,6 +114,29 @@ class DisplayScreen(MirrorControl, SwitchEntity):
         if forced is not None and (forced == "on") != on:
             raise HomeAssistantError(f"This mirror's screen is set to Always {forced}. Change Screen on the mirror's page to switch it yourself.")
         await self._command(lambda: self._manager.mirror_set_screen(self._display_id, on))
+        self._read_again_soon()
+
+    _cancel_reread: Callable[[], None] | None = None
+
+    def _read_again_soon(self) -> None:
+        """Read the mirror once more a few seconds after a switch: a screen that went off and lit straight back up (public #63, the
+        stock Swipe lock screen) was dark at the read right after the command, so the switch said "off" until the next poll."""
+        if self._cancel_reread is not None:
+            self._cancel_reread()
+
+        async def again(_now) -> None:
+            self._cancel_reread = None
+            self._manager.forget_status_read(self._display_id)
+            await self.async_update()
+            self.async_write_ha_state()
+
+        self._cancel_reread = async_call_later(self.hass, REREAD_AFTER_S, again)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._cancel_reread is not None:
+            self._cancel_reread()
+            self._cancel_reread = None
+        await super().async_will_remove_from_hass()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._switch(True)

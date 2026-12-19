@@ -17,7 +17,7 @@ from .mirror_entities import MirrorControl, async_setup_controls
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
-    for cls in (MemoryAvailable, AppMemory, AppUptime, AppVersion, BrightnessNow, RoomLight):
+    for cls in (MemoryAvailable, AppMemory, AppUptime, AppVersion, ClockBehind, BrightnessNow, RoomLight):
         await async_setup_controls(hass, entry, async_add_entities, "sensor", cls.suffix, cls)
 
 
@@ -80,6 +80,23 @@ class AppVersion(_Diagnostic):
     @property
     def native_value(self) -> Any:
         return app_version_text(self._status)
+
+
+class ClockBehind(_Diagnostic):
+    """How far the mirror's own clock is behind Home Assistant's (Mirror app 1.4.1). A Gen 1 mirror has no clock battery and can start
+    in 1970; when its built-in app may not set the clock, the pane draws Home Assistant's time instead and reports the gap here
+    (public #62). 0 means the clocks agree. Unknown with an older app or the Linux kiosk."""
+
+    suffix = "clock_behind"
+    _attr_name = "Clock behind Home Assistant"
+    _attr_icon = "mdi:clock-alert-outline"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+
+    @property
+    def native_value(self) -> Any:
+        value = ((self._status or {}).get("clock") or {}).get("offset_s")
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def app_version_text(status: dict[str, Any] | None) -> str | None:

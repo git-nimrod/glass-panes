@@ -37,8 +37,8 @@ android {
         // 1.1.0 (Dec 2, 2026): swipes apart from presence, one-sweep gesture setup, up and down, presence zone. Its test builds were
         // 1.1.0.1 to 1.1.0.7 (1010001-1010007), so a mirror that ran one of those takes the next release above 1010007, not this one.
         // 1.3.2 (Dec 15, 2026): a mirror on the native renderer reports "can't reach" again, so Home Assistant's new address reaches it.
-        versionCode = 1040000
-        versionName = "1.4.0"
+        versionCode = 1040100
+        versionName = "1.4.1"
         ndk { abiFilters += listOf("arm64-v8a") }   // the mirror's CPU; we only ship the 64-bit engine
     }
 

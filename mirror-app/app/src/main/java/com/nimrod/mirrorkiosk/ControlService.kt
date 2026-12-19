@@ -123,6 +123,7 @@ class ControlService : Service() {
         MusicPlayer.init(this)                    // the Music Assistant player: nothing unless switched on (after EspServer: it runs the server)
         CastServer.start(this)                    // casting from phones: nothing unless switched on (setting "fcast")
         AppUpdate.watchHealth(this)               // a new version that keeps falling over goes back to the last good one
+        Screen.watch(this)                        // Android's screen on/off: wake flags back on, and /events hears every change (#63)
     }
 
     private fun serve() {
@@ -150,7 +151,7 @@ class ControlService : Service() {
         mapOf(
             "presence" to listOf(Presence.present, Presence.state),
             "audio" to listOf(AudioPlayer.state, AudioPlayer.volume, AudioPlayer.title, AudioPlayer.artist, AudioPlayer.error),
-            "screen" to listOf(CastPlayer.state, CastPlayer.kind, CastPlayer.title, CastPlayer.error, Screen.isOn(this)),
+            "screen" to listOf(CastPlayer.state, CastPlayer.kind, CastPlayer.title, CastPlayer.error, Screen.isOn(this), Screen.changes),
             "page" to listOf(Kiosk.pageOk, Kiosk.shownPane),
         )
     })
@@ -866,6 +867,7 @@ class ControlService : Service() {
             "\"brightness_now\":" + PresenceLight.now(Screen.isOn(this), Kiosk.shownBrightness(this)) + "," +   // what the screen shows
             "\"screen\":" + Screen.json(this) + "," +
             "\"orientation\":\"" + Kiosk.orientation + "\"," +
+            "\"clock\":" + ClockFix.json() + "," +                            // Android's clock against Home Assistant's (#62)
             "\"video\":\"" + Kiosk.videoState + "\"," +
             "\"camera\":" + (Kiosk.activity?.cameraStatus ?: com.nimrod.mirrorkiosk.camera.CameraLogic.statusJson(null, "stopped")) + "," +
             "\"display_pp\":\"" + DisplayPostProc.state + "\"," +

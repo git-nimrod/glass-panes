@@ -2,9 +2,16 @@ package com.nimrod.mirrorkiosk
 
 import android.app.admin.DeviceAdminReceiver
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Looper
 import android.os.PowerManager
+import android.view.WindowManager
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Lets the app turn the screen off. Android only allows an ordinary app to do that as a "device administrator" with the force-lock
@@ -49,19 +56,71 @@ object Screen {
     /** True while the screen is on (Android's "interactive"). */
     fun isOn(ctx: Context): Boolean = power(ctx).isInteractive
 
+    /**
+     * The page's window asks Android to turn the screen on and keep it on (MainActivity.onCreate). Left on while the screen goes to
+     * sleep, Android acts on them again the moment it lays the window out once more: the stock Swipe lock screen is landscape, so on a
+     * portrait mirror going to sleep relaid the window and woke the screen 10-100 ms later (public #63, also seen on a RevP20 in #6).
+     * So both come off just before the screen is switched off and go back on when it is on again, by whatever route.
+     */
+    private const val WAKE_FLAGS = WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+
+    /** How many times Android said the screen went on or off. In /events, so even a wake that lasts a moment reaches Home Assistant. */
+    @Volatile var changes = 0L; private set
+    @Volatile private var offAskedMs = 0L
+    @Volatile private var watching = false
+
+    /** Puts the wake flags on or takes them off the page's window. [wait]: return only once it is done (at most a second). */
+    private fun wakeFlags(on: Boolean, wait: Boolean) {
+        val act = Kiosk.activity ?: return
+        val apply = Runnable {
+            try { if (on) act.window.addFlags(WAKE_FLAGS) else act.window.clearFlags(WAKE_FLAGS) } catch (e: Exception) { /* window gone */ }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) { apply.run(); return }
+        val done = CountDownLatch(1)
+        Kiosk.main.post { apply.run(); done.countDown() }
+        if (wait) try { done.await(1, TimeUnit.SECONDS) } catch (e: InterruptedException) { /* go on */ }
+    }
+
+    /** Listen for Android's screen on/off (they can only be heard by a running app, not from the manifest). Called once at start. */
+    fun watch(ctx: Context) {
+        if (watching) return
+        watching = true
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+        ctx.applicationContext.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                changes++
+                if (intent.action != Intent.ACTION_SCREEN_ON) return
+                val sinceOff = Kiosk.mono() - offAskedMs
+                if (ScreenWake.cameBackEarly(offAskedMs, sinceOff)) {
+                    // The lock screen's relayout lit the screen straight back up (#63): switch it off once more, without the
+                    // wake flags. offAskedMs is cleared first, so a second bounce is left alone rather than looping.
+                    offAskedMs = 0L
+                    Kiosk.log("screen_woke", "back on " + sinceOff + " ms after it was switched off; switching it off again (if this repeats: Settings > Security > Screen lock > None)")
+                    try { dpm(c).lockNow() } catch (e: SecurityException) { wakeFlags(on = true, wait = false) }
+                    return
+                }
+                wakeFlags(on = true, wait = false)
+            }
+        }, filter)
+    }
+
     /** Turns the screen off. Returns null when done, or a reason in plain words. */
     fun off(ctx: Context): String? {
         if (!offReady(ctx)) return "screen off is not set up on this mirror yet: run " + SETUP
+        wakeFlags(on = false, wait = true)
         return try {
+            offAskedMs = Kiosk.mono()
             dpm(ctx).lockNow()
             Kiosk.log("screen_off", "asked")
             null
         } catch (e: SecurityException) {
+            offAskedMs = 0L
+            wakeFlags(on = true, wait = false)
             "Android refused to switch the screen off: run " + SETUP
         }
     }
 
-    /** Turns the screen on. The page's keep-screen-on flag holds it on afterwards. */
+    /** Turns the screen on. The page's keep-screen-on flag, put back here, holds it on afterwards. */
     @Suppress("DEPRECATION")          // SCREEN_BRIGHT_WAKE_LOCK + ACQUIRE_CAUSES_WAKEUP is still the way to wake the screen on Android 6
     fun on(ctx: Context) {
         if (isOn(ctx)) return
@@ -69,10 +128,20 @@ object Screen {
             PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
             "mirrorkiosk:screen")
         lock.acquire(3000)          // released by itself; ON_AFTER_RELEASE gives the page time to take over
+        offAskedMs = 0L
+        wakeFlags(on = true, wait = false)      // the page's keep-screen-on flag takes over (it came off with the screen, see off())
         Kiosk.log("screen_on", "asked")
     }
 
     fun json(ctx: Context): String =
         "{\"on\":" + isOn(ctx) + ",\"off_ready\":" + offReady(ctx) +
             ",\"follows_presence\":" + Kiosk.screenFollowsPresence(ctx) + ",\"dimmed\":" + Kiosk.dimmedForNobody(ctx) + "}"
+}
+
+/** Pure rules for [Screen] (tested without a device). */
+object ScreenWake {
+    /** A wake this soon after an off the app asked for is the screen coming straight back (#63), not someone waking it. */
+    const val EARLY_MS = 3000L
+
+    fun cameBackEarly(offAskedMs: Long, sinceOffMs: Long): Boolean = offAskedMs > 0L && sinceOffMs in 0..EARLY_MS
 }

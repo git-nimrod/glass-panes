@@ -787,7 +787,7 @@ object PaneFun {
             v.setFlash(if (fx.flash && o["lightning"] != false) 9 + rng("flash$id")() * 7 else 0.0)
             v.setMist(fx.mist)
             v.setFrost(o["frost"] != false && tempC != null && tempC <= 0 && jsNumber((attrs ?: emptyMap())["humidity"]) >= 60)
-            val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
+            val month = java.util.Calendar.getInstance().apply { timeInMillis = com.nimrod.mirrorkiosk.ClockFix.now() }.get(java.util.Calendar.MONTH)   // Home Assistant's time when Android's is wrong (#62)
             val kind = fxBlowing(o, fxSeason(month, o.str("hemisphere")), snow > 0.1 || fx.snow)
             v.setBlow(kind, if (kind != null && band > 0) blowLayout(kind, band, W, H, seed + kind) else emptyList())
             val sq = Math.round(snow * 10).toInt() * 2; val wq = if (snow >= 0.15) 0 else Math.round(water * 20).toInt()

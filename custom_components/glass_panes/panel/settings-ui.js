@@ -1225,7 +1225,7 @@ class SettingsPage {
     const m = this._mirrorSt(d.id);
     const box = h('div', { 'data-settings': 'diagnostics-rows' });
     const rows = [['page_loaded', 'Page loaded'], ['memory_available', 'Memory available'], ['app_memory', 'Mirror app memory'],
-      ['app_uptime', 'Mirror app running for'], ['app_version', 'Mirror app version']];
+      ['app_uptime', 'Mirror app running for'], ['app_version', 'Mirror app version'], ['clock_behind', 'Clock behind Home Assistant']];
     rows.forEach(([n, label]) => {
       const e = this._ent(d, n);
       if (!e) return;
