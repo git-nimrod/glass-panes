@@ -91,12 +91,13 @@ class DisplayPaneSelect(SelectEntity):
         # entity -> a number: an image widget fetches that entity's picture again when its number changes (glass_panes.refresh_picture)
         if pictures := self._manager.picture_revisions(self._display_id):
             self._attr_extra_state_attributes["picture_revisions"] = pictures
+        self._device_name = f"Glass Panes {record['name']}" if record else None
         if record:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, self._display_id)},
                 # The device name stays "Glass Panes <name>" after the Lemon Glass Panes rename (Dec 1, 2026): every entity id is made
                 # from it (select.glass_panes_<display>, binary_sensor.glass_panes_<display>_someone_there ...), and automations use them.
-                name=f"Glass Panes {record['name']}",
+                name=self._device_name,
                 manufacturer="Lemon Glass Panes",
                 model="Display",
             )
@@ -121,9 +122,9 @@ class DisplayPaneSelect(SelectEntity):
         devices = dr.async_get(self.hass)
         entry_id = self.registry_entry.config_entry_id if self.registry_entry else None
         device = devices.async_get_device_by_identifier((DOMAIN, self._display_id), entry_id) if entry_id else None
-        info = getattr(self, "_attr_device_info", None)
-        if device and info and device.name != info.get("name"):
-            devices.async_update_device(device.id, name=info["name"])
+        # our own copy of the name: reading it back out of DeviceInfo stops working in Home Assistant 2027.12
+        if device and self._device_name and device.name != self._device_name:
+            devices.async_update_device(device.id, name=self._device_name)
         self.async_write_ha_state()
 
     async def async_select_option(self, option: str) -> None:

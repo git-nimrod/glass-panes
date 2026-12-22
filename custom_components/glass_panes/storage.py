@@ -158,20 +158,26 @@ class MediaStore:
 
     def __init__(self, hass: HomeAssistant) -> None:
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, MEDIA_KEY)
+        self._hass = hass
         self.media: dict[str, dict[str, Any]] = {}
+        self.set_aside: dict[str, Any] = {}             # records this version can't read; written back unchanged
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
         if stored is None:
             return
         problems = media_lib.validate_document(stored)
-        if problems:
-            LOGGER.warning("Stored media index is not valid and was ignored: %s", "; ".join(problems[:5]))
+        if problems and (not isinstance(stored, dict) or not isinstance(stored.get("media"), dict) or stored.get("schema_version") != 1):
+            await _keep_unreadable(self._hass, MEDIA_KEY, stored, problems)
             return
-        self.media = stored["media"]
+        if problems:
+            LOGGER.warning("Some uploaded files can't be read by this version; kept as they were: %s", "; ".join(problems[:5]))
+        for media_id, record in stored["media"].items():
+            bad = media_lib.validate_document({"schema_version": 1, "media": {media_id: record}}) if problems else []
+            (self.set_aside if bad else self.media)[media_id] = record
 
     async def _save(self) -> None:
-        await self._store.async_save({"schema_version": 1, "media": self.media})
+        await self._store.async_save({"schema_version": 1, "media": {**self.set_aside, **self.media}})
 
     async def async_put(self, record: dict[str, Any]) -> None:
         self.media[record["id"]] = record
@@ -219,6 +225,7 @@ class GroupStore:
     def __init__(self, hass: HomeAssistant) -> None:
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, GROUPS_KEY, private=True)      # private: may hold your entity ids
         self.groups: dict[str, dict[str, Any]] = {}
+        self.set_aside: dict[str, Any] = {}             # groups this version can't read; written back unchanged
         self.loaded = False
 
     async def async_load(self) -> None:
@@ -231,11 +238,12 @@ class GroupStore:
                     panes_lib.upgrade_widgets(group["widgets"])
                     self.groups[group_id] = group
                 else:
-                    LOGGER.warning("A saved widget group is not valid and was ignored: %s", group_id)
+                    LOGGER.warning("A saved widget group can't be read by this version; kept as it was: %s", group_id)
+                    self.set_aside[group_id] = group
         self.loaded = True
 
     async def _save(self) -> None:
-        await self._store.async_save({"schema_version": 1, "groups": self.groups})
+        await self._store.async_save({"schema_version": 1, "groups": {**self.set_aside, **self.groups}})
 
     async def async_put(self, group: dict[str, Any]) -> None:
         self.groups[group["id"]] = copy.deepcopy(group)

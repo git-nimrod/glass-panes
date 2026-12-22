@@ -100,6 +100,7 @@ class DisplayScreen(MirrorControl, SwitchEntity):
         schedule = self._manager.screen_schedule
         # a Screen mode of Always on / Always off is put back here, from the read this switch makes anyway (no extra calls)
         if schedule is not None and await schedule.observe(self._display_id, self._status):
+            self._manager.forget_status_read(self._display_id)      # the read before the change would say the old state for 30 more seconds
             await super().async_update()
 
     def _forced(self) -> str | None:
@@ -113,6 +114,8 @@ class DisplayScreen(MirrorControl, SwitchEntity):
         forced = self._forced()
         if forced is not None and (forced == "on") != on:
             raise HomeAssistantError(f"This mirror's screen is set to Always {forced}. Change Screen on the mirror's page to switch it yourself.")
+        if self._manager.screen_schedule is not None:
+            self._manager.screen_schedule.missed.pop(self._display_id, None)      # the person's choice wins over a switch the schedule still owed
         await self._command(lambda: self._manager.mirror_set_screen(self._display_id, on))
         self._read_again_soon()
 

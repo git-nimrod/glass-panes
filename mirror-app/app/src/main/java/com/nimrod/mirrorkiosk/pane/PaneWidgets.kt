@@ -60,9 +60,10 @@ object PaneWidgets {
 
     /** The player's .gp-dot: a .55em disc with a soft glow of its own colour, then .5em of space, in the middle of the line. */
     class DotSpan(private val em: Float) : ReplacementSpan() {
+        companion object { fun glow(em: Float) = em * 0.55f / 2f }
         override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?) = Math.round(em * (0.55f + 0.5f))
         override fun draw(c: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paint.color; setShadowLayer(em * 0.55f / 2f, 0f, 0f, paint.color) }
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paint.color; setShadowLayer(glow(em), 0f, 0f, paint.color) }
             val r = em * 0.55f / 2f
             c.drawCircle(x + r, middleOffset(paint, y), r, p)
         }
@@ -152,7 +153,13 @@ object PaneWidgets {
                     val tv = text(ctx, host, style, S, if (ok) fg else color("warn"), if (ok) lh else 1.35f, align)
                     tv.setLayerType(View.LAYER_TYPE_SOFTWARE, null)          // the dot's glow is a shadow, which needs software drawing
                     tv.text = SpannableStringBuilder().span(" ", DotSpan(S)).append(line.removePrefix("\u0000"))
-                    box.addView(tv, LinearLayout.LayoutParams(LP_FILL, LP_WRAP))
+                    // the dot is the first thing on the line: without room its glow was cut off at the left edge. A TextView also cuts at its
+                    // padding, except for the reach of its own shadow, so it gets one that can't be seen.
+                    val room = PaneGlow.room(DotSpan.glow(S))
+                    tv.glowRoom = room
+                    tv.setShadowLayer(room.toFloat(), 0f, 0f, 0)
+                    PaneGlow.open(box)
+                    box.addView(tv, PaneGlow.around(LinearLayout.LayoutParams(LP_FILL, LP_WRAP), room))
                 }
             }
         }
@@ -210,9 +217,11 @@ object PaneWidgets {
         var letter = ""; var home = false; var picture: Bitmap? = null
         var ring = 0; var ringHome = 0; var letterColor = 0
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        companion object { const val GLOW = 8f; val ROOM = PaneGlow.room(GLOW) }          // the view is ROOM px bigger than the circle on every side
         init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
         override fun onDraw(c: Canvas) {
-            val d = width.toFloat(); val r = d / 2f
+            c.translate(ROOM.toFloat(), ROOM.toFloat())
+            val d = width - ROOM * 2f; val r = d / 2f
             picture?.let { bmp ->
                 val shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                 val scale = maxOf(d / bmp.width, d / bmp.height)
@@ -221,7 +230,7 @@ object PaneWidgets {
                 c.drawCircle(r, r, r - 1.5f, p)
             }
             p.reset(); p.isAntiAlias = true; p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = if (home) ringHome else ring
-            if (home) p.setShadowLayer(8f, 0f, 0f, 0x735FD38D)
+            if (home) p.setShadowLayer(GLOW, 0f, 0f, 0x735FD38D)
             c.drawCircle(r, r, r - 1.5f, p)
             if (picture == null && letter.isNotEmpty()) {
                 p.reset(); p.isAntiAlias = true; p.color = letterColor; p.textSize = d * 0.5f; p.textAlign = Paint.Align.CENTER
@@ -258,7 +267,9 @@ object PaneWidgets {
                             letterColor = extra.getValue("avatar"); picture = if (pic.isNotEmpty()) pictures[pic] else null
                         }
                         if (pic.isNotEmpty() && !pictures.containsKey(pic)) load(pic, A.toInt())
-                        row.addView(av, LinearLayout.LayoutParams(A.toInt(), A.toInt()).apply { rightMargin = Math.round(A * 0.4f) })
+                        PaneGlow.open(box, row)
+                        val side = A.toInt() + Avatar.ROOM * 2
+                        row.addView(av, PaneGlow.around(LinearLayout.LayoutParams(side, side).apply { rightMargin = Math.round(A * 0.4f) }, Avatar.ROOM))
                     }
                     val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
                     col.addView(text(ctx, host, style, S, fg, lh, "left").apply { text = first }, LinearLayout.LayoutParams(LP_WRAP, LP_WRAP))
@@ -293,21 +304,24 @@ object PaneWidgets {
     class Dots(ctx: Context) : View(ctx) {
         var states: List<Boolean> = emptyList(); var on = 0; var off = 0; var align: String? = null
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        companion object { const val GLOW = 7f; val ROOM = PaneGlow.room(GLOW) }          // the view is ROOM px bigger than the dots on every side
         init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
-        private fun perRow(w: Int) = maxOf(1, (w + 12) / (19 + 12))
+        private fun perRow(w: Int) = maxOf(1, (w - ROOM * 2 + 12) / (19 + 12))
         override fun onMeasure(w: Int, h: Int) {
             val width = MeasureSpec.getSize(w)
             val rows = if (states.isEmpty()) 0 else (states.size + perRow(width) - 1) / perRow(width)
-            setMeasuredDimension(width, if (rows == 0) 0 else rows * 19 + (rows - 1) * 12)
+            setMeasuredDimension(width, ROOM * 2 + if (rows == 0) 0 else rows * 19 + (rows - 1) * 12)
         }
         override fun onDraw(c: Canvas) {
             val n = perRow(width)
+            val wide = width - ROOM * 2
+            c.translate(ROOM.toFloat(), ROOM.toFloat())
             states.chunked(n).forEachIndexed { row, list ->
                 val used = list.size * 19 + (list.size - 1) * 12
-                val x0 = when (align) { "right" -> width - used; "center" -> (width - used) / 2; else -> 0 }.toFloat()
+                val x0 = when (align) { "right" -> wide - used; "center" -> (wide - used) / 2; else -> 0 }.toFloat()
                 list.forEachIndexed { i, lit ->
                     p.reset(); p.isAntiAlias = true; p.color = if (lit) on else off
-                    if (lit) p.setShadowLayer(7f, 0f, 0f, 0xCCFFB347.toInt())
+                    if (lit) p.setShadowLayer(GLOW, 0f, 0f, 0xCCFFB347.toInt())
                     c.drawCircle(x0 + i * 31 + 9.5f, row * 31 + 9.5f, 9.5f, p)
                 }
             }
@@ -335,7 +349,8 @@ object PaneWidgets {
                 box.addView(top, LinearLayout.LayoutParams(LP_FILL, LP_WRAP))
                 if (opts["show_dots"] != false) {
                     val dots = Dots(ctx).apply { states = lit; on = color("warn"); off = PaneLook.extra(host.theme).getValue("track"); align = this@Lights.align }
-                    box.addView(dots, LinearLayout.LayoutParams(LP_FILL, LP_WRAP).apply { topMargin = Math.round(S * 0.35f) })
+                    PaneGlow.open(box)
+                    box.addView(dots, PaneGlow.around(LinearLayout.LayoutParams(LP_FILL, LP_WRAP).apply { topMargin = Math.round(S * 0.35f) }, Dots.ROOM))
                 }
             }
         }
@@ -375,15 +390,17 @@ object PaneWidgets {
     /** The ring itself: a 100-unit circle of radius 44 and stroke 7, scaled into the box, the arc from the top, round ends. */
     class RingView(ctx: Context) : View(ctx) {
         var pct = 0f; var color = 0; var track = 0
+        var room = 0                                    // px around the ring for its glow (PaneGlow)
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        companion object { const val GLOW = 3f }          // in the ring's 100 units
         init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
         override fun onDraw(c: Canvas) {
-            val k = minOf(width, height) / 100f
+            val k = (minOf(width, height) - room * 2) / 100f
             val cx = width / 2f; val cy = height / 2f; val r = 44 * k
             p.reset(); p.isAntiAlias = true; p.style = Paint.Style.STROKE; p.strokeWidth = 7 * k; p.color = track
             c.drawCircle(cx, cy, r, p)
             if (pct > 0f) {
-                p.color = color; p.strokeCap = Paint.Cap.ROUND; p.setShadowLayer(3 * k, 0f, 0f, color)
+                p.color = color; p.strokeCap = Paint.Cap.ROUND; p.setShadowLayer(GLOW * k, 0f, 0f, color)
                 c.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -90f, 360f * pct / 100f, false, p)
             }
         }
@@ -421,11 +438,13 @@ object PaneWidgets {
             val shown = if (v.isNaN()) "-" else PaneFormat.jsRound(v).toString() + if (pctLike) "%" else if (unit.isNotEmpty()) " $unit" else ""
             redrawIf(listOf(shown, pct, col, style.hashCode()).joinToString("|")) {
                 box.removeAllViews()
-                box.addView(RingView(ctx).apply { this.pct = pct.toFloat(); color = color(col); track = PaneLook.extra(host.theme).getValue("ring_track") },
-                    FrameLayout.LayoutParams(LP_FILL, LP_FILL))
                 val mid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
                 // the words scale with the ring (widgets.js progressRing): in a short box the value and label still fit inside it
                 val d = minOf(spec.num("w") ?: 1e4, spec.num("h") ?: 1e4).toFloat()
+                val room = if (d < 1e4f) PaneGlow.room(RingView.GLOW * d / 100) else 0
+                PaneGlow.open(box)
+                box.addView(RingView(ctx).apply { this.pct = pct.toFloat(); this.room = room; color = color(col); track = PaneLook.extra(host.theme).getValue("ring_track") },
+                    PaneGlow.around(FrameLayout.LayoutParams(LP_FILL, LP_FILL), room))
                 mid.addView(text(ctx, host, style, minOf(S, Math.round(d * 0.26f).toFloat()), fg, lh, "center", weight = 300).apply { text = shown }, LinearLayout.LayoutParams(LP_WRAP, LP_WRAP))
                 o.str("label")?.let { label ->
                     val size = minOf(maxOf(9f, Math.round(S * 0.5f).toFloat()), maxOf(9f, Math.round(d * 0.12f).toFloat()))

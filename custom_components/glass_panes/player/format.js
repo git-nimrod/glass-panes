@@ -75,6 +75,9 @@ export function durationText(value, unit = 'minutes') {
   return sign + h + ' h' + (m ? ' ' + m + ' min' : '');
 }
 
+/** A date or time, whose words change by themselves ("5 min ago", "Today"): drawn again every minute. */
+export const isMoment = (raw) => ISO_DATETIME.test(raw) || ISO_DATE.test(raw);
+
 export function describe(raw, opts = {}) {
   const format = opts.format || 'auto', now = opts.now != null ? opts.now : Date.now();
   if (raw === undefined || raw === null || raw === '') return { text: '-', n: NaN };

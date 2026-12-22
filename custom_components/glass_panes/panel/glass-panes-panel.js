@@ -230,6 +230,8 @@ function lookThumb(type, look) {
   return box;
 }
 
+let unsaved = null;          // edits kept while Home Assistant rebuilds this page: { pane, bindings, undo, redo }
+
 class GlassPanesPanel extends HTMLElement {
   constructor() {
     super();
@@ -350,6 +352,9 @@ class GlassPanesPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    // Home Assistant throws this page away when its tab was in the background for 5 minutes, or when another sidebar page is opened,
+    // and makes a new one on the way back: unsaved changes wait for it (see _start)
+    if (this.edit && this.edit.dirty) unsaved = { pane: this.edit.pane, bindings: this.edit.bindings, undo: this.edit.undo, redo: this.edit.redo };
     if (this._ro) this._ro.disconnect();
     if (this.renderer) this.renderer.clear();
     clearTimeout(this._fitTimer);
@@ -385,6 +390,7 @@ class GlassPanesPanel extends HTMLElement {
     try {
       await this._reload();
       // open the pane a mirror is showing right now (the first display's), so the builder starts on what is on the glass
+      if (await this._resumeEdit()) return;
       const onGlass = this._showingNow().find((s) => s.known);
       const first = (onGlass && this.state.panes.find((p) => p.id === onGlass.pane))
         || this.state.panes.find((p) => p.id === 'mirror') || this.state.panes[0];
@@ -392,6 +398,20 @@ class GlassPanesPanel extends HTMLElement {
     } catch (e) {
       this.toast('Could not load Lemon Glass Panes: ' + (e.message || e), true);
     }
+  }
+
+  /** Changes that were not saved when Home Assistant took the page away: back in the editor with them. */
+  async _resumeEdit() {
+    const kept = unsaved;
+    unsaved = null;
+    if (!kept || !this.state.panes.some((p) => p.id === kept.pane.id)) return false;
+    await this._select(kept.pane.id);
+    this._startEdit();
+    if (!this.edit) { unsaved = kept; return false; }                    // the pane could not be read just now: keep them for the next try
+    Object.assign(this.edit, kept, { dirty: true });
+    this._draw();
+    this.toast('Your unsaved changes are still here.');
+    return true;
   }
 
   async _reload() {
@@ -726,7 +746,7 @@ class GlassPanesPanel extends HTMLElement {
   }
 
   async _importPane(file) {
-    if (!file) return;
+    if (!file || !this._mayLeave()) return;
     let doc;
     try { doc = JSON.parse(await file.text()); } catch (e) { this.toast('That is not a Lemon Glass Panes file (it is not valid JSON).', true); return; }
     if (!doc || doc.glass_panes_pane !== 1 || !doc.pane || typeof doc.pane !== 'object' || !Array.isArray(doc.pane.widgets)) {
@@ -753,7 +773,7 @@ class GlassPanesPanel extends HTMLElement {
 
   async _addPane(name, copyFrom, extra) {
     name = name.trim();
-    if (!name) return;
+    if (!name || !this._mayLeave()) return;
     const msg = { type: 'glass_panes/panes/create', name, ...(extra || {}) };
     if (copyFrom) msg.copy_from = copyFrom;
     try {
@@ -813,9 +833,11 @@ class GlassPanesPanel extends HTMLElement {
   }
 
   // ---------------------------------------------------------------- the preview
+  /** On a phone the pane list stays on the page while editing: ask before anything that opens another pane. */
+  _mayLeave() { return !(this.edit && this.edit.dirty) || confirm('Leave without saving your changes?'); }
+
   _guardedSelect(id) {
-    if (this.edit && this.edit.dirty && !confirm('Leave without saving your changes?')) return;
-    this._select(id);
+    if (this._mayLeave()) this._select(id);
   }
 
   async _select(id) {
@@ -1138,7 +1160,8 @@ class GlassPanesPanel extends HTMLElement {
       // keep only the entities of widgets that still exist
       const mine = {};
       e.pane.widgets.forEach((w) => { if (hasBinding(e.bindings[w.id])) mine[w.id] = e.bindings[w.id]; });
-      const all = clone((this.state.bindings && this.state.bindings.bindings) || {});
+      // read again: the command replaces every pane's entities, and another tab or an assistant may have changed some since this page loaded
+      const all = clone((await this.ws({ type: 'glass_panes/bindings/get' })).bindings || {});
       if (Object.keys(mine).length) all[id] = mine; else delete all[id];
       await this.ws({ type: 'glass_panes/bindings/set', bindings: all });
       this.toast('Saved');

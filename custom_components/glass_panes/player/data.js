@@ -135,15 +135,15 @@ export class HAClient {
 
   async state(id) {
     if (!id) return null;
-    this.tracked.add(id);
+    this.track([id]);                              // subscribed too, or the copy kept below would never change again
     if (this.live && this.cache.has(id)) return this.cache.get(id);
     try {
       const r = await this._fetch('/api/states/' + encodeURIComponent(id));
       if (r.status === 404) { this.cache.set(id, null); return null; }
       if (!r.ok) return null;
       const j = await r.json();
-      this.cache.set(id, j);
-      return j;
+      if (!this.live || !this.cache.has(id)) this.cache.set(id, j);      // the subscription's answer, if it came first, is newer
+      return this.cache.get(id);
     } catch (e) {
       if (e.message === '401') throw e;
       return null;

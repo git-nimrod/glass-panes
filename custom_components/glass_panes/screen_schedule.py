@@ -7,6 +7,8 @@ The rules are in screen_lib.py; this file is the Home Assistant side. Kept in co
   display, no polling and nothing on the mirror.
 - On and Off are put back when the regular status read (the one the Screen switch already makes every 30 seconds) shows the
   mirror in the other state, so they cost no extra calls.
+- A quiet-hours switch the mirror did not take (it was restarting, or off the Wi-Fi) is sent again at the next status read, so one
+  bad moment doesn't leave the screen on all night or dark all morning.
 - The default is Manual: a new display gets no schedule until the person picks one.
 """
 
@@ -36,6 +38,7 @@ class ScreenSchedule:
         self._store: Store[dict[str, Any]] = Store(hass, screen_lib.SCHEMA_VERSION, STORE_KEY)
         self._settings: dict[str, dict[str, Any]] = {}
         self._timers: dict[str, list[CALLBACK_TYPE]] = {}
+        self.missed: dict[str, bool] = {}                  # display id -> the switch the mirror did not take, still to be sent
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
@@ -58,6 +61,7 @@ class ScreenSchedule:
                 merged[field] = parsed.strftime("%H:%M") if parsed else merged[field]
         clean = screen_lib.clean_settings(merged)
         self._settings[display_id] = clean
+        self.missed.pop(display_id, None)
         await self._store.async_save({"displays": self._settings})
         if self.is_running(display_id):
             self._arm(display_id)
@@ -87,6 +91,7 @@ class ScreenSchedule:
     def stop(self, display_id: str) -> None:
         for cancel in self._timers.pop(display_id, []):
             cancel()
+        self.missed.pop(display_id, None)
 
     @callback
     def _arm(self, display_id: str) -> None:
@@ -114,10 +119,14 @@ class ScreenSchedule:
         ]
 
     async def observe(self, display_id: str, status: dict[str, Any] | None) -> bool:
-        """Given a fresh status read: put a forced On or Off back if the mirror is in the other state. True if it sent something."""
+        """Given a fresh status read: put a forced On or Off back if the mirror is in the other state, and send a quiet-hours
+        switch it missed. True if it sent something."""
         if not self.is_running(display_id) or not status:
             return False
-        want = screen_lib.needs_putting_back(self.settings(display_id), (status.get("screen") or {}).get("on"))
+        on = (status.get("screen") or {}).get("on")
+        want = screen_lib.needs_putting_back(self.settings(display_id), on)
+        if want is None and isinstance(on, bool) and (missed := self.missed.pop(display_id, on)) != on:
+            want = missed
         return want is not None and await self._apply(display_id, want)
 
     async def _apply(self, display_id: str, on: bool | None) -> bool:
@@ -125,7 +134,9 @@ class ScreenSchedule:
             return False
         problem, result = await self._set_screen(display_id, on)
         if not problem and (result or {}).get("ok"):
+            self.missed.pop(display_id, None)
             return True
+        self.missed[display_id] = on
         # the reason is plain words from the mirror or the manager (never the address or the key)
         LOGGER.warning("Screen schedule for display %s could not switch the screen %s: %s", display_id, "on" if on else "off",
                        problem or (result or {}).get("error") or "no answer")

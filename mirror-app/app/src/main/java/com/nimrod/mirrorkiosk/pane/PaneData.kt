@@ -107,8 +107,11 @@ object PaneData {
                 val list = res?.get("service_response").obj()[entity].obj()["forecast"].list().map { it.obj() }
                 if (list.isNotEmpty()) return pick(list, (opts.num("day_offset") ?: 0.0).toInt(), now, zone)
             }
-            return Forecast(null, null, null, null)
+            throw IllegalStateException("no forecast yet")
         }
+
+        // no forecast (Home Assistant just started): ask again after 1 min, then 2, 4, 8 ... instead of after half an hour (widgets.js weather)
+        override fun retryAfter(tries: Int, e: Exception): Long? = minOf(every, 60_000L shl tries.coerceAtMost(5))
 
         /** widgets.js pickForecast: the day's high, low and condition (twice-daily lists have a day and a night period). */
         private fun pick(list: List<Map<String, Any?>>, offset: Int, now: Long, zone: String?): Forecast {

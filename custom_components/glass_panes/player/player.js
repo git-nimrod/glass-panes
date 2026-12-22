@@ -20,7 +20,7 @@
 
 import { PaneRenderer } from './engine.js';
 import { HAClient } from './data.js';
-import { displayZone, makeTime } from './util.js';
+import { displayZone, makeTime, okState } from './util.js';
 import { updateNotice } from './empty.js';
 
 const q = new URLSearchParams(location.search);
@@ -105,6 +105,7 @@ async function loadPane(id) {
   return r.json();
 }
 
+let turn = 0;               // counts what the select asked for, so a slow load that is no longer wanted is dropped
 let wanted = null;          // the pane the display is supposed to show (the select entity's value, or ?pane=)
 let beating = false;        // the heartbeat to the mirror app has started
 function beat() {
@@ -119,10 +120,12 @@ function measureFrames(id) {
 }
 
 async function showPane(id) {
+  const mine = turn;
   let pane = await loadPane(id);
   if (isl) { pane = isl.islandPane(pane, cfg.island); islW = pane.widgets[0]; fit(); }
   // pick up bindings changed since the last pane (not for ?bindings=<file> or mock mode, which stay as they were)
   if (!cfg.mock && !cfg.bindings && current !== null) bindingsFile = (await client.bindings()) || bindingsFile;
+  if (mine !== turn) return;
   current = pane.id;
   document.title = 'Lemon Glass Panes: ' + pane.name;
   const slotsFor = cfg.mock ? mock.mockBindings(registry, pane)
@@ -146,10 +149,16 @@ async function followEntity() {
   let shown = null;         // pane_revision on screen: a save of that pane or its bindings changes it
   const apply = async () => {
     const s = await client.state(cfg.follow);
-    const at = (s && s.attributes) || {}, id = s && s.state ? String(s.state).toLowerCase() : '', rev = at.pane_revision, ov = at.camera_overlay;
-    if (id) wanted = id;
+    const at = (s && s.attributes) || {}, id = okState(s) ? String(s.state).toLowerCase() : '', rev = at.pane_revision, ov = at.camera_overlay;
+    if (id) { wanted = id; turn++; }
+    const mine = turn;
     if (id && (id !== current || rev && shown && rev !== shown)) {
-      try { await showPane(id); } catch (e) { logError('follow', e); }
+      try { await showPane(id); } catch (e) {
+        logError('follow', e);
+        setTimeout(() => mine === turn && apply(), 15000);           // still the pane to show: try again
+        return;
+      }
+      if (mine !== turn) return;
     }
     if (id && id === current) shown = rev;
     renderer.setPictures(at.picture_revisions);

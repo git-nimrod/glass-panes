@@ -88,8 +88,10 @@ class WalkUp:
     async def _arrived(self) -> None:
         record = self._record()
         pane = record.get("walk_up_pane")
-        if not pane or self._manager.preview_pane_id(self._display_id):
+        if not pane or pane not in self._manager.pane_ids() or self._manager.preview_pane_id(self._display_id):
             return
+        if self.back_to:
+            return                                   # the same visit (they stood still, or the sensor blinked): keep what they chose since
         now = record.get("pane")
         if now == pane:
             return                                   # already there (a second walk-up, or the person chose it): nothing to go back to

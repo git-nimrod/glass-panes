@@ -403,7 +403,7 @@ class Manager:
             groups = await self._groups()
             if len(groups) >= groups_lib.MAX_GROUPS:
                 return [f"too many saved groups (the limit is {groups_lib.MAX_GROUPS})"], None
-            group = {"id": groups_lib.unique_id(name, set(groups)), "name": name.strip(), "widgets": copy.deepcopy(widgets),
+            group = {"id": groups_lib.unique_id(name, set(groups) | set(self.group_store.set_aside)), "name": name.strip(), "widgets": copy.deepcopy(widgets),
                      "bindings": copy.deepcopy(bindings), "created": datetime.now(timezone.utc).isoformat()}
             await self.group_store.async_put(group)
         return [], groups_lib.shape(group)
@@ -485,7 +485,7 @@ class Manager:
             pane = {"schema_version": 1, "id": "", "name": "", "canvas": panes_lib.canvas_for(orientation or "tall"),
                     "background": "#000000", "motion": {"widgets": "fade"}, "widgets": []}
         async with self._lock:
-            pane["id"] = displays_lib.unique_id(name, set(self.pane_ids()), "pane")
+            pane["id"] = self._new_pane_id(name)
             pane["name"] = name.strip()
             pane["description"] = description.strip()
             errors = self._checker.check(pane)
@@ -494,8 +494,16 @@ class Manager:
             if len(self.pane_store.panes) >= panes_lib.MAX_USER_PANES:
                 return [f"too many saved panes (the limit is {panes_lib.MAX_USER_PANES})"], None
             await self.pane_store.async_put(pane)
+            if pane["id"] in self.bindings.data["bindings"]:             # left by a deleted pane of the same name: a new pane starts unbound
+                document = copy.deepcopy(self.bindings.data)
+                del document["bindings"][pane["id"]]
+                await self.bindings.async_set(document)
         async_dispatcher_send(self.hass, SIGNAL_PANES_CHANGED)
         return [], pane
+
+    def _new_pane_id(self, name: str) -> str:
+        """An id no pane has, including the ones this version can't read: saving over one of those would erase it for good."""
+        return displays_lib.unique_id(name, set(self.pane_ids()) | set(self.pane_store.set_aside), "pane")
 
     async def update_pane_details(self, pane_id: str, name: Any = None, description: Any = None) -> list[str]:
         """Rename a pane or change its description. The id stays the same, so automations that use it keep working."""
@@ -709,7 +717,7 @@ class Manager:
         if replace:
             pane_id = draft["target"]
         else:
-            pane_id = displays_lib.unique_id(pane["name"], set(self.pane_ids()), "pane")
+            pane_id = self._new_pane_id(pane["name"])
         pane["id"] = pane_id
         problems = self._checker.check(pane) or bindings_lib.validate(bindings_lib.wrap({pane_id: bindings}))
         if problems:
@@ -759,10 +767,12 @@ class Manager:
         records = sorted(self.media_store.media.values(), key=lambda r: r["created"], reverse=True)
         return [self.public_media(r) for r in records]
 
-    def media_users(self, media_id: str) -> list[str]:
-        """Names of the saved panes that use this file."""
-        return [p["name"] for p in self.pane_store.panes.values()
-                if any(media_id in widget_media(w) for w in p.get("widgets", []))]
+    async def media_users(self, media_id: str) -> list[str]:
+        """Names of the saved panes, unfinished drafts and saved sets that use this file."""
+        users = [(p["name"], p) for p in self.pane_store.panes.values()]
+        users += [(f"the draft {d['pane'].get('name') or d_id}", d["pane"]) for d_id, d in self._drafts().items()]
+        users += [(f"the saved set {g['name']}", g) for g in (await self._groups()).values()]
+        return [name for name, holder in users if any(media_id in widget_media(w) for w in holder.get("widgets", []))]
 
     # ------------------------------------------------------------------ photos (slideshow) and entity pictures
 
@@ -937,9 +947,9 @@ class Manager:
         record = self.get_media(media_id)
         if record is None:
             return "there is no such file"
-        users = self.media_users(media_id)
+        users = await self.media_users(media_id)
         if users:
-            return "it is used by " + ", ".join(users) + "; change those panes first"
+            return "it is used by " + ", ".join(users) + "; change those first"
         path = self.media_path(media_id)
         async with self._lock:
             await self.media_store.async_remove(media_id)
@@ -1032,7 +1042,7 @@ class Manager:
                 if "pane" in data:
                     record["pane"] = data["pane"]
                 if "endpoint" in data:
-                    self._set_endpoint(record, data["endpoint"])
+                    self._set_endpoint(display_id, record, data["endpoint"])
             if data.get("update_style"):
                 record["update_style"] = data["update_style"]
             if data.get("fade_in"):
@@ -1055,13 +1065,18 @@ class Manager:
         async_dispatcher_send(self.hass, SIGNAL_DISPLAY_ADDED if is_new else SIGNAL_DISPLAY_UPDATED, display_id)
         return [], self._public(display_id)
 
-    @staticmethod
-    def _set_endpoint(record: dict[str, Any], endpoint: Any) -> None:
+    @callback
+    def _forget_offline(self, display_id: str) -> None:
+        ir.async_delete_issue(self.hass, DOMAIN, f"mirror_offline_{display_id}")
+        self._last_seen.pop(display_id, None)
+
+    def _set_endpoint(self, display_id: str, record: dict[str, Any], endpoint: Any) -> None:
         """Set or clear a record's mirror address. A different address drops the saved key, so a key made for one device is never
         sent to another; an empty address removes both."""
         new = mirror_lib.parse_endpoint(endpoint)[0] if endpoint else None
         if new != record.get("endpoint"):
             record.pop("key", None)
+            self._forget_offline(display_id)           # "offline" was about the old address
         if new:
             record["endpoint"] = new
         else:
@@ -1074,8 +1089,10 @@ class Manager:
             await self._remove_login(self.display_store.displays[display_id])        # its login goes with it
             del self.display_store.displays[display_id]
             await self.display_store.async_save()
-        ir.async_delete_issue(self.hass, DOMAIN, f"mirror_offline_{display_id}")
-        self._last_seen.pop(display_id, None)
+        self._forget_offline(display_id)
+        await self._end_preview(display_id)          # their timers would run on, and a new display of the same name would inherit them
+        await self.hide_camera(display_id)
+        self._pictures.pop(display_id, None)
         self.mirror_events.stop(display_id)
         async_dispatcher_send(self.hass, SIGNAL_DISPLAY_REMOVED, display_id)
         return True
@@ -1120,7 +1137,8 @@ class Manager:
         old login is put back, so a failed pairing leaves the display exactly as it was."""
         async with self._lock:
             record = self.display_store.displays.get(display_id)
-            if record is None:
+            if record is None:                       # deleted while pairing: that removed the new login, so the old one goes here
+                await remove_user_by_id(self.hass, login.get("previous_user_id"))
                 return
             new_id = record.get("login_user_id")
             if delivered:
@@ -1212,7 +1230,7 @@ class Manager:
             record = self.display_store.displays.get(display_id)
             if record is None:
                 return f"there is no display '{display_id}'"
-            self._set_endpoint(record, endpoint.strip())          # a different address drops the old key
+            self._set_endpoint(display_id, record, endpoint.strip())          # a different address drops the old key
             if clear_key or not record.get("endpoint"):
                 record.pop("key", None)
             if key is not None and record.get("endpoint"):
@@ -1271,7 +1289,7 @@ class Manager:
         async with self._lock:
             record = self.display_store.displays.get(display_id)
             if record is not None:
-                self._set_endpoint(record, address)
+                self._set_endpoint(display_id, record, address)
                 record["key"] = key
                 await self.display_store.async_save()
         async_dispatcher_send(self.hass, SIGNAL_DISPLAY_UPDATED, display_id)

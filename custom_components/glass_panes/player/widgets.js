@@ -8,9 +8,9 @@
 //   ctx.onDestroy(fn)                  cleanup when the pane is replaced
 // Nothing here knows any entity ID. Everything comes from ctx.slots.
 
-import { checkInWindow, checkProblem, checkWindow, clockOf, pickStyleRule } from './conditions.js';
+import { checkInWindow, checkProblem, checkWindow, clockOf } from './conditions.js';
 import { COND, clear, colorCss, mediaImage, dividerCss, tileCss, el, FULL_MONTHS, isBad, makeTime, MONTHS, num, okState, seeded, strictNumber, unitOf } from './util.js';
-import { describe, tableCell } from './format.js';
+import { describe, isMoment } from './format.js';
 import { chosenIcon, iconNode, loadIcon } from './icons.js';
 
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -59,7 +59,7 @@ const fun = (name) => (ctx) => ctx.refresh(() => (funModule = funModule || impor
 const stackedClock = fun('stackedClock'), sidewaysClock = fun('sidewaysClock'), twoLineClock = fun('twoLineClock');
 const roundClock = (ctx) => ctx.refresh(() => import('./clockface.js').then((m) => { if (ctx.root.parentNode) m.roundClock(ctx, { zoneTime, clockAngles }); }), [], 0);   // analog, alarm, bars
 export const FUN = ['sparkles', 'radar', 'ascii_art', 'petals', 'art_pond', 'weather_particles'];   // widget types drawn by fun.js
-export const LAZY = { moon: './sky.js', flights: './flights.js', countdown: './timebits.js', ha_dashboard: './dashboard.js', ha_card: './dashboard.js', camera: './camera.js', todo_list: './notes.js' };   // types with their own module, loaded when used
+export const LAZY = { moon: './sky.js', flights: './flights.js', countdown: './timebits.js', ha_dashboard: './dashboard.js', ha_card: './dashboard.js', camera: './camera.js', todo_list: './notes.js', table: './table.js' };   // types with their own module, loaded when used
 const lazyMods = {};
 
 const timebits = () => import('./timebits.js');
@@ -181,12 +181,14 @@ function slideshow(ctx) {
   });
   const note = el('div', 'gp-dim');
   const say = (text) => { if (text) { note.textContent = text; if (!note.isConnected) ctx.root.appendChild(note); } else if (note.isConnected) note.remove(); };
-  let items = [], order = [], pos = 0, front = -1, last = -1, busy = false, errors = 0, retry = null, gen = ctx.data.generation;
+  let items = [], order = [], pos = 0, front = -1, last = -1, busy = false, errors = 0, retry = null, down = false, gen = ctx.data.generation;
   ctx.onDestroy(() => clearTimeout(retry));
 
   const relist = async () => {
     const r = await ctx.data.slideshowItems(o.folder, w, h, o.photo || undefined);
     if (!ctx.root.isConnected) return;
+    down = r.problem === 'unavailable';
+    if (down && items.length) return;                 // Home Assistant is away: keep showing the photos we have
     const changed = r.items.length !== items.length;
     items = r.items;
     if (changed || !order.length) { order = slideOrder(items.length, o.shuffle !== false, last); pos = 0; }
@@ -223,7 +225,7 @@ function slideshow(ctx) {
   relist().then(() => next(true)).catch(() => {});
   ctx.every(seconds * 1000, () => next());
   ctx.every(30 * 60000, () => relist());
-  ctx.every(30000, () => { if (ctx.data.generation !== gen) { gen = ctx.data.generation; relist().then(() => { if (front < 0) next(); }).catch(() => {}); } });
+  ctx.every(30000, () => { if (down || ctx.data.generation !== gen) { gen = ctx.data.generation; relist().then(() => { if (front < 0) next(); }).catch(() => {}); } });
 }
 
 // An icon from icons.js; no `icon` option = the entity's own. A style rule may swap it.
@@ -245,51 +247,6 @@ function iconWidget(ctx) {
   });
   ctx.refresh(render, [entity], 0);
 }
-
-// A table: one row per bound entity; columns show name, state, an attribute or text.
-// A column's style rules look at the cell's own value.
-function table(ctx) {
-  const o = ctx.opts, ids = asList(ctx.slots.rows), cols = o.columns || [], S = ctx.style.size || 28;
-  const render = async () => {
-    const states = await Promise.all(ids.slice(0, o.max_rows || 8).map((id) => ctx.data.state(id)));
-    // every cell once: its text, and the style rule (if any) that its value triggers
-    const cells = states.map((st, r) => cols.map((c) => {
-      const { text, raw } = tableCell(c, st, ids[r], { time: ctx.time });
-      return { text, rule: pickStyleRule(c.style_rules, { state: raw === undefined ? '' : String(raw) }) };
-    }));
-    const wanted = new Set(cells.flat().map((x) => x.rule && x.rule.style.icon).filter(Boolean));
-    const loaded = new Map(await Promise.all([...wanted].map(async (n) => [n, await loadIcon(n)])));
-    clear(ctx.root);
-    const grid = el('div', 'gp-table');
-    grid.style.cssText = 'display:grid;grid-template-columns:' + cols.map(() => 'auto').join(' ') + ';column-gap:' + Math.round(S * 0.9) + 'px;row-gap:' + Math.round(S * 0.3) + 'px;align-items:baseline';
-    const put = (text, c, extra) => {
-      const cell = el('div', 'gp-ellip', text);
-      cell.style.textAlign = c.align || 'left';
-      if (extra) extra(cell);
-      grid.appendChild(cell);
-      return cell;
-    };
-    if (o.show_header !== false && cols.some((c) => c.header)) {
-      cols.forEach((c) => put(c.header || '', c, (cell) => { cell.classList.add('gp-dim'); cell.style.fontSize = Math.round(S * 0.7) + 'px'; cell.style.textTransform = 'uppercase'; cell.style.letterSpacing = '1px'; }));
-    }
-    cells.forEach((row) => row.forEach(({ text, rule }, i) => {
-      const c = cols[i];
-      put(text, c, (cell) => {
-        const s = rule ? rule.style : {};
-        if (s.color) cell.style.color = COLORS_CSS[s.color] || s.color;
-        if (s.weight) cell.style.fontWeight = s.weight;
-        if (s.size) cell.style.fontSize = s.size + 'px';
-        if (s.opacity != null) cell.style.opacity = s.opacity;
-        const d = s.icon ? loaded.get(s.icon) : null;
-        if (d) { const ic = iconNode(d, Math.round((s.size || S) * 0.8)); ic.style.marginRight = Math.round(S * 0.15) + 'px'; cell.insertBefore(ic, cell.firstChild); }
-      });
-    }));
-    ctx.root.appendChild(grid);
-  };
-  ctx.refresh(render, ids, 0);
-}
-
-const COLORS_CSS = { fg: 'var(--gp-fg)', dim: 'var(--gp-dim)', faint: 'var(--gp-faint)', accent: 'var(--gp-accent)', warn: 'var(--gp-warn)', good: 'var(--gp-good)', bad: 'var(--gp-bad)' };
 
 function divider(ctx) {
   const css = dividerCss(ctx.opts);
@@ -405,7 +362,7 @@ function preLineText(text) {
 
 function entityValue(ctx) {
   const o = ctx.opts, entity = ctx.slots.entity, S = ctx.style.size || 32;
-  let ruleIcon = '', ruleColor = '';
+  let ruleIcon = '', ruleColor = '', moving = false;
   const look = o.look === 'tile' || o.look === 'chip' ? o.look : 'plain';
   // a camera or image entity: show its picture, not its state
   // Panes made before the Image widget took entities used this widget for cameras; they now show the picture without any change.
@@ -421,6 +378,7 @@ function entityValue(ctx) {
     if (okState(s)) {
       // the state, or one of its attributes (a thermostat's target temperature, a cover's position, the sun's next rising ...)
       const a = s.attributes || {}, raw = o.attribute ? a[o.attribute] : s.state;
+      moving = isMoment(raw);
       const shown = describe(raw, {
         domain: String(entity).split('.')[0], deviceClass: o.attribute ? null : a.device_class, format: o.format, decimals: o.decimals,
         thousands: o.thousands_separator, rawState: o.raw_state, durationUnit: o.duration_unit, time: ctx.time,
@@ -475,6 +433,7 @@ function entityValue(ctx) {
     if (icon !== ruleIcon || color !== ruleColor) { ruleIcon = icon; ruleColor = color; render(); }
   });
   ctx.refresh(render, [entity], 0);
+  ctx.refresh(() => moving && render(), [], 60000);
 }
 
 // Picks today's (or tomorrow's) high / low / condition out of a forecast list. Handles both forecast types Home Assistant has.
@@ -496,13 +455,19 @@ function weather(ctx) {
   const o = ctx.opts, entity = ctx.slots.weather, S = ctx.style.size || 32, offset = o.day_offset || 0;
   const show = new Set(o.show || ['temperature', 'condition', 'high_low']);
   let fc = { hi: null, lo: null, cond: null };
+  let due = 0, misses = 0;
   const loadForecast = async () => {
-    if (!entity) return;
+    if (!entity || Date.now() < due) return;
+    due = Date.now() + 60000;
+    let got = false;
     for (const type of ['twice_daily', 'daily']) {
       const res = await ctx.data.service('weather', 'get_forecasts', { entity_id: entity, type });
       const list = res && res.service_response && res.service_response[entity] && res.service_response[entity].forecast;
-      if (list && list.length) { fc = pickForecast(list, offset, ctx.time); break; }
+      if (list && list.length) { fc = pickForecast(list, offset, ctx.time); got = true; break; }
     }
+    // every 30 min; with no answer (Home Assistant just started) after 1 min, then 2, 4, 8 ...
+    due = Date.now() + (got ? 30 : Math.min(30, 2 ** misses)) * 60000 - 5000;
+    misses = got ? 0 : misses + 1;
     render();
   };
   let last = null, gen = 0;
@@ -541,7 +506,7 @@ function weather(ctx) {
   // icon: chibi puts a little drawn icon with a face in front (fun.js, loaded only for this)
   const chibi = (mine, c) => { if (o.icon === 'chibi') (funModule = funModule || import('./fun.js')).then((m) => { if (mine === gen) m.chibiWeather(ctx, c, S, o.layout === 'stacked'); }); };
   ctx.refresh(render, [entity], 0);
-  ctx.every(30 * 60000, loadForecast);
+  ctx.every(60000, loadForecast);
 }
 
 function calendarAgenda(ctx) {
@@ -685,11 +650,14 @@ function nowPlaying(ctx) {
     return { wrap, label };
   };
 
+  let ends = 0;                                       // when a paused player has been paused too long to show
+  ctx.refresh(() => ends && Date.now() > ends && render(), [], 60000);
   let queue = Promise.resolve();                       // draws one after another, so two quick state changes cannot fetch the same cover twice
   const render = () => { queue = queue.then(draw, draw); return queue; };
   const draw = async () => {
     const list = await Promise.all(players.map((p) => ctx.data.state(p)));
     const p = pickPlayer(list, o.paused_timeout_minutes, Date.now());
+    ends = p && p.state === 'paused' ? Date.parse(p.last_changed || p.last_updated) + (o.paused_timeout_minutes || 10) * 60000 : 0;
     if (look !== 'card' && p) {
       const a = p.attributes || {};
       const pic = o.show_art !== false ? pictureOf(ctx, a) : '';
@@ -727,7 +695,8 @@ function nowPlaying(ctx) {
     if (cover.big) {
       const box = el('div', 'gp-np-art');
       box.style.cssText = 'width:' + art + 'px;height:' + art + 'px;' + (stack ? 'margin-bottom:' + Math.round(S * .6 + art * .08) + 'px' : gap);
-      [['gp-np-glow', cover.glow], ['gp-np-img', cover.big]].forEach(([c, src]) => { const i = el('img', c); i.alt = ''; i.src = src; box.appendChild(i); });
+      box.appendChild(artGlow(cover.glow));
+      const img = el('img', 'gp-np-img'); img.alt = ''; img.src = cover.big; box.appendChild(img);
       wrap.appendChild(box);
     }
     wrap.appendChild(infoBlock(p, a, true));
@@ -785,7 +754,7 @@ function people(ctx) {
 }
 
 function lightsSummary(ctx) {
-  const o = ctx.opts, ids = asList(ctx.slots.lights), S = ctx.style.size || 32;
+  const o = ctx.opts, ids = asList(ctx.slots.lights), S = ctx.style.size || 32, watched = new Set(ids);
   const render = async () => {
     // a light group lists its members in attributes.entity_id; expand those
     let members = [];
@@ -794,6 +763,9 @@ function lightsSummary(ctx) {
       const inner = s && s.attributes && s.attributes.entity_id;
       if (Array.isArray(inner)) members = members.concat(inner); else members.push(id);
     }
+    // the group itself doesn't change while one of its lights stays on, so its lights are watched too
+    const more = members.filter((m) => !watched.has(m));
+    if (more.length) { more.forEach((m) => watched.add(m)); ctx.refresh(render, more, 0); return; }
     const states = await Promise.all(members.map((m) => ctx.data.state(m)));
     const real = states.filter((m) => m && m.state !== 'unavailable'), on = real.filter((m) => m.state === 'on').length;
     clear(ctx.root);
@@ -855,6 +827,27 @@ function statusSummary(ctx) {
   if (checks.some((k) => checkWindow(k))) ctx.every(30000, render);
 }
 
+// The soft light behind the album art: a tiny copy smeared twice, drawn once (why: PaneGlow.kt).
+function artGlow(src) {
+  const layer = () => { const c = el('canvas'); c.width = c.height = 36; return c; };
+  const out = layer(), img = new Image();
+  out.className = 'gp-np-glow';
+  img.onload = () => {
+    const w = img.naturalWidth, h = img.naturalHeight, side = Math.min(w, h);
+    let from = layer();
+    from.getContext('2d').drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 6, 6, 24, 24);
+    for (const to of [layer(), out]) {
+      const g = to.getContext('2d');
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = 1 / 25;
+      for (let i = 0; i < 25; i++) g.drawImage(from, i % 5 - 2, (i / 5 | 0) - 2);
+      from = to;
+    }
+  };
+  img.src = src;
+  return out;
+}
+
 function progressRing(ctx) {
   const o = ctx.opts, entity = ctx.slots.entity, S = ctx.style.size || 32;
   const render = async () => {
@@ -875,7 +868,7 @@ function progressRing(ctx) {
     const wrap = el('div', 'gp-ring');
     // arc turned inside the svg, not the svg itself (a turned box sticks out)
     wrap.innerHTML = '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#262626" stroke-width="7"/>' +
-      '<circle cx="50" cy="50" r="44" transform="rotate(-90 50 50)" fill="none" stroke="' + color + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' +
+      '<circle cx="50" cy="50" r="44" transform="rotate(-90 50 50)" fill="none" style="color:' + color + '" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-dasharray="' +
       (c * pct / 100).toFixed(1) + ' ' + c.toFixed(1) + '"/></svg>';
     const mid = el('div', 'gp-ring-v');
     // "%" only when the value really is a percentage; otherwise the entity's own unit (21 °C stays 21 °C)
@@ -1138,7 +1131,7 @@ function rss(ctx) {
 }
 
 export const widgets = {
-  clock, date, text, image, slideshow, video, divider, icon: iconWidget, table, message,
+  clock, date, text, image, slideshow, video, divider, icon: iconWidget, message,
   entity_value: entityValue, weather, calendar_agenda: calendarAgenda, now_playing: nowPlaying,
   people, lights_summary: lightsSummary, status_summary: statusSummary, progress_ring: progressRing, sports, news, rss,
 };

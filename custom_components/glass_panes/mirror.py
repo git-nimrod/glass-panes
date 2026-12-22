@@ -88,6 +88,14 @@ def _error_of(body: bytes) -> str:
     return lib.clean_text(data.get("error"), 120) if isinstance(data, dict) else ""
 
 
+async def read_capped(stream: aiohttp.StreamReader, limit: int) -> bytes:
+    """The whole answer, stopping once it is over `limit` (the caller refuses it then). `stream` is response.content, taken once."""
+    body = b""
+    while len(body) <= limit and (piece := await stream.read(65536)):
+        body += piece
+    return body
+
+
 async def _get(hass: HomeAssistant, endpoint: str, key: str | None, path: str, params: dict[str, Any] | None, header: bool,
                extra: dict[str, str] | None, timeout: float = REQUEST_TIMEOUT_S) -> tuple[int, bytes]:
     query = {k: str(v) for k, v in (params or {}).items()}
@@ -104,15 +112,9 @@ async def _get(hass: HomeAssistant, endpoint: str, key: str | None, path: str, p
             # The mirror's tiny web server can send one answer in several pieces, and one read() returns only the piece that has arrived
             # (a status of about 1.6 KB came back cut off, which looked like "not the Mirror Kiosk app"). So read until the end, in pieces,
             # and cap the total: chunked answers carry no Content-Length, so the cap has to be on what is actually read.
-            stream = response.content          # taken once: it is one stream (Home Assistant's test fake makes a new one on every access)
-            body = b""
-            while True:
-                piece = await stream.read(8192)
-                if not piece:
-                    break
-                body += piece
-                if len(body) > MAX_BYTES:
-                    raise MirrorError("The mirror's answer was far bigger than expected, so it was ignored.")
+            body = await read_capped(response.content, MAX_BYTES)
+            if len(body) > MAX_BYTES:
+                raise MirrorError("The mirror's answer was far bigger than expected, so it was ignored.")
     except MirrorError:
         raise
     except TimeoutError:
@@ -171,15 +173,9 @@ async def picture(hass: HomeAssistant, endpoint: str, key: str | None, path: str
     try:
         async with session.get(url, allow_redirects=False, headers=headers or None, timeout=aiohttp.ClientTimeout(total=PICTURE_TIMEOUT_S)) as response:
             status = response.status
-            stream = response.content
-            body = b""
-            while True:
-                piece = await stream.read(65536)
-                if not piece:
-                    break
-                body += piece
-                if len(body) > MAX_PICTURE_BYTES:
-                    raise MirrorError("The mirror's picture was far bigger than expected, so it was ignored.")
+            body = await read_capped(response.content, MAX_PICTURE_BYTES)
+            if len(body) > MAX_PICTURE_BYTES:
+                raise MirrorError("The mirror's picture was far bigger than expected, so it was ignored.")
     except MirrorError:
         raise
     except TimeoutError:
@@ -223,7 +219,7 @@ async def upload(hass: HomeAssistant, endpoint: str, key: str | None, path: str,
         async with session.post(url, data=f if content is None else content, allow_redirects=False, headers={"Content-Type": kind, **key_headers},
                                 timeout=aiohttp.ClientTimeout(total=UPLOAD_TIMEOUT_S)) as response:
             status = response.status
-            body = await response.content.read(MAX_BYTES + 1)
+            body = await read_capped(response.content, MAX_BYTES)
     except TimeoutError:
         raise MirrorError(f"Sending {what} to the mirror took too long. Check that it is on and try again.") from None
     except (aiohttp.ClientError, OSError):

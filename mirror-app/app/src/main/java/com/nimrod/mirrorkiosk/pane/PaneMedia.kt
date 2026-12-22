@@ -181,7 +181,7 @@ object PaneMedia {
                     val size = maxOf(128, (spec.num("h") ?: 480.0).toInt())
                     thread(name = "pane-cover", isDaemon = true) {
                         val big = pictureUrl(host, eid, size, size)?.let { loadBitmap(it, size, size) }
-                        val small = pictureUrl(host, eid, 128, 128)?.let { loadBitmap(it, 128, 128) } ?: big
+                        val small = (pictureUrl(host, eid, 128, 128)?.let { loadBitmap(it, 128, 128) } ?: big)?.let { PaneGlow.halo(it) }
                         view.post { if (coverSrc == src) { cover = big; glow = small; shownKey = null; render(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone) } }
                     }
                 }
@@ -223,10 +223,15 @@ object PaneMedia {
                 val d = if (stack) fit(wide) else maxOf(40, minOf(h, Math.round((boxW * 0.6f - S * 1.1f) / wide)))
                 row.addView(dv, spaced(LinearLayout.LayoutParams(Math.round(d * wide), d)))
             } else if (big != null) {
-                val art = FrameLayout(ctx).apply { clipChildren = false }
+                val art = FrameLayout(ctx)
+                PaneGlow.open(box, row, art)
                 val r = S * 0.45f
-                val side = if (stack) Math.round(fit(1f) / 1.08f) else h        // stacked: room under it for the glow (scaled 1.15)
-                glow?.let { g -> art.addView(Cover(ctx, g, r).apply { alpha = 0.6f; scaleX = 1.15f; scaleY = 1.15f }, FrameLayout.LayoutParams(side, side)) }
+                val side = if (stack) Math.round(fit(1f) / 1.08f) else h        // stacked: room under it for the glow
+                glow?.let { g ->
+                    val wide = Math.round(side * PaneGlow.HALO)
+                    val out = (side - wide) / 2
+                    art.addView(Cover(ctx, g, 0f).apply { alpha = 0.6f }, FrameLayout.LayoutParams(wide, wide).apply { setMargins(out, out, out, out) })
+                }
                 art.addView(Cover(ctx, big, r), FrameLayout.LayoutParams(side, side))
                 row.addView(art, spaced(LinearLayout.LayoutParams(side, side)).apply { if (stack) bottomMargin = gap + Math.round(side * 0.08f) })
             }

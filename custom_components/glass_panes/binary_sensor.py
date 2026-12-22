@@ -89,7 +89,8 @@ class SomeoneThere(MirrorControl, BinarySensorEntity):
         self._read_at = self._manager.mirror_events.now()
         ok = problem is None and bool(result) and result.get("ok") is True
         self._attr_available = ok
-        self._present = bool(result.get("present")) if ok and result.get("running") else None
+        # the camera may be off or missing while the other presence sensor says someone is there: that counts on its own
+        self._present = bool(result.get("present")) if ok and (result.get("running") or result.get("external")) else None
         if ok and isinstance(result.get("external"), bool):
             # what the mirror holds against what the sensor says: only a difference is sent, so a quiet room costs nothing
             want = self._sensor_on(self._watched) if self._watched else False

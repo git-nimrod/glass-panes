@@ -416,6 +416,9 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
      */
     open class CssTextView(ctx: Context) : TextView(ctx) {
         private var lineBox = 0f
+        /** Empty px on every side for a glow in the text (PaneGlow.room). */
+        var glowRoom = 0
+            set(v) { field = v; setPadding(v, v, v, v) }
         init {
             includeFontPadding = false
         }
@@ -432,7 +435,7 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
         override fun onMeasure(widthSpec: Int, heightSpec: Int) {
             super.onMeasure(widthSpec, heightSpec)
             if (MeasureSpec.getMode(heightSpec) != MeasureSpec.EXACTLY && lineBox > 0f) {
-                setMeasuredDimension(measuredWidth, if (text.isEmpty()) 0 else Math.max(Math.round(lineCount * lineBox), lastGlyphBottom()))
+                setMeasuredDimension(measuredWidth, if (text.isEmpty()) 0 else glowRoom * 2 + Math.max(Math.round(lineCount * lineBox), lastGlyphBottom()))
             }
         }
 

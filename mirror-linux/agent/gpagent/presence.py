@@ -244,7 +244,7 @@ class Presence:
         now = self.now()
         with self.lock:
             self.last_frame_ms = now
-            if self.state in ("starting", "stalled"):
+            if self.state != "off":                   # after an error too: a picture means it works again, and the screen may dim again
                 self.state = "running"
             if now - self._last_look_ms < self.look_every_ms() - 20:      # -20 ms so a frame landing a hair early still counts
                 return
@@ -290,8 +290,9 @@ class Presence:
             self.start()
             if self.source is not None:
                 self._log("presence", "camera found")
-        if self.state == "running" and self.last_frame_ms and now - self.last_frame_ms > STALL_MS:
+        if self.state in ("running", "stalled") and self.last_frame_ms and now - self.last_frame_ms > STALL_MS and now >= self._next_camera_look_ms:
             self.state = "stalled"
+            self._next_camera_look_ms = now + 2 * STALL_MS          # still nothing after that: reopen it again
             self.camera_restarts += 1
             self._log("presence", "camera went quiet; reopening")
             if self.source:
@@ -404,10 +405,13 @@ class CameraSource:
     def _run_forever(self) -> None:
         wait = 5.0
         while not self._stop.is_set():
+            seen = self.presence.last_frame_ms
             try:
                 self.run()
             except Exception as e:                                     # noqa: BLE001
                 self.presence.state = "error: " + type(e).__name__
+            if self.presence.last_frame_ms != seen:
+                wait = 5.0                                             # it worked for a while: this is a new problem, not the old one
             if self._stop.wait(wait):
                 return
             wait = min(300.0, wait * 3)                                # 5 s, 15 s, 45 s ... up to 5 min, like Presence.kt
@@ -445,6 +449,12 @@ class OpenCvSource(CameraSource):
 
 class FfmpegSource(CameraSource):
     name = "ffmpeg"
+    _proc: subprocess.Popen | None = None
+
+    def stop(self) -> None:
+        super().stop()
+        if self._proc is not None:
+            self._proc.kill()              # a camera gone quiet leaves run() waiting for a picture for ever: this ends that wait
 
     def run(self) -> None:
         looks_per_s = max(0.0167, 1000 / self.presence.look_every_ms())
@@ -456,12 +466,13 @@ class FfmpegSource(CameraSource):
         cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "v4l2", "-input_format", fmt, "-video_size", "1920x1080",
                "-i", self.device, "-vf", f"fps={looks_per_s:.3f},scale={FINE_W}:{FINE_H}:flags=area,format=gray",
                "-f", "rawvideo", "-"]
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        proc = self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
             while not self._stop.is_set():
                 chunk = proc.stdout.read(FINE_CELLS) if proc.stdout else b""
                 if len(chunk) < FINE_CELLS:
-                    self.presence.state = "camera error"
+                    if not self._stop.is_set():
+                        self.presence.state = "camera error"
                     return
                 self.presence.on_fine(list(chunk))
         finally:

@@ -21,6 +21,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import groups as groups_lib
 from .const import LOGGER
+from .mirror import read_capped
 
 CATALOGUE_URL = "https://raw.githubusercontent.com/git-nimrod/glass-panes/main/shared-sets/catalogue.json"
 KEEP_S = 6 * 3600
@@ -44,7 +45,7 @@ class SharedSets:
         async with session.get(CATALOGUE_URL, timeout=aiohttp.ClientTimeout(total=TIMEOUT_S), headers={"User-Agent": USER_AGENT}) as reply:
             if reply.status != 200:
                 raise ValueError(f"the shared catalogue answered {reply.status}")
-            body = await reply.content.read(MAX_BYTES + 1)
+            body = await read_capped(reply.content, MAX_BYTES)
             if len(body) > MAX_BYTES:
                 raise ValueError("the shared catalogue is too big")
 

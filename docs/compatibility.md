@@ -12,6 +12,7 @@ Each integration release, and the mirror software published alongside it. A newe
 
 | Integration | Mirror app (2AO) | Linux kiosk (Mirror 1.1) | Mirror image |
 |---|---|---|---|
+| 1.4.3 | 1.4.3 | 0.1.7 | |
 | 1.4.2 | 1.4.2 | 0.1.7 | |
 | 1.4.1 | 1.4.1 | 0.1.7 | |
 | 1.4.0 | 1.4.0 | 0.1.7 | lemon glass VPY v1.4.1217 |
@@ -30,6 +31,7 @@ Each integration release, and the mirror software published alongside it. A newe
 
 | Mirror app version | What it adds | Needed for |
 |---|---|---|
+| 1.4.3 | **Weather fills in by itself** when the forecast wasn't ready as the pane opened. [Notes](release-notes/app-v1.4.3.md) | |
 | 1.4.2 | **Widgets that share a spot** are only built while their rule holds, and **Refresh a picture** fetches an image widget's picture again at once. [Notes](release-notes/app-v1.4.2.md) | Widgets that share a spot, Refresh a picture |
 | 1.4.1 | **The screen stays off** when switched off with the stock Swipe lock screen, every screen change reaches Home Assistant, and the mirror reports how far its clock is behind Home Assistant's. [Notes](release-notes/app-v1.4.1.md) | Clock behind Home Assistant sensor |
 | 1.4.0 | **Live updates** to Home Assistant, a network watchdog, Home Assistant's time after a power cut, every font weight drawn natively, walk-up fade, and memory pausing only when memory is really low. [Notes](release-notes/app-v1.4.0.md) | Live updates, walk-up fade, header key |
