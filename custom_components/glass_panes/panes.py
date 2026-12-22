@@ -19,6 +19,12 @@ CANVAS_HEIGHT = 1920
 # the two canvases a pane may have: tall (the panel stood up, as shipped) and wide (a mirror hung on its side)
 ORIENTATIONS = {"tall": (1080, 1920), "wide": (1920, 1080)}
 MAX_USER_PANES = 100
+# A pane may hold up to MAX_WIDGETS widgets (the schema's maxItems), but at most MAX_BUILT of them may be built at once. A widget that can
+# wait (deferrable_ids: its rule uses only entity, time and days conditions) is built only while its rule holds, so the alternatives that
+# share one spot (a rain radar on wet days, a commute map otherwise) only count once each is showing. Issue #64; app 1.4.2 and the player.
+MAX_WIDGETS = 128
+MAX_BUILT = 64
+_DEFER_KINDS = {"entity", "time", "days"}
 
 
 def canvas_size(pane: Any) -> tuple[int, int]:
@@ -136,7 +142,54 @@ def semantic_errors(pane: dict[str, Any]) -> list[str]:
     for wid in edges:
         visit(wid, [])
     errors.extend(rule_errors(widgets))
+    widget_list = [w for w in pane.get("widgets", []) if isinstance(w, dict)]
+    built = len(widget_list) - len(deferrable_ids(pane))
+    if built > MAX_BUILT:
+        errors.append(
+            f"{built} widgets are always built, more than {MAX_BUILT}. Only a widget whose show-when rule uses just entity, time and days "
+            f"conditions (fixed height, no flow, no other widget looking at it, and a pane that doesn't fade widgets) can wait to be built"
+        )
     return errors
+
+
+def deferrable_ids(pane: dict[str, Any]) -> set[str]:
+    """The widgets that wait to be built until their show-when rule holds (#64). Kept in step with the player's deferrableIds
+    (player/conditions.js) and the mirror app's PaneDefer.kt; a test runs the same cases through all three.
+
+    A widget can wait only when nothing needs it while it is off: its rule uses only entity, time and days conditions (presence fades
+    widgets in and out, and a fade needs the widget there); it has a fixed height and no flow; no other widget looks at it (has_content
+    and empty conditions, flow.after, flow.show_if); it isn't a whole-screen decoration; and the pane doesn't fade widgets."""
+    motion = pane.get("motion")
+    if isinstance(motion, dict) and motion.get("widgets") == "fade":
+        return set()
+    widgets = [w for w in pane.get("widgets", []) if isinstance(w, dict)]
+    watched: set[str] = set()
+    for widget in widgets:
+        flow = widget.get("flow") if isinstance(widget.get("flow"), dict) else {}
+        after = flow.get("after", [])
+        watched.update([after] if isinstance(after, str) else [a for a in after if isinstance(a, str)])
+        if isinstance(flow.get("show_if"), str):
+            watched.add(flow["show_if"])
+        for cond in _conditions(widget):
+            if cond.get("kind") in ("has_content", "empty") and isinstance(cond.get("widget"), str):
+                watched.add(cond["widget"])
+    out: set[str] = set()
+    for widget in widgets:
+        wid = widget.get("id")
+        if not isinstance(wid, str) or wid in watched or widget.get("auto_height") or widget.get("flow") is not None:
+            continue
+        if isinstance(widget.get("options"), dict) and widget["options"].get("whole_screen"):
+            continue
+        conds = _conditions(widget)
+        if conds and all(c.get("kind") in _DEFER_KINDS for c in conds):
+            out.add(wid)
+    return out
+
+
+def _conditions(widget: dict[str, Any]) -> list[dict[str, Any]]:
+    rule = widget.get("show_when")
+    conds = rule.get("conditions") if isinstance(rule, dict) else None
+    return [c for c in conds if isinstance(c, dict)] if isinstance(conds, list) else []
 
 
 # ------------------------------------------------------------------ "show when" rules

@@ -65,6 +65,22 @@ def origin_ok(origin: str, page_origin: str, local: bool) -> bool:
     return origin == "null"
 
 
+def same_site(origin: str, host_header: str) -> bool:
+    """The page that sent the request was served by this mirror itself, under the name the request used."""
+    return bool(origin) and bool(host_header.strip()) and origin.lower() == "http://" + host_header.strip().lower()
+
+
+def refuse_hub(*, host: str, origin: str, local: bool) -> tuple[int, str] | None:
+    """The hub's addresses (/hub, /glass_panes/, /api/: hub_web.py). They don't use the control key: the files are public and the
+    rest asks for a login. The Host rule is the same, and a web page may call only when this mirror served it (or, on the mirror
+    itself, when it is one of the agent's own screens), so no other site can act with a signed-in browser."""
+    if not host_ok(host):
+        return 403, "not allowed from this address name"
+    if origin and not (same_site(origin, host) or (local and own_origin(origin))):
+        return 403, "not allowed from this web page"
+    return None
+
+
 def local_needs_key(path: str, origin: str, page_origin: str) -> bool:
     if origin and origin == page_origin:
         return False

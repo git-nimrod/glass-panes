@@ -30,10 +30,13 @@ from typing import Any, Callable
 MAX_BYTES = 50 * 1024 * 1024        # a kiosk bundle is well under 1 MB; anything far bigger is not ours
 MIN_BYTES = 256
 MAX_FILES = 400
+MAX_FILES_FULL = 3000              # a full bundle also carries the player, the builder and their fonts and icons
 MAX_FILE_BYTES = 5 * 1024 * 1024
 _HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 _VERSION = re.compile(r"^(\d{1,4})\.(\d{1,4})\.(\d{1,4})\Z")
 _ALLOWED_TOP = ("agent/gpagent/", "system/")
+# A FULL bundle (a mirror without Home Assistant fetches it itself: hub_update.py) also carries what Home Assistant would serve.
+_ALLOWED_TOP_FULL = _ALLOWED_TOP + ("shared/glass_panes/", "hub/")
 _ALLOWED_FILES = ("VERSION",)
 
 
@@ -91,10 +94,11 @@ def read_bundle(bundle: bytes) -> tuple[bytes, bytes] | str:
     return payload, sig
 
 
-def payload_problem(tar: tarfile.TarFile) -> str | None:
+def payload_problem(tar: tarfile.TarFile, full: bool = False) -> str | None:
     """Only plain files and folders, only where the kiosk's files belong, within the size limits."""
     members = tar.getmembers()
-    if len(members) > MAX_FILES:
+    allowed = _ALLOWED_TOP_FULL if full else _ALLOWED_TOP
+    if len(members) > (MAX_FILES_FULL if full else MAX_FILES):
         return "the update has too many files"
     for m in members:
         name = m.name[2:] if m.name.startswith("./") else m.name
@@ -105,7 +109,7 @@ def payload_problem(tar: tarfile.TarFile) -> str | None:
             return "the update has a link or special file"
         if m.isfile() and m.size > MAX_FILE_BYTES:
             return "the update has a file that is far too big"
-        if m.isfile() and not (name in _ALLOWED_FILES or name.startswith(_ALLOWED_TOP)):
+        if m.isfile() and not (name in _ALLOWED_FILES or name.startswith(allowed)):
             return f"the update has a file where none belongs ({name[:60]})"
     if "VERSION" not in {m.name.lstrip("./") for m in members}:
         return "the update has no VERSION"
@@ -170,8 +174,9 @@ class Updater:
         self._log("update_failed", why)
         return why
 
-    def install(self, sha256: str, length: int, read: Callable[[int], bytes]) -> str | None:
-        """Receive, check and switch. None on success (the agent and kiosk restart a moment later), otherwise the reason."""
+    def install(self, sha256: str, length: int, read: Callable[[int], bytes], full: bool = False) -> str | None:
+        """Receive, check and switch. None on success (the agent and kiosk restart a moment later), otherwise the reason.
+        `full`: a bundle the mirror fetched itself, which may also carry the shared files (never set for a file sent over the network)."""
         if not self._lock.acquire(blocking=False):
             return "an update is already being installed"
         try:
@@ -199,14 +204,14 @@ class Updater:
             payload, sig = bundle
             if not verify_signature(self.key_file.read_bytes(), payload, sig):
                 return self._fail("the update is not signed with the Lemon Glass Panes release key")
-            return self._unpack_and_switch(payload)
+            return self._unpack_and_switch(payload, full)
         finally:
             self._lock.release()
 
-    def _unpack_and_switch(self, payload: bytes) -> str | None:
+    def _unpack_and_switch(self, payload: bytes, full: bool = False) -> str | None:
         try:
             with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as tar:
-                problem = payload_problem(tar)
+                problem = payload_problem(tar, full)
                 if problem:
                     return self._fail(problem)
                 version = tar.extractfile(next(m for m in tar.getmembers() if m.name.lstrip("./") == "VERSION"))  # type: ignore[arg-type]

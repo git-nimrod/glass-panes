@@ -129,6 +129,7 @@ function image(ctx) {
 // The picture of an image or camera entity (a Local File camera that an automation points at different files, a doorbell snapshot, a
 // weather radar image ...). The integration shrinks it to the widget's size first, so a large picture cannot overload the mirror.
 // A camera is asked again every `refresh_s` seconds (default 10); an image entity whenever its state changes (and every 5 minutes).
+// Either is also asked again at once when glass_panes.refresh_picture names it (the select's picture_revisions).
 function entityPicture(ctx) {
   const o = ctx.opts, entity = ctx.slots.entity;
   const w = Math.round(ctx.w || 1080), h = Math.round(ctx.h || 1080), isCamera = String(entity).startsWith('camera.');
@@ -150,6 +151,7 @@ function entityPicture(ctx) {
   const seconds = Number(o.refresh_s);
   const every = seconds > 0 ? Math.max(2, seconds) : isCamera ? 10 : 300;
   ctx.refresh(render, [entity], every * 1000);
+  if (ctx.onPicture) ctx.onPicture(entity, () => { if (ctx.alive()) render().catch(ctx.fail); });   // glass_panes.refresh_picture
 }
 
 // Which photos come next. Every photo once before any repeats (shuffled, or in file-name order), and a new round never starts with

@@ -19,11 +19,13 @@ import math
 import re
 from typing import Any
 
+from .panes import MAX_BUILT, deferrable_ids
+
 CANVAS_W = 1080             # a tall pane; a wide pane is 1920 x 1080 (canvas_size)
 CANVAS_H = 1920
 GRID = 40
 MIN_SIZE = 40
-MAX_WIDGETS = 64
+MAX_WIDGETS = 128           # panes.MAX_WIDGETS; of these at most panes.MAX_BUILT (64) may be always built, checked on save
 
 # the size and look a new widget starts with (x and y are chosen separately). Kept in step with DEFAULTS in panel/ops.js; a test checks it.
 DEFAULTS: dict[str, dict[str, Any]] = {
@@ -179,6 +181,11 @@ def _rules_list(value: Any) -> list[Any]:
     return copy.deepcopy(value)
 
 
+def _built_full(adding: int) -> str:
+    return (f"a pane can have at most {MAX_BUILT} widgets that are always built, and this adds {adding} more. Give some widgets a show-when "
+            "rule of entity, time or days conditions so they wait until it holds (see get_schema: deferral)")
+
+
 def add_group(pane: dict[str, Any], bindings: dict[str, Any], group: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
     """Drop a saved widget group into a pane: new ids (links between the group's widgets follow them), the first free spot that fits the
     whole group, and the group's bindings under the new ids. Returns (new pane, new bindings, the new widget ids)."""
@@ -187,6 +194,8 @@ def add_group(pane: dict[str, Any], bindings: dict[str, Any], group: dict[str, A
     items = copy.deepcopy(group["widgets"])
     if len(widgets) + len(items) > MAX_WIDGETS:
         raise OpError(f"a pane can hold at most {MAX_WIDGETS} widgets, and this group has {len(items)}")
+    if len(widgets) - len(deferrable_ids(out)) + len(items) > MAX_BUILT:
+        raise OpError(_built_full(len(items)))
     taken = list(widgets)
     mapping: dict[str, str] = {}
     for item in items:
@@ -246,6 +255,8 @@ def add_widget(
     widgets = out.setdefault("widgets", [])
     if len(widgets) >= MAX_WIDGETS:
         raise OpError(f"a pane can hold at most {MAX_WIDGETS} widgets")
+    if len(widgets) - len(deferrable_ids(out)) >= MAX_BUILT:
+        raise OpError(_built_full(1))
     start = DEFAULTS.get(widget_type) or registry[widget_type].get("defaults") or FALLBACK_DEFAULT   # a custom widget brings its own (custom_widgets.py)
     size = canvas_size(out)
     if (start["w"], start["h"]) == (CANVAS_W, CANVAS_H):      # a widget that starts filling the pane fills a wide one too

@@ -27,6 +27,21 @@ export function showSetup(s) {
   el.replaceChildren(...lines.map(([c, text]) => { const d = document.createElement('div'); d.className = c; d.textContent = text; return d; }));
 }
 
+// A mirror that runs without Home Assistant shows a sign-in code when a phone asks for one (the Linux kiosk's hub): only someone
+// standing at the mirror can read it. Small and low, so the pane stays in view.
+export function showCode(c) {
+  let el = document.getElementById('gp-code');
+  if (!c) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'gp-code';
+    el.style.cssText = 'position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:63;padding:28px 44px;border-radius:28px;background:rgba(0,0,0,.86);border:2px solid rgba(255,255,255,.2);color:#fff;text-align:center;font-family:system-ui,sans-serif';
+    const t = document.createElement('div'); t.style.cssText = 'font-size:30px;color:#bbb;margin-bottom:10px'; t.textContent = 'Sign-in code';
+    const n = document.createElement('div'); n.className = 'n'; n.style.cssText = 'font-size:120px;font-weight:200;letter-spacing:.08em;font-variant-numeric:tabular-nums;white-space:nowrap';
+    el.append(t, n); document.body.appendChild(el);
+  }
+  el.querySelector('.n').textContent = c;
+}
+
 let swiped = null;
 export function watchSign(appUrl) {
   let seq = null;                                 // the kiosk's number for the sign as last heard; null = a kiosk that does not wait
@@ -35,6 +50,7 @@ export function watchSign(appUrl) {
     .then((d) => {
       showMicSign(d && d.sign);
       showSetup(d && d.setup);
+      showCode(d && d.code);
       // a swipe the Linux kiosk saw since the last ask: a big arrow for a moment, as the Android app draws over the page
       if (d && swiped !== null && d.swipes > swiped) {
         const a = document.createElement('div');
@@ -47,6 +63,6 @@ export function watchSign(appUrl) {
       seq = d && Number.isInteger(d.seq) ? d.seq : null;
       setTimeout(tick, seq === null ? 1000 : 50);
     })
-    .catch((e) => { if (e.message !== 'no sign here') { seq = null; showMicSign('off'); showSetup(null); setTimeout(tick, 5000); } });
+    .catch((e) => { if (e.message !== 'no sign here') { seq = null; showMicSign('off'); showSetup(null); showCode(null); setTimeout(tick, 5000); } });
   tick();
 }

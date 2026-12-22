@@ -152,6 +152,7 @@ async function followEntity() {
       try { await showPane(id); } catch (e) { logError('follow', e); }
     }
     if (id && id === current) shown = rev;
+    renderer.setPictures(at.picture_revisions);
     if (ov || renderer.overlay) (await import('./camera.js')).setOverlay(renderer, ov);
   };
   client.track([cfg.follow]);
@@ -198,7 +199,7 @@ async function main() {
     else bindingsFile = await client.bindings();
     if (!cfg.bindings && bindingsFile === null) throw new Error('could not read the bindings from Home Assistant yet');
   }
-  renderer = new PaneRenderer({ stage, client, time, assetBase: cfg.assetBase, kiosk: cfg.kiosk, appUrl: cfg.appUrl, debug: cfg.debug, onError: logError });
+  renderer = new PaneRenderer({ stage, client, time, assetBase: cfg.assetBase, kiosk: cfg.kiosk, appUrl: cfg.appUrl, debug: cfg.debug, defer: true, onError: logError });
   // tell the widgets watching an entity when it changes (null = reconnected, so refresh everything)
   client.onChange((id) => renderer.notify(id));
   client.connect();

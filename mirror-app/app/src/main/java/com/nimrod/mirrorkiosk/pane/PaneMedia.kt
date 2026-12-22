@@ -1,6 +1,5 @@
 package com.nimrod.mirrorkiosk.pane
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -125,28 +124,24 @@ object PaneMedia {
         }
     }
 
-    /** The player's .gp-eq: four 4 px bars rising and falling (1 s each, offset), or resting low while paused. */
-    class Eq(ctx: Context, private val color: Int, private val paused: Boolean) : View(ctx) {
+    /**
+     * The player's .gp-eq: four 4 px bars rising and falling (1 s each, offset), or resting low while paused. They move 10 times a
+     * second (EqBars), not with every screen frame: these few pixels kept the whole pane drawing at 59 frames a second for as long as
+     * anything played, about a third of a processor core on the tested mirror (Dec 21, 2026). The next step is asked for from inside
+     * onDraw, so a hidden pane, a screen that is off and the Still update style cost nothing.
+     */
+    class Eq(ctx: Context, private val host: PaneView, private val color: Int, private val paused: Boolean) : View(ctx) {
         private val p = Paint().apply { this.color = this@Eq.color }
-        private val delays = floatArrayOf(0f, -0.3f, -0.6f, -0.15f)
-        private var t = 0f
-        private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1000; repeatCount = ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener { t = it.animatedValue as Float; invalidate() }
-        }
-        override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!paused) anim.start() }
-        override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
+        private var step = 0L
         override fun onDraw(c: Canvas) {
+            val moving = !paused && !host.isStill
+            val now = android.os.SystemClock.uptimeMillis()
+            if (moving) step = now / EqBars.STEP_MS
             for (i in 0 until 4) {
-                val scale = if (paused) 0.25f else {
-                    var x = (t - delays[i]) % 1f; if (x < 0) x += 1f
-                    // ease-in-out between .25 (0%, 100%) and 1 (50%)
-                    val u = if (x < 0.5f) x * 2 else (1 - x) * 2
-                    0.25f + 0.75f * (u * u * (3 - 2 * u))
-                }
-                val bh = height * scale
+                val bh = height * (if (paused) EqBars.REST else EqBars.level(step, i))
                 c.drawRect(i * 7f, height - bh, i * 7f + 4f, height.toFloat(), p)
             }
+            if (moving) postInvalidateDelayed(EqBars.STEP_MS - now % EqBars.STEP_MS)
         }
     }
 
@@ -244,7 +239,7 @@ object PaneMedia {
             val srcSize = maxOf(11f, Math.round(S * 0.55f).toFloat())
             val extra = PaneLook.extra(host.theme)
             val srcRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = if (stack) Gravity.CENTER else Gravity.CENTER_VERTICAL }
-            if (!disc) srcRow.addView(Eq(ctx, color("accent"), jsString(p["state"]) == "paused"), LinearLayout.LayoutParams(25, Math.round(srcSize * 0.9f)).apply { rightMargin = Math.round(srcSize * 0.8f) })
+            if (!disc) srcRow.addView(Eq(ctx, host, color("accent"), jsString(p["state"]) == "paused"), LinearLayout.LayoutParams(25, Math.round(srcSize * 0.9f)).apply { rightMargin = Math.round(srcSize * 0.8f) })
             val words = listOfNotNull(a.str("friendly_name"), a.str("app_name"), if (jsString(p["state"]) == "paused") "paused" else null).filter { it.isNotEmpty() }.joinToString(" · ")
             srcRow.addView(PaneWidgets.text(ctx, host, style, srcSize, extra.getValue("src"), 1.2f, textAlign, spacingEm = 0.14f, upper = true).apply { text = words })
             info.addView(srcRow, LinearLayout.LayoutParams(if (stack) LP_FILL else LP_WRAP, LP_WRAP).apply { topMargin = Math.round(srcSize * 0.5f) })
@@ -260,6 +255,8 @@ object PaneMedia {
      * player.css .gp-np-vinyl / .gp-np-cd, drawn on a canvas: the record (grooves, sheen, the album art or an accent label, the hole)
      * spinning once every 8 s while a song plays, the tonearm swinging onto it (1.4 s); or the CD (silver, a rainbow sheen, a printed
      * face when there is art, sliding out of its case) spinning every 6 s. Paused: the disc stands at its start, the arm lifts off.
+     * The disc is drawn once into a picture ([disc]) and only that picture turns, about 30 times a second: its grooves, sheen and
+     * round cut-outs were all drawn again for every screen frame before.
      */
     class DiscView(ctx: Context, private val host: PaneView, private val cd: Boolean, private val art: Bitmap?, private val withCase: Boolean, private val accent: Int) : View(ctx) {
         var playing = false
@@ -285,6 +282,58 @@ object PaneMedia {
             val ox = if (withCase) d * 0.5f else 0f; val oy = if (withCase) d * 0.05f else 0f
             val cx = ox + size / 2; val cy = oy + size / 2; val R = size / 2
             c.save(); c.rotate((spin % 360).toFloat(), cx, cy)
+            val pic = disc(size)
+            if (pic != null) { p.shader = null; p.alpha = 255; c.drawBitmap(pic, cx - pic.width / 2f, cy - pic.height / 2f, p) } else drawDisc(c, cx, cy, R, size)
+            c.restore()
+            if (withCase && art != null) {
+                val box = RectF(0f, 0f, d, d)
+                c.save(); c.clipRect(box)
+                p.color = 0xFF1A1A1A.toInt(); c.drawRect(box, p)
+                val sc = maxOf(d / art.width, d / art.height)
+                c.save(); c.translate((d - art.width * sc) / 2, (d - art.height * sc) / 2); c.scale(sc, sc); c.drawBitmap(art, 0f, 0f, p); c.restore()
+                p.shader = android.graphics.LinearGradient(0f, 0f, d * 0.05f, 0f, intArrayOf(0x8C000000.toInt(), 0x1F000000, 0x38FFFFFF), floatArrayOf(0f, 0.7f, 1f), android.graphics.Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, d * 0.05f, d, p)
+                val a = Math.toRadians(115.0 - 90); val gx = (Math.cos(a) * d).toFloat(); val gy = (Math.sin(a) * d).toFloat()
+                p.shader = android.graphics.LinearGradient(d / 2 - gx / 2, d / 2 - gy / 2, d / 2 + gx / 2, d / 2 + gy / 2, intArrayOf(0x33FFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x1AFFFFFF),
+                    floatArrayOf(0f, 0.32f, 0.7f, 1f), android.graphics.Shader.TileMode.CLAMP)
+                c.drawRect(box, p); p.shader = null
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1f; p.color = 0x47FFFFFF; c.drawRoundRect(RectF(0.5f, 0.5f, d - 0.5f, d - 0.5f), 2f, 2f, p); p.style = Paint.Style.FILL
+                c.restore()
+            }
+            if (!cd) {
+                val px = 1.15f * d; val py = 0.1f * d
+                p.color = 0xFF5B5B5B.toInt(); c.drawCircle(px, py, 0.07f * d, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = 0xFF8A8A8A.toInt(); c.drawCircle(px, py, 0.07f * d - 1f, p); p.style = Paint.Style.FILL
+                val ang = armAngle()
+                c.save(); c.rotate(ang, px, py)
+                val aw = 0.05f * d; val ah = 0.64f * d; val l = px - aw / 2
+                p.shader = android.graphics.LinearGradient(l, 0f, l + aw, 0f, intArrayOf(0xFF8D8D8D.toInt(), 0xFFD6D6D6.toInt(), 0xFF7A7A7A.toInt()), floatArrayOf(0f, 0.45f, 1f), android.graphics.Shader.TileMode.CLAMP)
+                c.drawRoundRect(RectF(l, py, l + aw, py + ah), 0.03f * d, 0.03f * d, p); p.shader = null
+                val hl = l - 0.025f * d; val hb = py + ah + 0.05f * d
+                val head = RectF(hl, hb - 0.13f * d, hl + 0.1f * d, hb)
+                p.color = 0xFF2C2C2C.toInt(); c.drawRoundRect(head, 0.02f * d, 0.02f * d, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = 0xFF8A8A8A.toInt()
+                c.drawRoundRect(RectF(head.left + 1, head.top + 1, head.right - 1, head.bottom - 1), 0.02f * d, 0.02f * d, p); p.style = Paint.Style.FILL
+                c.restore()
+                if (ang != armTarget()) postInvalidateOnAnimation()
+            }
+            if (moving) postInvalidateDelayed(25)                          // lands on about 30 a second (PaneFun.Animated)
+        }
+
+        private var pic: Bitmap? = null
+        private var picSize = -1f
+
+        /** The disc standing at its start, drawn once for this [size] (2 px of room around it for its soft edge); null: no memory for it. */
+        private fun disc(size: Float): Bitmap? {
+            if (size == picSize) return pic
+            picSize = size; pic = null
+            val side = Math.ceil(size.toDouble()).toInt() + 4
+            if (size <= 0f) return null
+            pic = try { Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also { drawDisc(Canvas(it), side / 2f, side / 2f, size / 2, size) } } catch (e: OutOfMemoryError) { null }
+            return pic
+        }
+
+        private fun drawDisc(c: Canvas, cx: Float, cy: Float, R: Float, size: Float) {
             c.save(); c.clipPath(Path().apply { addCircle(cx, cy, R, Path.Direction.CW) })
             p.shader = null; p.style = Paint.Style.FILL
             if (!cd) {
@@ -318,40 +367,7 @@ object PaneMedia {
                     floatArrayOf(0f, 0.27f, 0.28f, 0.33f, 0.34f, 1f), android.graphics.Shader.TileMode.CLAMP)
                 c.drawCircle(cx, cy, hr, p); p.shader = null
             }
-            c.restore(); c.restore()
-            if (withCase && art != null) {
-                val box = RectF(0f, 0f, d, d)
-                c.save(); c.clipRect(box)
-                p.color = 0xFF1A1A1A.toInt(); c.drawRect(box, p)
-                val sc = maxOf(d / art.width, d / art.height)
-                c.save(); c.translate((d - art.width * sc) / 2, (d - art.height * sc) / 2); c.scale(sc, sc); c.drawBitmap(art, 0f, 0f, p); c.restore()
-                p.shader = android.graphics.LinearGradient(0f, 0f, d * 0.05f, 0f, intArrayOf(0x8C000000.toInt(), 0x1F000000, 0x38FFFFFF), floatArrayOf(0f, 0.7f, 1f), android.graphics.Shader.TileMode.CLAMP)
-                c.drawRect(0f, 0f, d * 0.05f, d, p)
-                val a = Math.toRadians(115.0 - 90); val gx = (Math.cos(a) * d).toFloat(); val gy = (Math.sin(a) * d).toFloat()
-                p.shader = android.graphics.LinearGradient(d / 2 - gx / 2, d / 2 - gy / 2, d / 2 + gx / 2, d / 2 + gy / 2, intArrayOf(0x33FFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x1AFFFFFF),
-                    floatArrayOf(0f, 0.32f, 0.7f, 1f), android.graphics.Shader.TileMode.CLAMP)
-                c.drawRect(box, p); p.shader = null
-                p.style = Paint.Style.STROKE; p.strokeWidth = 1f; p.color = 0x47FFFFFF; c.drawRoundRect(RectF(0.5f, 0.5f, d - 0.5f, d - 0.5f), 2f, 2f, p); p.style = Paint.Style.FILL
-                c.restore()
-            }
-            if (!cd) {
-                val px = 1.15f * d; val py = 0.1f * d
-                p.color = 0xFF5B5B5B.toInt(); c.drawCircle(px, py, 0.07f * d, p)
-                p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = 0xFF8A8A8A.toInt(); c.drawCircle(px, py, 0.07f * d - 1f, p); p.style = Paint.Style.FILL
-                val ang = armAngle()
-                c.save(); c.rotate(ang, px, py)
-                val aw = 0.05f * d; val ah = 0.64f * d; val l = px - aw / 2
-                p.shader = android.graphics.LinearGradient(l, 0f, l + aw, 0f, intArrayOf(0xFF8D8D8D.toInt(), 0xFFD6D6D6.toInt(), 0xFF7A7A7A.toInt()), floatArrayOf(0f, 0.45f, 1f), android.graphics.Shader.TileMode.CLAMP)
-                c.drawRoundRect(RectF(l, py, l + aw, py + ah), 0.03f * d, 0.03f * d, p); p.shader = null
-                val hl = l - 0.025f * d; val hb = py + ah + 0.05f * d
-                val head = RectF(hl, hb - 0.13f * d, hl + 0.1f * d, hb)
-                p.color = 0xFF2C2C2C.toInt(); c.drawRoundRect(head, 0.02f * d, 0.02f * d, p)
-                p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = 0xFF8A8A8A.toInt()
-                c.drawRoundRect(RectF(head.left + 1, head.top + 1, head.right - 1, head.bottom - 1), 0.02f * d, 0.02f * d, p); p.style = Paint.Style.FILL
-                c.restore()
-                if (ang != armTarget()) postInvalidateOnAnimation()
-            }
-            if (moving) postInvalidateOnAnimation()
+            c.restore()
         }
 
         /** The label (or the printed face): the art cut to a circle, else a plain colour. */
@@ -372,6 +388,7 @@ object PaneMedia {
     class EntityPicture(spec: Map<String, Any?>, ctx: Context, host: PaneView) : PaneWidgets.Base(spec, android.widget.ImageView(ctx), host) {
         private val iv = view as android.widget.ImageView
         private var lastState: Any? = null
+        private var lastRev: Any? = null
         private var nextAt = 0L
         private var busy = false
 
@@ -384,6 +401,8 @@ object PaneMedia {
             val seconds = opts.num("refresh_s") ?: 0.0
             val every = (if (seconds > 0) maxOf(2.0, seconds) else if (camera) 10.0 else 300.0) * 1000
             if (st != lastState) { lastState = st; nextAt = 0L }
+            val rev = host.io.pictureRevision(entity)                 // glass_panes.refresh_picture asked for it again
+            if (rev != lastRev) { lastRev = rev; nextAt = 0L }
             if (busy || now < nextAt) return
             busy = true; nextAt = now + every.toLong()
             val w = width; val h = (spec.num("h") ?: 1080.0).toInt()
@@ -393,6 +412,19 @@ object PaneMedia {
             }
         }
     }
+}
+
+/** The heights of the four playing bars (player.css gp-eq has the same ten steps; plain numbers, so it is unit tested). */
+object EqBars {
+    /** One step of the bars: ten a second. */
+    const val STEP_MS = 100L
+    const val REST = 0.25f
+    // a quarter to full height and back over ten steps, eased (3u^2 - 2u^3) at both ends
+    private val RISE = FloatArray(10) { val u = (if (it <= 5) it else 10 - it) / 5f; REST + (1 - REST) * (u * u * (3 - 2 * u)) }
+    private val AHEAD = intArrayOf(0, 3, 6, 2)
+
+    /** The height (0 to 1) of [bar] (0 to 3) at [step]. */
+    fun level(step: Long, bar: Int): Float = RISE[((step + AHEAD[bar]) % 10).toInt()]
 }
 
 /** The sizes a picture is shrunk through on its way to a goal size (PaneMedia.smoothScale; plain numbers, so it is unit tested). */

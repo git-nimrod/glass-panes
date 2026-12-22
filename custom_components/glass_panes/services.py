@@ -27,6 +27,7 @@ SERVICE_SHOW_PANE = "show_pane"
 SERVICE_STEP_PANE = "step_pane"
 SERVICE_SHOW_CAMERA = "show_camera"
 SERVICE_HIDE_CAMERA = "hide_camera"
+SERVICE_REFRESH_PICTURE = "refresh_picture"
 SERVICE_SET_BINDINGS = "set_bindings"
 SERVICE_GET_BINDINGS = "get_bindings"
 SERVICE_SAVE_DISPLAY = "save_display"
@@ -53,7 +54,7 @@ SERVICE_ROLLBACK_MIRROR_APP = "rollback_mirror_app"
 SERVICE_SET_MIRROR_BRIGHTNESS = "set_mirror_brightness"
 SERVICE_MEASURE_PRESENCE_COST = "measure_presence_cost"
 MIRROR_SERVICES = (SERVICE_GET_MIRROR_STATUS, SERVICE_GET_MIRROR_LOG, SERVICE_SET_MIRROR_PRESENCE, SERVICE_TUNE_MIRROR_PRESENCE, SERVICE_SET_MIRROR_SWIPES, SERVICE_SET_MIRROR_BRIGHTNESS, SERVICE_MEASURE_PRESENCE_COST)
-ALL = MIRROR_SERVICES + tuple(t.name for t in draft_tools.TOOLS) + (SERVICE_SET_PANE_BINDINGS, SERVICE_LIST_MEDIA, SERVICE_GET_SCHEMA, SERVICE_RELOAD_WIDGETS, SERVICE_LIST_PANES, SERVICE_GET_PANE, SERVICE_CREATE_PANE, SERVICE_SAVE_PANE, SERVICE_DELETE_PANE, SERVICE_SHOW_PANE, SERVICE_SHOW_CAMERA, SERVICE_HIDE_CAMERA, SERVICE_SET_BINDINGS, SERVICE_GET_BINDINGS, SERVICE_SAVE_DISPLAY, SERVICE_DELETE_DISPLAY)
+ALL = MIRROR_SERVICES + tuple(t.name for t in draft_tools.TOOLS) + (SERVICE_SET_PANE_BINDINGS, SERVICE_LIST_MEDIA, SERVICE_GET_SCHEMA, SERVICE_RELOAD_WIDGETS, SERVICE_LIST_PANES, SERVICE_GET_PANE, SERVICE_CREATE_PANE, SERVICE_SAVE_PANE, SERVICE_DELETE_PANE, SERVICE_SHOW_PANE, SERVICE_SHOW_CAMERA, SERVICE_HIDE_CAMERA, SERVICE_REFRESH_PICTURE, SERVICE_SET_BINDINGS, SERVICE_GET_BINDINGS, SERVICE_SAVE_DISPLAY, SERVICE_DELETE_DISPLAY)
 
 
 def _load_fonts() -> list[dict]:
@@ -99,6 +100,8 @@ def schema_for_agents(manager: Manager) -> dict:
             "Anime-inspired looks (our own drawings): petals (falling cherry-blossom petals; palette, motion fall|still, speed), sparkles shape kira, message look bubble|thought (tail, bubble_color), weather icon chibi.",
             "Motion: the mirror lags when a lot moves at once. Keep a pane's moving widgets under 5: sparkles 2 (3 with whole_screen), petals 2 (still petals 0), weather_particles 2, clock style flip 1 (2 with show_seconds), date cards, art_pond, radar animating, slideshow with fade, now_playing vinyl and a photo_background 1 each. The builder warns at 5 or more.",
             "Camera popping up over a pane (doorbell, motion): do not edit the pane. Call glass_panes.show_camera (display, entity camera.*, seconds, corner top_left|top_right|bottom_left|bottom_right, size small|medium|large); it goes away by itself, or glass_panes.hide_camera. To fill the screen with a camera instead, switch to a pane that has a camera widget.",
+            "A picture a script redraws (a Local File camera, a generated chart) keeps its entity's state, so an image widget showing it only fetches it again every refresh_s. Call glass_panes.refresh_picture (entity_id: one id or a list, optional display) right after redrawing it and the mirrors fetch it at once (app 1.4.2 or later); refresh_s can then stay long.",
+            "Widgets that share one spot (a rain radar on wet days, a commute map otherwise): give each a show_when of entity, time and days conditions only, a fixed height and no flow, and nothing else looking at it (has_content, empty, flow.after), on a pane without motion.widgets fade. Such a widget is built only while its rule holds, so it doesn't count toward the 64 widgets a pane may have built at once (a pane holds up to 128). Needs app 1.4.2; an older app builds them all.",
             "Sticky notes: todo_list with look sticky (note_color mixed|yellow|pink|blue|green|orange, max_items). The notes are the bound Home Assistant to-do list, so add or tick off notes with HA's own todo.add_item / todo.update_item (status completed), never by editing the pane. An empty list shows nothing.",
             "flights (Planes overhead) shows planes near home from a flight-tracking integration the person installed from HACS: bind slots.entities to FlightRadar24's sensor.flightradar24_current_in_area, or to Flights Above's Flights overhead sensor plus its Flight 1..n sensors; options look overhead|radar|board, units km|mi, max_flights, labels, radius_km, empty_text.",
             "ha_card shows ONE Lovelace card the person already uses (built-in or HACS: Mushroom, mini-graph-card, button-card...): options.card is the card config object with a type, exactly as in their dashboard; copy the button_card_templates / decluttering_templates it uses into options.templates. Prefer it over composing a look from scratch when they already have a card. It shows once a person has pressed Set up cards in the builder (the glass-panes-cards dashboard).",
@@ -188,6 +191,12 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
         if display not in manager.display_store.displays:
             raise ServiceValidationError(f"there is no display '{display}'")
         await manager.hide_camera(display)
+
+    async def refresh_picture(call: ServiceCall) -> None:
+        display = call.data.get("display")
+        problem = manager.refresh_picture(call.data.get("entity_id"), display_id_of(display) if display else None)
+        if problem:
+            raise ServiceValidationError(problem)
 
     async def set_bindings(call: ServiceCall) -> None:
         await _require_admin(hass, call)
@@ -375,6 +384,7 @@ def async_register_services(hass: HomeAssistant, manager: Manager) -> None:
     reg(DOMAIN, SERVICE_STEP_PANE, step_pane, supports_response=SupportsResponse.OPTIONAL)
     reg(DOMAIN, SERVICE_SHOW_CAMERA, show_camera)
     reg(DOMAIN, SERVICE_HIDE_CAMERA, hide_camera)
+    reg(DOMAIN, SERVICE_REFRESH_PICTURE, refresh_picture)
     reg(DOMAIN, SERVICE_SET_BINDINGS, set_bindings)
     reg(DOMAIN, SERVICE_GET_BINDINGS, get_bindings, supports_response=SupportsResponse.ONLY)
     reg(DOMAIN, SERVICE_SAVE_DISPLAY, save_display, supports_response=SupportsResponse.OPTIONAL)

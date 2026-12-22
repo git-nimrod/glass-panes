@@ -102,10 +102,12 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor
 .gp-np-info { min-width: 0; flex: 1; line-height: 1.2; }
 .gp-np-src { margin-top: .5em; color: var(--gp-src); letter-spacing: .14em; text-transform: uppercase; display: flex; align-items: center; }
 .gp-eq { display: inline-flex; align-items: flex-end; height: .9em; margin-right: .8em; }
-.gp-eq i { display: block; width: 4px; margin-right: 3px; background: var(--gp-accent); height: 100%; transform-origin: bottom; animation: gp-eq 1s ease-in-out infinite; }
-.gp-eq i:nth-child(2) { animation-delay: -.3s; } .gp-eq i:nth-child(3) { animation-delay: -.6s; } .gp-eq i:nth-child(4) { animation-delay: -.15s; }
+.gp-eq i { display: block; width: 4px; margin-right: 3px; background: var(--gp-accent); height: 100%; transform-origin: bottom; animation: gp-eq 1s step-end infinite; }
+.gp-eq i:nth-child(2) { animation-delay: -.3s; } .gp-eq i:nth-child(3) { animation-delay: -.6s; } .gp-eq i:nth-child(4) { animation-delay: -.2s; }
 .gp-eq.paused i { animation: none; transform: scaleY(.25); }
-@keyframes gp-eq { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+/* ten steps a second, not every screen frame: the bars alone kept the whole screen redrawing (PaneMedia.EqBars has the same steps) */
+@keyframes gp-eq { 0%, 100% { transform: scaleY(.25); } 10%, 90% { transform: scaleY(.328); } 20%, 80% { transform: scaleY(.514); }
+  30%, 70% { transform: scaleY(.736); } 40%, 60% { transform: scaleY(.922); } 50% { transform: scaleY(1); } }
 
 /* now playing: vinyl record and CD (style: "vinyl" / "cd").
    Drawn with CSS only: no picture files, nothing loaded from the internet except the album art itself.
@@ -154,13 +156,14 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor
 .gp-arm-bar { position: absolute; inset: 0; border-radius: calc(var(--d) * .03); background: linear-gradient(90deg, #8d8d8d, #d6d6d6 45%, #7a7a7a); }
 .gp-arm-head { position: absolute; left: calc(var(--d) * -.025); bottom: calc(var(--d) * -.05); width: calc(var(--d) * .1); height: calc(var(--d) * .13); border-radius: calc(var(--d) * .02); background: #2c2c2c; border: 2px solid #8a8a8a; box-sizing: border-box; }
 /* burn-in saver (option burn_in_saver): the whole Now playing block drifts about 6 px around a small square, one lap in 40 minutes.
-   Far too slow to see, but the pixels under the text and the art keep changing. transform only, one layer, no JS. */
-.gp-drift { animation: gp-drift 2400s linear infinite; will-change: transform; }
+   Far too slow to see, but the pixels under the text and the art keep changing. transform only, one layer, no JS.
+   steps(120): each quarter lap moves in 120 steps, one every 5 s (as the app does); linear redrew the whole screen every frame. */
+.gp-drift { animation: gp-drift 2400s steps(120) infinite; will-change: transform; }
 @keyframes gp-drift { 0% { transform: translate(0, 0); } 25% { transform: translate(6px, 0); } 50% { transform: translate(6px, 6px); } 75% { transform: translate(0, 6px); } 100% { transform: translate(0, 0); } }
 /* people who ask their display for less movement get a still record, and the arm just appears in place */
 /* pane.burn_in_saver: the whole stage wanders 6 px, one lap every 40 minutes. The `translate` property, not `transform`,
-   because the player scales the stage with transform. One layer, no JS. */
-.gp-stage.gp-pane-drift { animation: gp-pane-drift 2400s linear infinite; }
+   because the player scales the stage with transform. One layer, no JS, one step every 5 s (gp-drift above). */
+.gp-stage.gp-pane-drift { animation: gp-pane-drift 2400s steps(120) infinite; }
 @keyframes gp-pane-drift { 0% { translate: 0 0; } 25% { translate: 6px 0; } 50% { translate: 6px 6px; } 75% { translate: 0 6px; } 100% { translate: 0 0; } }
 
 /* pane.motion.widgets "fade": a widget switched on or off by its show-when rule fades over .6 s instead of popping.

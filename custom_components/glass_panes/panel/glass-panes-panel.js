@@ -112,6 +112,10 @@ const SWATCHES = [['', 'Default'], ['dim', 'Dim'], ['accent', 'Accent'], ['good'
 const BASE_TONES = { fg: '#f2f2f2', dim: '#8a8a8a', faint: '#5f5f5f', accent: '#6fb4ff', warn: '#ffb347', good: '#5fd38d', bad: '#ff6b6b' };
 
 // the Add panel's Widgets tab: [id, chip label]; widgetGroup() puts each widget type in one
+// Widgets that only Home Assistant can feed (lights, people, players, its dashboards and cards ...): a mirror set up without it leaves them out of Add.
+const NEEDS_HA = new Set(['camera', 'now_playing', 'people', 'lights_summary', 'flights', 'ha_dashboard', 'ha_card']);
+const SOLO_NEEDS = { weather: 'Needs a place for the weather: the mirror’s Settings, Weather and calendars.', calendar_agenda: 'Needs a calendar link: the mirror’s Settings, Weather and calendars.',
+  todo_list: 'Needs a list: the mirror’s Settings, To-do lists.', news: 'Needs a news feed: the mirror’s Settings, Weather and calendars.', sports: 'Needs a team to follow: the mirror’s Settings, Sports teams.' };
 const WIDGET_GROUPS = [['all', 'All'], ['words', 'Time & words'], ['home', 'Your home'], ['media', 'Pictures & music'], ['fun', 'Sports & news'], ['sky', 'Sky & stars'], ['decorations', 'Decorations'], ['custom', 'Custom']];
 const GROUP_OF = { clock: 'words', date: 'words', countdown: 'words', text: 'words', message: 'words', divider: 'words', icon: 'words',
   image: 'media', slideshow: 'media', video: 'media', now_playing: 'media', sports: 'fun', news: 'fun', rss: 'fun' };
@@ -488,10 +492,10 @@ class GlassPanesPanel extends HTMLElement {
       return;
     }
     // three ways to start: blank, a copy of a pane, or one of this Home Assistant's own dashboards filling the pane
-    const mode = this.state.newFrom || 'blank';
+    const mode = this._solo && this.state.newFrom === 'dash' ? 'blank' : this.state.newFrom || 'blank';
     const name = h('input', { class: 'field', 'data-field': 'newpane-name', placeholder: 'Pane name, e.g. Movie night', maxlength: 80, required: true,
       onInput: () => { name.dataset.typed = '1'; } });
-    const ways = h('div', { class: 'seg newfrom' }, [['blank', 'Blank'], ['copy', 'A copy'], ['dash', 'A dashboard']].map(([k, t]) =>
+    const ways = h('div', { class: 'seg newfrom' }, [['blank', 'Blank'], ['copy', 'A copy'], ...(this._solo ? [] : [['dash', 'A dashboard']])].map(([k, t]) =>
       h('button', { type: 'button', class: k === mode ? 'on' : '', 'data-from': k, text: t, onClick: () => { this.state.newFrom = k; this._renderRail(true); } })));
     const form = h('form', { class: 'card newpane' }, h('label', { class: 'lbl', style: 'margin-top:0', text: 'Start from' }), ways);
     // its shape: tall, or wide for a mirror hung on its side. It starts out matching your mirrors (a copy keeps the shape it copies)
@@ -1741,6 +1745,7 @@ class GlassPanesPanel extends HTMLElement {
   _addWidget(type, label, entityId, slot, kind) {
     const pane = clone(this.edit.pane), bindings = clone(this.edit.bindings);
     const made = ops.newWidget(type, label, pane.widgets.map((w) => ({ ...w, ...this._rectOf(w) })), entityId, slot, kind, this._grid());   // where widgets are drawn: flowed ones keep stale numbers
+    if (type === 'slideshow' && this._solo) made.widget.options = { ...(made.widget.options || {}), folder: 'uploads' };      // a mirror without Home Assistant shows its uploaded pictures
     pane.widgets.push(made.widget);
     if (hasBinding(made.binding)) bindings[made.widget.id] = made.binding;
     this.edit.selected = [made.widget.id];
@@ -1861,7 +1866,8 @@ class GlassPanesPanel extends HTMLElement {
       const folder = (w.options || {}).folder || '';
       const input = h('input', { class: 'field', type: 'text', value: folder, placeholder: 'photos/family', maxlength: 240, spellcheck: false,
         onChange: (ev) => { const v = ev.target.value.trim(); this._patch(w.id, (x) => { x.options = { ...(x.options || {}) }; if (v) x.options.folder = v; else delete x.options.folder; }); } });
-      box.append(h('label', { class: 'lbl', text: 'Photo folder' }), input,
+      if (this._solo) box.append(this._photosPicker());        // without Home Assistant there are no media folders: the slideshow shows what was uploaded
+      else box.append(h('label', { class: 'lbl', text: 'Photo folder' }), input,
         h('div', { class: 'hint', text: 'A folder in your Home Assistant media (network storage shows under /media). Full-size photos are fine.' }));
     }
     if (w.type === 'ha_card') this._haCardEditor(box, w);
@@ -2186,12 +2192,15 @@ class GlassPanesPanel extends HTMLElement {
     const warnings = ops.mediaWarnings(await this._measureMedia(file).catch(() => ({})));
     if (warnings.length && !confirm('A heads-up about ' + file.name + ':\n\n• ' + warnings.join('\n\n• ') + '\n\nUpload it anyway?')) return null;
     try {
-      if (!this._hass.fetchWithAuth) throw new Error('This version of Home Assistant cannot upload from here');
+      if (!this._hass.fetchWithAuth) throw new Error('Uploading is not available here');
       this.toast('Uploading ' + file.name + '…');
       const form = new FormData();
       form.append('file', file);
       const response = await this._hass.fetchWithAuth('/api/file_upload', { method: 'POST', body: form });
-      if (!response.ok) throw new Error(response.status === 413 ? 'That file is too big (the limit is 100 MB)' : 'The upload failed (' + response.status + ')');
+      if (!response.ok) {
+        const said = this._solo ? await response.json().then((j) => j && j.message, () => '') : '';          // the mirror says why in words (too big, storage full)
+        throw new Error(said || (response.status === 413 ? 'That file is too big (the limit is 100 MB)' : 'The upload failed (' + response.status + ')'));
+      }
       const { file_id: fileId } = await response.json();
       const reply = await this.ws({ type: 'glass_panes/media/add', file_id: fileId, name: file.name.replace(/\.[^.]+$/, '') });
       this.state.media = reply.all;
@@ -2229,6 +2238,20 @@ class GlassPanesPanel extends HTMLElement {
       input,
       items.length ? h('div', { class: 'media-grid' }, tiles) : h('div', { class: 'hint', style: 'margin-top:8px', text: 'Nothing uploaded yet.' }),
       h('div', { class: 'hint', text: 'Tap a picture to change its role: In clusters, On top, Edge or Off. Small PNG or WebP files work best. Use pictures you have the right to use.' }));
+  }
+
+  /** A slideshow's photos on a mirror without Home Assistant: every uploaded picture, with upload and delete. */
+  _photosPicker() {
+    const input = h('input', { type: 'file', style: 'display:none', accept: 'image/jpeg,image/png,image/webp,image/*', multiple: true,
+      onChange: async () => { const files = [...(input.files || [])]; input.value = ''; for (const file of files) await this._uploadMedia(file); this._renderInspector(); } });
+    const items = this.state.media.filter((m) => m.kind === 'image');
+    return h('div', { 'data-field': 'slideshow-photos' },
+      h('label', { class: 'lbl', text: 'Photos' }),
+      h('div', { class: 'row' }, h('button', { class: 'btn sm primary', onClick: () => input.click() }, icon('plus'), 'Upload photos…')), input,
+      items.length ? h('div', { class: 'media-grid' }, items.map((m) => h('div', { class: 'mtile', title: m.name }, h('img', { src: m.url, alt: '', loading: 'lazy' }), h('span', { class: 'mname', text: m.name }),
+        h('button', { class: 'mdel', title: 'Delete this file', 'aria-label': 'Delete ' + m.name, onClick: (ev) => { ev.stopPropagation(); this._deleteMedia(m); } }, icon('x')))))
+        : h('div', { class: 'hint', style: 'margin-top:8px', text: 'Nothing uploaded yet.' }),
+      h('div', { class: 'hint', text: 'The slideshow shows every picture uploaded to this mirror. JPEG, PNG or WebP, up to 25 MB each; photos around 2000 pixels wide are plenty and go easier on the mirror.' }));
   }
 
   _mediaPicker(w) {
@@ -2505,7 +2528,7 @@ class GlassPanesPanel extends HTMLElement {
       const cards = h('div', { class: 'wcards' });
       const q = (D.wquery || '').trim();
       // a search looks through every kind (the chips narrow only when nothing is typed)
-      const shown = ops.catalogueEntries(this.state.registry).filter((e) => e.box && (q ? ops.widgetMatches(e, q, ELEMENT_INFO[e.type]) : cat === 'all' || (cat === 'custom' ? e.custom : widgetGroup(e.type, this.state.registry[e.type]) === cat)));
+      const shown = ops.catalogueEntries(this.state.registry).filter((e) => e.box && !(this._solo && NEEDS_HA.has(e.type)) && (q ? ops.widgetMatches(e, q, ELEMENT_INFO[e.type]) : cat === 'all' || (cat === 'custom' ? e.custom : widgetGroup(e.type, this.state.registry[e.type]) === cat)));
       if (cat === 'custom' && !q) list.append(this._customHead(D));
       else if (!shown.length) list.append(h('div', { class: 'empty', text: 'No widget matches “' + q + '”. Try another word, or By entity to start from something in your home.' }));
       shown.forEach((e) => {
@@ -2514,7 +2537,8 @@ class GlassPanesPanel extends HTMLElement {
           h('button', { class: 'tile', 'data-type': e.type, title: 'Add ' + e.label + ' to this pane', onClick: () => this._addWidget(e.type, e.label) },
             prev, h('b', { text: e.label }, e.custom ? h('span', { class: 'custombadge', text: 'Custom' }) : null), h('span', { class: 'sub', text: ELEMENT_INFO[e.type] || e.description })));
         const links = (ww && ww[e.type]) || [];
-        if (e.needs) card.append(h('div', { class: 'needs' }, h('span', { text: 'Needs ' + e.needs + '.' }),
+        if (e.needs && this._solo) { if (SOLO_NEEDS[e.type]) card.append(h('div', { class: 'needs' }, h('span', { text: SOLO_NEEDS[e.type] }))); }
+        else if (e.needs) card.append(h('div', { class: 'needs' }, h('span', { text: 'Needs ' + e.needs + '.' }),
           ...(links.length ? [h('span', { text: ' Get one from ' }), ...links.flatMap((l, i) => [i ? h('span', { text: i === links.length - 1 ? ' or ' : ', ' }) : null,
             h('a', { href: l.url, target: '_blank', rel: 'noopener', title: l.gives, text: l.name + (l.source === 'hacs' ? ' (HACS)' : '') })].filter(Boolean)), h('span', { text: '.' })] : [])));
         cards.append(card);

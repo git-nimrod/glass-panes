@@ -123,6 +123,7 @@ class Manager:
         self.app_updater = AppUpdater(hass)                   # Mirror Kiosk releases from GitHub, shared by every display's update entity
         self._lock = asyncio.Lock()        # one change at a time, so two requests cannot interleave their saves
         self._previews: dict[str, dict[str, Any]] = {}   # display_id -> {pane, bindings, prev (the pane to go back to), unsub}
+        self._pictures: dict[str, dict[str, int]] = {}   # display_id -> {entity: n}: refresh_picture asks for a picture again (#65)
         self._overlays: dict[str, dict[str, Any]] = {}   # display_id -> {entity, corner, size, unsub}: a camera over the pane (picture in picture)
 
     # ------------------------------------------------------------------ panes
@@ -253,6 +254,35 @@ class Manager:
             await self._end_preview(display_id)
         for display_id in list(self._overlays):
             await self.hide_camera(display_id)
+
+    # ------------------------------------------------------------------ fetching a picture again now (#65)
+    MAX_PICTURES = 20          # entities remembered per display; the oldest is dropped (the select's attributes stay small)
+
+    def picture_revisions(self, display_id: str) -> dict[str, int] | None:
+        """What the display's select carries as `picture_revisions`: entity -> a number that goes up with each refresh_picture.
+        An image widget showing that entity's picture fetches it again when its number changes. Kept in memory only."""
+        return dict(self._pictures[display_id]) if self._pictures.get(display_id) else None
+
+    def refresh_picture(self, entities: Any, display: Any = None) -> str | None:
+        """Make the image widgets showing these entities' pictures fetch them again now (a Local File camera whose file a script
+        rewrote keeps its state, so nothing else tells the mirror). Every display, or only `display`. Returns the reason it cannot, or None."""
+        if isinstance(entities, str):
+            entities = [entities]
+        if not isinstance(entities, list) or not entities or len(entities) > self.MAX_PICTURES or not all(isinstance(e, str) for e in entities):
+            return f"entity_id must be one entity id or a list of up to {self.MAX_PICTURES}"
+        missing = [e for e in entities if self.hass.states.get(e) is None]
+        if missing:
+            return "not in Home Assistant: " + ", ".join(missing)
+        if display is not None and display not in self.display_store.displays:
+            return f"there is no display '{display}'"
+        for display_id in [display] if display is not None else list(self.display_store.displays):
+            revs = self._pictures.setdefault(display_id, {})
+            for entity in entities:
+                revs[entity] = revs.pop(entity, 0) + 1      # moved to the end: the newest stays when the oldest is dropped
+            while len(revs) > self.MAX_PICTURES:
+                revs.pop(next(iter(revs)))
+            async_dispatcher_send(self.hass, SIGNAL_DISPLAY_UPDATED, display_id)
+        return None
 
     # ------------------------------------------------------------------ a camera in a corner, over whatever pane is showing
     OVERLAY_CORNERS = ("top_left", "top_right", "bottom_left", "bottom_right")

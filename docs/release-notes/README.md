@@ -4,6 +4,7 @@ Four things are released separately, each with its own version numbers. [Compati
 
 ## Integration (what HACS installs)
 
+- [v1.4.2](v1.4.2.md)
 - [v1.4.1](v1.4.1.md)
 - [v1.4.0](v1.4.0.md)
 - [v1.3.2](v1.3.2.md)
@@ -35,6 +36,7 @@ Four things are released separately, each with its own version numbers. [Compati
 
 ## Mirror app (Lululemon Studio mirror, 2AO)
 
+- [app-v1.4.2](app-v1.4.2.md)
 - [app-v1.4.1](app-v1.4.1.md)
 - [app-v1.4.0](app-v1.4.0.md)
 - [app-v1.3.2](app-v1.3.2.md)

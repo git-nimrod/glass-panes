@@ -389,6 +389,9 @@ object PaneData {
         protected open val boxPacked: Boolean get() = false
         private var shownKey: String? = null
         private val logos = HashMap<String, android.graphics.Bitmap?>()
+        /** Logos that failed: how often, and when (SystemClock.elapsedRealtime, which a wrong clock can't upset) to ask again. */
+        private val logoTried = HashMap<String, Int>()
+        private val logoAgainAt = HashMap<String, Long>()
         /** Logos already shrunk to the size they are drawn at ("<address>@<px>"), so a re-render does not shrink them again (#28). */
         private val shrunk = HashMap<String, android.graphics.Bitmap>()
 
@@ -432,6 +435,7 @@ object PaneData {
         private fun todayWord(t: Long, zone: String?) = if (PaneText.parts(t, zone).h >= 17) "Tonight" else "Today"
 
         override fun render(now: Long, zone: String?) {
+            retryLogos()
             val o = opts
             val teams = (host.slotValue(id, "teams") as? List<*>)?.mapNotNull { it as? String } ?: listOfNotNull(host.slotValue(id, "teams") as? String)
             // wait for the first states, but a team that never arrives (removed, renamed) or has no game (Team Tracker's NOT_FOUND in the
@@ -489,11 +493,26 @@ object PaneData {
 
         private fun load(url: String) {
             logos[url] = null
+            logoAgainAt.remove(url)
             kotlin.concurrent.thread(name = "pane-logo", isDaemon = true) {
                 var bmp: android.graphics.Bitmap? = null
                 for (u in logoTries(url)) { bmp = PaneMedia.loadBitmap(u, 200, 200); if (bmp != null) break }
-                view.post { logos[url] = bmp; shownKey = null; render(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone) }
+                view.post {
+                    if (bmp != null) { logos[url] = bmp; shownKey = null; render(com.nimrod.mirrorkiosk.ClockFix.now(), host.io.zone) }
+                    else {      // the badge stays up; right after a start the network or the clock may just not be ready yet
+                        val n = logoTried[url] ?: 0
+                        logoTried[url] = n + 1
+                        logoAgainAt[url] = android.os.SystemClock.elapsedRealtime() + LogoRetry.wait(n)
+                    }
+                }
             }
+        }
+
+        /** Asks again for the logos that failed, when their wait is over (called every tick). */
+        private fun retryLogos() {
+            if (logoAgainAt.isEmpty()) return
+            val t = android.os.SystemClock.elapsedRealtime()
+            logoAgainAt.filterValues { it <= t }.keys.forEach { load(it) }
         }
 
         private fun rows(list: List<Game>, nexts: List<Game>, zone: String?) {
@@ -643,4 +662,9 @@ internal object GameFinal {
         val next = java.util.Calendar.getInstance(tz).apply { timeInMillis = start; add(java.util.Calendar.DAY_OF_MONTH, 1) }.timeInMillis
         return PaneText.sameDay(next, now, zone) && PaneText.parts(now, zone).h < 12
     }
+}
+
+/** How long a team logo that would not load waits before it is asked for again: 15 s, doubling, never more than 15 minutes. */
+internal object LogoRetry {
+    fun wait(tries: Int): Long = minOf(15_000L shl tries.coerceIn(0, 6), 15 * 60_000L)
 }

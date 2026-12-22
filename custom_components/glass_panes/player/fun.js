@@ -757,7 +757,6 @@ const WFX_CSS = `
 @keyframes gp-land { 0% { transform: translate3d(0, 0, 0) scale(1); } 86% { transform: translate3d(calc(var(--dx, 0px) * .86), calc(var(--fall, 1000px) * .86), 0) scale(1); }
   100% { transform: translate3d(var(--dx, 0px), var(--fall, 1000px), 0) scale(.15); } }
 @keyframes gp-drift-x { from { translate: calc(var(--sw, 14px) * -1) 0; } to { translate: var(--sw, 14px) 0; } }
-@keyframes gp-drift { from { transform: translateX(-25%); } to { transform: translateX(5%); } }
 @keyframes gp-gust { 0%, 100% { rotate: 0deg; translate: 0 0; } 35% { rotate: var(--gp-sway, .3deg); translate: var(--gp-sway-x, 2px) 0; } 55% { rotate: calc(var(--gp-sway, .3deg) * -.35); translate: 0 0; } 75% { rotate: calc(var(--gp-sway, .3deg) * .6); translate: calc(var(--gp-sway-x, 2px) * .5) 0; } }
 .gp-windy > .gp-widget:not([data-fx]) { transform-origin: 50% 100%; animation: gp-gust var(--gp-gust-s, 5s) ease-in-out infinite; }
 .gp-windy > .gp-widget:nth-child(3n+1):not([data-fx]) { animation-delay: -1.7s; }

@@ -23,6 +23,7 @@ from .cast import CastPlayer, CastServer
 from .esphome import EspServer
 from .events import Events
 from .gestures import Gestures
+from .hub_agent import HubSide
 from .music import MusicPlayer
 from .boot import BootTimeline, mono_ms
 from .eventlog import EventLog
@@ -89,7 +90,7 @@ def default_restart() -> None:
 PNG_MAGIC = bytes([0x89]) + b"PNG"         # how every PNG file starts
 
 
-class Agent:
+class Agent(HubSide):
     def __init__(self, paths: Paths, now: Callable[[], int] = mono_ms, restart: Callable[[], None] = default_restart,
                  address: Callable[[], str] = system.local_address, tool: Callable[[str], bool] = has_tool,
                  camera: Callable[[], bool] = lambda: os.path.exists(camera_device()),
@@ -140,6 +141,7 @@ class Agent:
         self.updater = Updater(paths.app_dir, paths.release_key, VERSION, self.log, self.restart_everything)
         self.esp = EspServer(self)
         self.music = MusicPlayer(self.settings, paths.state_dir, paths.sendspin, self.log, now)
+        self._hub_init()                         # the hub (hub.py): this mirror without Home Assistant; None when its files are not installed
         self.events = Events(self.event_marks)
         self.log("started", f"{APP} {VERSION}")
 
@@ -409,6 +411,12 @@ class Agent:
         except OSError as e:
             self.log("policy_write_failed", type(e).__name__)
 
+    def status_version(self) -> str:
+        return VERSION
+
+    def address_now(self) -> str:
+        return self._address()
+
     def seconds_since(self, ms: int) -> int:
         return -1 if ms == 0 else (self.now() - ms) // 1000
 
@@ -545,7 +553,7 @@ class Agent:
             "audio": (a.state, a.volume, a.title, a.artist, a.error),
             "screen": (c.state, c.kind, c.title, c.error, self.screen_on()),
             "page": (self.page_ok(), self.shown_pane),
-            "sign": (self.esp.sign(), g.swipes, g.last, repr(g.setup.screen())),
+            "sign": (self.esp.sign(), g.swipes, g.last, repr(g.setup.screen()), self.hub_code_on_screen()),
         }
 
     def status(self) -> dict[str, Any]:
@@ -555,6 +563,7 @@ class Agent:
             "ok": True, "app": APP, "version": VERSION,
             "platform": "linux", "board": system.board(self.paths), "kiosk_api": KIOSK_API, "capabilities": self.capabilities(),
             "paired": self.paired(),
+            "hub": self.hub_mode() if self.hub is not None else None,     # new | standalone | home_assistant (hub_agent.py)
             "page_ok": self.page_ok(),
             "page_address": self.page_address_json(),
             "seconds_since_page_load": self.seconds_since(self.page_started_ms),

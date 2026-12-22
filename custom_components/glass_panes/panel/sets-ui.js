@@ -51,7 +51,7 @@ class SavedSets {
   _dropGroup(group) {
     const pane = clone(this.edit.pane), bindings = clone(this.edit.bindings);
     const placed = ops.groupDrop(group, pane.widgets, this._grid());
-    if (pane.widgets.length + placed.widgets.length > 64) { this.toast('A pane holds at most 64 widgets.', true); return; }
+    if (pane.widgets.length + placed.widgets.length > 128) { this.toast('A pane holds at most 128 widgets.', true); return; }
     pane.widgets.push(...placed.widgets);
     Object.assign(bindings, placed.bindings);
     this.edit.selected = placed.ids;

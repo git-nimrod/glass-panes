@@ -46,6 +46,8 @@ LINUX_RELEASE_PUBLIC_KEY: bytes | None = (
 PLATFORMS = {
     "android": {"tag": _TAG, "asset": "mirror-kiosk-v{v}.apk", "min": MIN_APK_BYTES, "max": MAX_APK_BYTES},
     "linux": {"tag": LINUX_TAG, "asset": "glass-panes-kiosk-linux-v{v}.tar", "min": LINUX_MIN_BYTES, "max": LINUX_MAX_BYTES},
+    # the same release's bigger bundle, which also carries the player and builder: fetched by a mirror that runs with no Home Assistant
+    "linux_full": {"tag": LINUX_TAG, "asset": "glass-panes-kiosk-linux-full-v{v}.tar", "min": LINUX_MIN_BYTES, "max": LINUX_MAX_BYTES},
 }
 _DIGEST = re.compile(r"^sha256:([0-9a-f]{64})\Z")
 _HEX64 = re.compile(r"^[0-9a-f]{64}\Z")

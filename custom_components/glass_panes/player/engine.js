@@ -6,7 +6,7 @@
 
 import { widgets } from './widgets.js';
 import { applyTheme, paneBackground } from './themes.js';
-import { widgetShouldShow, conditionsOf, entitySlots, usesClock, usesPresence, clockOf, evaluateCondition, nextMinuteDelay, styledFor, STYLE_SLOT } from './conditions.js';
+import { deferrableIds, widgetShouldShow, conditionsOf, entitySlots, usesClock, usesPresence, clockOf, evaluateCondition, nextMinuteDelay, styledFor, STYLE_SLOT } from './conditions.js';
 import { isSeparator, paneSize } from './util.js';
 
 export const COLORS = { fg: 'var(--gp-fg)', dim: 'var(--gp-dim)', faint: 'var(--gp-faint)', accent: 'var(--gp-accent)', warn: 'var(--gp-warn)', good: 'var(--gp-good)', bad: 'var(--gp-bad)' };
@@ -48,6 +48,7 @@ export class PaneRenderer {
    * @param {string} [o.appUrl]        the kiosk app's control address
    * @param {boolean} [o.debug]        outline widgets whose content does not fit
    * @param {function} [o.onError]     called with (where, error)
+   * @param {boolean} [o.defer]      build a widget that can wait (deferrableIds) only while its rule holds: the player, not the builder
    * @param {function} [o.pick]        (widget, slots) -> the data client that widget should use (the builder mixes demo and live data)
    */
   constructor(o) {
@@ -59,6 +60,9 @@ export class PaneRenderer {
     this.appUrl = o.appUrl || 'http://127.0.0.1:8099';
     this.debug = !!o.debug;
     this.pick = o.pick || null;
+    this.defer = !!o.defer;
+    this.waits = new Set();
+    this.pictures = null;            // the select's picture_revisions (setPictures)
     this.onError = o.onError || ((where, err) => console.error('[glass_panes]', where, err));
     this.mounted = [];
     this.watchers = new Map();
@@ -106,8 +110,10 @@ export class PaneRenderer {
     // pane.burn_in_saver: the pane wanders 6 px over 40 minutes (player.css); `translate` keeps the stage's scale.
     this.stage.classList.toggle('gp-pane-drift', pane.burn_in_saver === true);
     this.slotsFor = slotsFor;
+    this.pane = pane;
+    this.waits = this.defer ? deferrableIds(pane.widgets || [], pane.motion && pane.motion.widgets) : new Set();
     this.backdrop = this._mountBackdrop(pane);
-    (pane.widgets || []).forEach((w) => this.mounted.push(this._mount(pane, w, slotsFor[w.id] || {})));
+    (pane.widgets || []).forEach((w) => this.mounted.push(this._mount(pane, w, slotsFor[w.id] || {}, this.waits.has(w.id))));
     this._startRules(pane);
     this.resizer = new ResizeObserver(() => this.scheduleLayout());
     this.mounted.forEach((inst) => { if (inst.spec.auto_height) this.resizer.observe(inst.root); });
@@ -117,15 +123,17 @@ export class PaneRenderer {
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.scheduleLayout());
   }
 
+  /** #65 glass_panes.refresh_picture: the select's picture_revisions (entity -> number). An image widget whose entity's number changed
+   *  fetches its picture again. The first call only remembers them. */
+  setPictures(revs) {
+    const old = this.pictures;
+    this.pictures = revs || {};
+    if (old) Object.keys(this.pictures).forEach((id) => { if (old[id] !== this.pictures[id]) (this.watchers.get('picture:' + id) || []).forEach((fn) => fn()); });
+  }
+
   /** Remove everything that is drawn and stop every timer and watcher. */
   clear() {
-    (this.backdrop ? [this.backdrop, ...this.mounted] : this.mounted).forEach((inst) => {
-      inst.alive = false;
-      inst.timers.forEach((t) => (typeof t === 'function' ? t() : clearInterval(t)));
-      inst.fns.forEach(([id, fn]) => { const set = this.watchers.get(id); if (set) set.delete(fn); });
-      inst.destroy.forEach((fn) => { try { fn(); } catch (e) { /* ignore */ } });
-      inst.root.remove();
-    });
+    (this.backdrop ? [this.backdrop, ...this.mounted] : this.mounted).forEach((inst) => { this._drop(inst); inst.root.remove(); });
     this.mounted = [];
     this.backdrop = null;
     if (this.resizer) { this.resizer.disconnect(); this.resizer = null; }
@@ -140,6 +148,14 @@ export class PaneRenderer {
   notify(entityId) {
     if (entityId === null || entityId === undefined) this.watchers.forEach((set) => set.forEach((fn) => fn()));
     else (this.watchers.get(entityId) || []).forEach((fn) => fn());
+  }
+
+  /** Stop a widget's timers, watchers and clean-ups (its root stays where it is). */
+  _drop(inst) {
+    inst.alive = false;
+    inst.timers.forEach((t) => (typeof t === 'function' ? t() : clearInterval(t)));
+    inst.fns.forEach(([id, fn]) => { const set = this.watchers.get(id); if (set) set.delete(fn); });
+    inst.destroy.forEach((fn) => { try { fn(); } catch (e) { /* ignore */ } });
   }
 
   // ---------------------------------------------------------------- styling
@@ -168,7 +184,7 @@ export class PaneRenderer {
     this.watchers.get(id).add(fn);
   }
 
-  _mount(pane, w, slots) {
+  _mount(pane, w, slots, wait) {
     const root = document.createElement('div');
     root.className = 'gp-widget' + (usesPresence(w) ? ' gp-fade-one' : '');      // presence widgets always fade
     root.dataset.widget = w.id;
@@ -180,7 +196,8 @@ export class PaneRenderer {
     this.stage.appendChild(root);
 
     const self = this;
-    const inst = { root, spec: w, timers: [], fns: [], destroy: [], alive: true, styleFns: [] };
+    const inst = { root, spec: w, timers: [], fns: [], destroy: [], alive: true, styleFns: [], waiting: !!wait };
+    if (wait) return inst;                              // #64: an empty box until its rule holds (layout builds it)
     // live: after 250 ms of quiet; calm/still: at most once per window (a busy entity still gets redrawn)
     const debounced = (fn) => {
       let t = null;
@@ -204,6 +221,7 @@ export class PaneRenderer {
         if (ms) inst.timers.push(60000 % ms === 0 ? alignedTimer(run, ms) : setInterval(run, ms));
       },
       every(ms, fn) { ctx.refresh(fn, [], ms); },
+      onPicture(id, fn) { const k = 'picture:' + id; self._addWatcher(k, fn); inst.fns.push([k, fn]); },     // setPictures
       alive: () => inst.alive,                          // false once the pane is cleared (a widget whose code loads later checks it)
       fail: (e) => self.onError(w.type + '/' + w.id, e),
     };
@@ -396,6 +414,22 @@ export class PaneRenderer {
       return inst.rec;
     };
     mounted.forEach((inst) => place(inst, new Set()));
+    // #64: build a waiting widget whose rule now holds; one whose rule stopped holding goes back to an empty box
+    let swapped = false;
+    if (this.waits && this.waits.size) mounted.forEach((inst, i) => {
+      const off = inst.status.state === 'off';
+      if (!this.waits.has(inst.spec.id) || off === inst.waiting) return;
+      const n = this._mount(this.pane, inst.spec, this.slotsFor[inst.spec.id] || {}, off);
+      this._drop(inst);
+      inst.root.replaceWith(n.root);
+      n.root.className = inst.root.className;
+      n.root.style.top = inst.root.style.top;
+      n.root.dataset.gp = inst.root.dataset.gp;
+      Object.assign(n, { rec: inst.rec, status: inst.status, h: inst.h, on: inst.on });
+      mounted[i] = n;
+      swapped = true;
+    });
+    if (swapped) this._restyleAll();
   }
 
   // ---------------------------------------------------------------- overflow check

@@ -72,25 +72,30 @@ jobs:
           print("The signing key matches the pinned public key.")
           PY
 
-      - name: Build and sign the update bundle
+      - name: Build and sign the update bundles
+        # two files: the small one Home Assistant sends, and the full one (with the player and builder) a mirror without Home Assistant fetches
         run: python mirror-linux/tools/kiosk_bundle.py build "$RUNNER_TEMP/kiosk-signing.pem" out
       - name: Check the bundle with the mirror's own code (the same checks a mirror runs before installing)
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          python - "out/glass-panes-kiosk-linux-v$VERSION.tar" <<'PY'
+          python - "out/glass-panes-kiosk-linux-v$VERSION.tar" "out/glass-panes-kiosk-linux-full-v$VERSION.tar" <<'PY'
           import io, sys, tarfile
           sys.path.insert(0, "mirror-linux/agent")
           from gpagent import update
-          data = open(sys.argv[1], "rb").read()
-          bundle = update.read_bundle(data)
-          assert not isinstance(bundle, str), bundle
-          payload, sig = bundle
-          assert update.verify_signature(open("mirror-linux/release-key.pub", "rb").read(), payload, sig), "signature does not verify"
-          with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as tar:
-              problem = update.payload_problem(tar)
-              assert problem is None, problem
-          print("The bundle passes the mirror's checks.")
+          for path, full in ((sys.argv[1], False), (sys.argv[2], True)):
+              data = open(path, "rb").read()
+              assert update.MIN_BYTES <= len(data) <= update.MAX_BYTES, len(data)
+              bundle = update.read_bundle(data)
+              assert not isinstance(bundle, str), bundle
+              payload, sig = bundle
+              assert update.verify_signature(open("mirror-linux/release-key.pub", "rb").read(), payload, sig), "signature does not verify"
+              with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as tar:
+                  problem = update.payload_problem(tar, full)
+                  assert problem is None, problem
+                  if not full:
+                      assert update.payload_problem(tar) is None      # what installed kiosks check
+          print("Both bundles pass the mirror's checks.")
           PY
       - name: Forget the signing key
         if: always()
@@ -100,6 +105,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          python mirror-linux/tools/stage_shared.py     # the player, builder and shipped panes the hub serves (a mirror without Home Assistant)
           find mirror-linux -name __pycache__ -prune -exec rm -rf {} +
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' \
               --exclude='mirror-linux/agent/tests' --exclude='mirror-linux/recovery' --exclude='mirror-linux/TESTING.md' -czf "out/glass-panes-kiosk-linux-v$VERSION-install.tar.gz" mirror-linux

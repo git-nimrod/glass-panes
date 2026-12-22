@@ -809,7 +809,8 @@ object PaneFun {
             override fun run() {
                 val sw = SWAY.getOrNull(band)
                 if (swayStart == 0L || sw == null || opts["sway"] == false) return
-                if (!host.isStill) {
+                val moving = !host.isStill && host.isShown                     // a hidden kept pane used to keep swaying, 20 times a second
+                if (moving) {
                     val t = (SystemClock.uptimeMillis() - swayStart) / 1000.0
                     host.widgetViews { swayable(it) }.forEachIndexed { i, w ->
                         val delay = when (i % 3) { 0 -> 1.7; 1 -> 3.1; else -> 0.0 }      // nth-child(3n+1) and (3n+2), counted from 1
@@ -818,7 +819,7 @@ object PaneFun {
                         w.rotation = rot * sw.first; w.translationX = sh * sw.second
                     }
                 }
-                v.postDelayed(this, if (host.isStill) 1000L else 50L)      // still mode: nothing moves, look again now and then
+                v.postDelayed(this, if (moving) 50L else 1000L)      // still or hidden: nothing moves, look again now and then
             }
         }
 

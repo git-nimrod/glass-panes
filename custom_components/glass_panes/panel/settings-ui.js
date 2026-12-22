@@ -28,6 +28,10 @@ function haAddressWarning(value) {
 }
 
 class SettingsPage {
+  /** True on a mirror that runs without Home Assistant: the mirror itself serves this builder (mirror-linux/hub), and what only
+   *  Home Assistant can do (pairing, automations, the speaker and voice entities) is left out or worded for the mirror alone. */
+  get _solo() { return !!(this._hass && this._hass.glassPanesHub); }
+
   /** The inside of Add mirror: the pairing form, or (the fallback for an app too old to show a code) a name and a sign-in link. */
   _addDisplayBody(mode) {
     const cancel = this.state.displays.length
@@ -211,7 +215,7 @@ class SettingsPage {
     box.append(h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px;margin-top:10px' },
       s.presence.present != null ? h('span', { class: 'pill', text: s.presence.present ? 'Someone there' : 'Nobody there' }) : null,
       h('button', { class: 'btn sm ghost', onClick: () => this._mirrorRefresh(d) }, 'Read again')),
-      h('div', { class: 'hint', text: 'Last report to Home Assistant: ' + (s.presence.last_report || 'none') + '. Read at ' + this._timeText(s.measured_at) + '.' }));
+      h('div', { class: 'hint', text: (this._solo ? '' : 'Last report to Home Assistant: ' + (s.presence.last_report || 'none') + '. ') + 'Read at ' + this._timeText(s.measured_at) + '.' }));
     // the raw presence numbers (the named steps above set these too)
     const draft = st.draft = st.draft || { scans: settings.scans_per_min, hold: settings.hold_s, thr: settings.threshold, report: settings.report_interval_s, vscans: settings.video_scans_per_min, fps: settings.preview_fps };
     const field = (key, label, lo, hi, help) => {
@@ -237,6 +241,7 @@ class SettingsPage {
           ['Android calls it low below', mb(mem.threshold_mb)], ['Android says low on memory', mem.low_memory == null ? 'not reported' : (mem.low_memory ? 'yes' : 'no')]]
           .map(([k, v]) => h('div', { class: 'row' }, h('div', { class: 'grow', text: k }), h('div', { text: v })))),
       h('div', { class: 'warnbox' + (s.verdict.level === 'low' ? ' poor' : ''), 'data-mirror': 'verdict', text: s.verdict.text }));
+    if (this._solo) return box;                  // measuring what presence costs is done by Home Assistant (it switches presence off and on)
     box.append(h('div', { class: 'name', style: 'margin-top:10px', text: 'What presence costs' }));
     if (st.result) {
       box.append(h('div', { class: 'warnbox', 'data-mirror': 'cost', text: st.result.difference.text }),
@@ -275,6 +280,266 @@ class SettingsPage {
     return card;
   }
 
+  /**
+   * "This mirror", on a mirror that runs without Home Assistant: its name and time zone, and the phones and computers signed in to
+   * it. It stands where Connection and Speaker and voice are with Home Assistant: there is nothing to pair, no address and no key.
+   */
+  /** Without Home Assistant: the weather's place and the calendars, which the mirror reads by itself (hub_sources.py). */
+  /** Redraw the Settings page after something the person did (a button, or Enter in a field). The plain _renderSettings leaves the page
+   *  alone while a field has the focus, so that nothing is rebuilt under someone's typing; here the typing is over. */
+  _redrawSettings() {
+    const focused = this.shadowRoot.activeElement;
+    if (focused && focused.blur) focused.blur();
+    this._renderSettings();
+  }
+
+  _sourcesCard(d) {
+    const st = this._mirrorSt(d.id);
+    const src = st.src || (st.src = { data: null, error: '', loading: false, query: '', places: null, finding: false, findError: '', changing: false, name: '', url: '', busy: false, waits: 0 });
+    const card = h('div', { class: 'card', 'data-settings': 'sources' }, h('h3', { text: 'Weather and calendars' }));
+    const why = (e) => (e && (e.message || e.error)) || String(e);
+    const add = (...nodes) => card.append(...nodes.filter(Boolean));          // append() would write the word "null" for a part left out
+    const took = (r) => {
+      src.data = r; src.error = '';
+      // a place or calendar just added is read in the background: look again a few times until it shows
+      const waiting = (r.weather && !r.weather.read && !r.weather.problem) || (r.calendars || []).some((c) => !c.read && !c.problem) || (r.news || []).some((n) => !n.read && !n.problem);
+      if (waiting && src.waits < 6) { src.waits += 1; clearTimeout(src.timer); src.timer = setTimeout(load, 2000); } else if (!waiting) src.waits = 0;
+    };
+    const load = () => { src.loading = true; return this.ws({ type: 'glass_panes/sources/get' }).then(took, (e) => { src.error = why(e); }).finally(() => { src.loading = false; this._renderSettings(); }); };
+    const send = async (msg, done) => {
+      src.busy = true; this._redrawSettings();
+      try { src.waits = 0; took(await this.ws(msg)); if (done) done(); } catch (e) { this.fail(e); }
+      src.busy = false; this._redrawSettings();
+    };
+    if (!src.data) {
+      if (src.error) add(h('div', { class: 'warnbox poor', 'data-sources': 'error', text: 'Could not read this from the mirror: ' + src.error }),
+        h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn sm', onClick: () => { src.error = ''; load(); } }, 'Try again')));
+      else { add(h('div', { class: 'hint', text: 'Reading…' })); if (!src.loading) load(); }
+      return card;
+    }
+    const w = src.data.weather;
+
+    // ---- weather
+    add(h('div', { class: 'name', text: 'Weather' }));
+    if (w && !src.changing) {
+      const units = h('select', { class: 'field', style: 'width:auto', 'data-sources': 'units', 'aria-label': 'Units', disabled: src.busy,
+        onChange: () => send({ type: 'glass_panes/sources/weather', place: { name: w.name, latitude: w.latitude, longitude: w.longitude, units: units.value } }) },
+        h('option', { value: 'metric', text: '°C, km/h' }), h('option', { value: 'imperial', text: '°F, mph' }));
+      units.value = w.units;
+      const state = w.problem ? null : !w.read ? 'Being read…' : w.minutes_ago < 1 ? 'Read just now.' : 'Read ' + w.minutes_ago + ' min ago.';
+      add(this._row(w.name, units, state),
+        w.problem ? h('div', { class: 'warnbox poor', 'data-sources': 'weather-problem', text: w.problem }) : null,
+        h('div', { class: 'row', style: 'margin-top:8px;gap:8px;flex-wrap:wrap' },
+          h('button', { class: 'btn sm', 'data-sources': 'change-place', disabled: src.busy, onClick: () => { src.changing = true; src.places = null; src.query = ''; this._redrawSettings(); } }, 'Change place…'),
+          h('button', { class: 'btn sm danger', 'data-sources': 'remove-place', disabled: src.busy, onClick: () => { if (confirm('Stop showing weather? Weather widgets go empty until you pick a place again.')) send({ type: 'glass_panes/sources/weather', place: null }); } }, 'Remove')),
+        h('div', { class: 'hint', style: 'margin-top:8px', text: 'In a pane, pick “' + w.name + '” as the weather widget’s entity.' }));
+    } else {
+      const query = h('input', { class: 'field grow', 'data-sources': 'place', type: 'search', maxlength: 80, placeholder: 'Town or city', 'aria-label': 'Town or city', autocomplete: 'off', value: src.query, onInput: () => { src.query = query.value; } });
+      const find = async (e) => {
+        e.preventDefault();
+        if (src.query.trim().length < 2) { src.findError = 'Type at least two letters.'; src.places = null; this._redrawSettings(); return; }
+        src.finding = true; src.findError = ''; this._redrawSettings();
+        try { src.places = (await this.ws({ type: 'glass_panes/sources/places', name: src.query.trim() })).places || []; } catch (err) { src.places = null; src.findError = why(err); }
+        src.finding = false; this._redrawSettings();
+      };
+      add(w ? null : h('div', { class: 'hint', style: 'margin-bottom:8px', text: 'No place chosen yet, so weather widgets are empty.' }),
+        h('form', { class: 'row', style: 'gap:8px', 'data-sources': 'find', onSubmit: find }, query,
+          h('button', { class: 'btn primary', type: 'submit', disabled: src.finding, text: src.finding ? 'Looking…' : 'Find' }),
+          w ? h('button', { class: 'btn', type: 'button', text: 'Cancel', onClick: () => { src.changing = false; src.places = null; src.findError = ''; this._redrawSettings(); } }) : null));
+      if (src.findError) add(h('div', { class: 'warnbox poor', 'data-sources': 'find-error', style: 'margin-top:8px', text: src.findError }));
+      else if (src.places && !src.places.length) add(h('div', { class: 'hint', 'data-sources': 'no-places', style: 'margin-top:8px', text: 'Nothing found by that name. Try the nearest larger town.' }));
+      else if (src.places) add(h('div', { 'data-sources': 'places', style: 'margin-top:8px;display:grid;gap:6px' }, ...src.places.map((pl) =>
+        h('button', { class: 'btn', type: 'button', disabled: src.busy, style: 'justify-content:flex-start;height:auto;min-height:44px;white-space:normal;text-align:left',
+          onClick: () => send({ type: 'glass_panes/sources/weather', place: { name: pl.name, latitude: pl.latitude, longitude: pl.longitude, units: (w && w.units) || (/^en-US/i.test(navigator.language || '') ? 'imperial' : 'metric') } },
+            () => { src.changing = false; src.places = null; this.toast('Weather is for ' + pl.name); }) },
+          h('span', {}, h('b', { text: pl.name }), pl.where ? ' · ' + pl.where : '')))));
+    }
+    add(h('div', { class: 'hint', style: 'margin-top:8px' },
+      h('a', { href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener', text: src.data.attribution || 'Weather data by Open-Meteo.com' }),
+      '. The mirror asks for the forecast near the place, every 15 minutes.'));
+
+    // ---- calendars
+    const cals = src.data.calendars || [];
+    add(h('div', { class: 'name', style: 'margin-top:16px', text: 'Calendars' }));
+    if (!cals.length) add(h('div', { class: 'hint', 'data-sources': 'no-calendars', text: 'None yet, so calendar widgets are empty.' }));
+    cals.forEach((c) => add(this._row(c.name,
+      h('button', { class: 'btn sm danger', 'data-calendar': c.id, disabled: src.busy, 'aria-label': 'Remove ' + c.name, onClick: () => {
+        if (confirm('Remove the calendar "' + c.name + '"? Widgets that show it go empty.')) send({ type: 'glass_panes/sources/calendar_remove', calendar_id: c.id }, () => this.toast('Removed'));
+      } }, 'Remove'),
+      c.problem ? null : (c.site ? 'From ' + c.site + '. ' : '') + (c.read ? (c.events === 1 ? '1 event.' : c.events + ' events.') : 'Being read…')),
+      c.problem ? h('div', { class: 'warnbox poor', 'data-calendar-problem': c.id, text: c.problem }) : null));
+    if (cals.length >= (src.data.max_calendars || 10)) add(h('div', { class: 'hint', style: 'margin-top:8px', text: 'That is the most calendars one mirror reads. Remove one to add another.' }));
+    else {
+      const name = h('input', { class: 'field', 'data-sources': 'calendar-name', maxlength: 60, placeholder: 'Family', autocomplete: 'off', value: src.name, required: true, onInput: () => { src.name = name.value; } });
+      const url = h('input', { class: 'field', 'data-sources': 'calendar-url', type: 'url', maxlength: 2000, placeholder: 'https://… or webcal://…', autocomplete: 'off', spellcheck: 'false', value: src.url, required: true, onInput: () => { src.url = url.value; } });
+      add(h('form', { 'data-sources': 'add-calendar', style: 'margin-top:8px', onSubmit: (e) => { e.preventDefault(); send({ type: 'glass_panes/sources/calendar_add', name: src.name.trim(), url: src.url.trim() }, () => { src.name = ''; src.url = ''; this.toast('Calendar added'); }); } },
+        h('label', { class: 'lbl', text: 'Name' }), name,
+        h('label', { class: 'lbl', text: 'Calendar link (iCal / .ics)' }), url,
+        h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn primary', type: 'submit', disabled: src.busy, text: 'Add calendar' })),
+        h('div', { class: 'hint', style: 'margin-top:8px', text: 'Google Calendar: Settings, your calendar, “Secret address in iCal format”. iCloud: share the calendar as a public calendar and copy its link. The mirror keeps the link to itself and never shows it again, and reads the calendar every 15 minutes.' })));
+    }
+
+    // ---- news feeds (for the News headlines widget)
+    const feeds = src.data.news || [];
+    add(h('div', { class: 'name', style: 'margin-top:16px', text: 'News feeds' }));
+    if (!feeds.length) add(h('div', { class: 'hint', 'data-sources': 'no-news', text: 'None yet. The News headlines widget picks its stories from these.' }));
+    feeds.forEach((n) => add(this._row(n.name,
+      h('button', { class: 'btn sm danger', 'data-news': n.id, disabled: src.busy, 'aria-label': 'Remove ' + n.name, onClick: () => {
+        if (confirm('Remove the news feed "' + n.name + '"?')) send({ type: 'glass_panes/sources/news_remove', news_id: n.id }, () => this.toast('Removed'));
+      } }, 'Remove'),
+      n.problem ? null : (n.site ? 'From ' + n.site + '. ' : '') + (n.read ? (n.stories === 1 ? '1 story.' : n.stories + ' stories.') : 'Being read…')),
+      n.problem ? h('div', { class: 'warnbox poor', 'data-news-problem': n.id, text: n.problem.charAt(0).toUpperCase() + n.problem.slice(1) + '.' }) : null));
+    if (feeds.length >= (src.data.max_news || 8)) add(h('div', { class: 'hint', style: 'margin-top:8px', text: 'That is the most news feeds one mirror reads. Remove one to add another.' }));
+    else {
+      const name = h('input', { class: 'field', 'data-sources': 'news-name', maxlength: 60, placeholder: 'Local news', autocomplete: 'off', value: src.newsName || '', required: true, onInput: () => { src.newsName = name.value; } });
+      const url = h('input', { class: 'field', 'data-sources': 'news-url', type: 'url', maxlength: 2000, placeholder: 'https://… (an RSS or Atom feed)', autocomplete: 'off', spellcheck: 'false', value: src.newsUrl || '', required: true, onInput: () => { src.newsUrl = url.value; } });
+      add(h('form', { 'data-sources': 'add-news', style: 'margin-top:8px', onSubmit: (e) => { e.preventDefault(); send({ type: 'glass_panes/sources/news_add', name: (src.newsName || '').trim(), url: (src.newsUrl || '').trim() }, () => { src.newsName = ''; src.newsUrl = ''; this.toast('News feed added'); }); } },
+        h('label', { class: 'lbl', text: 'Name' }), name,
+        h('label', { class: 'lbl', text: 'Feed address' }), url,
+        h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn primary', type: 'submit', disabled: src.busy, text: 'Add news feed' }))));
+    }
+    return card;
+  }
+
+  /** Sports teams a mirror without Home Assistant follows: each becomes a sensor the Sports widget reads. */
+  _sportsCard(d) {
+    const st = this._mirrorSt(d.id);
+    const P = st.sports || (st.sports = { data: null, error: '', loading: false, busy: false, league: '', teams: null, teamsError: '', team: '' });
+    const card = h('div', { class: 'card', 'data-settings': 'sports' }, h('h3', { text: 'Sports teams' }));
+    const add = (...nodes) => card.append(...nodes.filter(Boolean));
+    const why = (e) => (e && (e.message || e.error)) || String(e);
+    const load = () => { P.loading = true; return this.ws({ type: 'glass_panes/sports/get' }).then((r) => { P.data = r; P.error = ''; }, (e) => { P.error = why(e); }).finally(() => { P.loading = false; this._renderSettings(); }); };
+    const send = async (msg, done) => {
+      P.busy = true; this._redrawSettings();
+      try { P.data = await this.ws(msg); if (done) done(); } catch (e) { this.fail(e); }
+      P.busy = false; this._redrawSettings();
+    };
+    if (!P.data) {
+      if (P.error) add(h('div', { class: 'warnbox poor', 'data-sports': 'error', text: 'Could not read the teams from the mirror: ' + P.error }),
+        h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn sm', onClick: () => { P.error = ''; load(); } }, 'Try again')));
+      else { add(h('div', { class: 'hint', text: 'Reading…' })); if (!P.loading) load(); }
+      return card;
+    }
+    const teams = P.data.teams || [];
+    if (!teams.length) add(h('div', { class: 'hint', 'data-sports': 'none', text: 'No teams yet. Follow one, then pick it as a Sports widget’s team in a pane.' }));
+    teams.forEach((t) => add(h('div', { class: 'row', 'data-team': t.id, style: 'gap:8px;margin-top:8px' },
+      h('div', { class: 'grow' }, h('div', { class: 'name', text: t.name }), h('div', { class: 'hint', text: t.league })),
+      h('button', { class: 'btn sm danger', disabled: P.busy, 'aria-label': 'Stop following ' + t.name, onClick: () => {
+        if (confirm('Stop following ' + t.name + '?')) send({ type: 'glass_panes/sports/remove', id: t.id }, () => this.toast('Removed'));
+      } }, 'Remove')),
+      t.problem ? h('div', { class: 'warnbox poor', 'data-team-problem': t.id, text: t.problem }) : null));
+    if (teams.length >= (P.data.max_teams || 8)) add(h('div', { class: 'hint', style: 'margin-top:12px', text: 'That is the most teams one mirror follows. Remove one to add another.' }));
+    else {
+      const pickLeague = async (league) => {
+        P.league = league; P.teams = null; P.teamsError = ''; P.team = '';
+        if (!league) { this._redrawSettings(); return; }
+        P.finding = true; this._redrawSettings();
+        try { const r = await this.ws({ type: 'glass_panes/sports/teams', league }); if (P.league === league) P.teams = r.teams || []; } catch (e) { if (P.league === league) P.teamsError = why(e); }
+        P.finding = false; this._redrawSettings();
+      };
+      const league = h('select', { class: 'field', 'data-sports': 'league', 'aria-label': 'League', disabled: P.busy || P.finding, onChange: () => pickLeague(league.value) },
+        h('option', { value: '', selected: !P.league, text: 'Pick a league…' }),
+        (P.data.leagues || []).map((l) => h('option', { value: l.id, selected: P.league === l.id, text: l.name })));
+      add(h('div', { style: 'margin-top:14px' }, league));
+      if (P.finding) add(h('div', { class: 'hint', 'data-sports': 'finding', style: 'margin-top:8px', text: 'Reading the teams…' }));
+      if (P.teamsError) add(h('div', { class: 'warnbox poor', 'data-sports': 'teams-error', style: 'margin-top:8px', text: P.teamsError }),
+        h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn sm', onClick: () => pickLeague(P.league) }, 'Try again')));
+      if (P.teams) {
+        const followed = new Set(teams.map((t) => t.name));
+        const team = h('select', { class: 'field', 'data-sports': 'team', 'aria-label': 'Team', disabled: P.busy, onChange: () => { P.team = team.value; this._redrawSettings(); } },
+          h('option', { value: '', selected: !P.team, text: 'Pick a team…' }),
+          P.teams.map((t) => h('option', { value: t.team_id, selected: P.team === t.team_id, disabled: followed.has(t.name), text: t.name })));
+        add(h('div', { style: 'margin-top:8px' }, team),
+          h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn primary', 'data-sports': 'follow', disabled: P.busy || !P.team, text: 'Follow team',
+            onClick: () => send({ type: 'glass_panes/sports/add', league: P.league, team_id: P.team }, () => { P.team = ''; this.toast('Team added'); }) })));
+      }
+    }
+    add(h('div', { class: 'hint', 'data-sports': 'source', style: 'margin-top:12px', text: 'Scores come from ESPN’s public scoreboard. It is not an official service, so it can stop working without notice.' }));
+    return card;
+  }
+
+  /** Without Home Assistant: the to-do lists the mirror keeps itself (hub_lists.py). Each is a to-do entity a To-do widget can show. */
+  _listsCard(d) {
+    const st = this._mirrorSt(d.id);
+    const L = st.lists || (st.lists = { data: null, error: '', loading: false, busy: false, name: '', drafts: {} });
+    const card = h('div', { class: 'card', 'data-settings': 'lists' }, h('h3', { text: 'To-do lists' }));
+    const add = (...nodes) => card.append(...nodes.filter(Boolean));
+    const why = (e) => (e && (e.message || e.error)) || String(e);
+    const load = () => { L.loading = true; return this.ws({ type: 'glass_panes/lists/get' }).then((r) => { L.data = r; L.error = ''; }, (e) => { L.error = why(e); }).finally(() => { L.loading = false; this._renderSettings(); }); };
+    const send = async (msg, done) => {
+      L.busy = true;
+      try { L.data = await this.ws(msg); if (done) done(); } catch (e) { this.fail(e); }
+      L.busy = false; this._redrawSettings();
+    };
+    if (!L.data) {
+      if (L.error) add(h('div', { class: 'warnbox poor', 'data-lists': 'error', text: 'Could not read the lists from the mirror: ' + L.error }),
+        h('div', { style: 'margin-top:8px' }, h('button', { class: 'btn sm', onClick: () => { L.error = ''; load(); } }, 'Try again')));
+      else { add(h('div', { class: 'hint', text: 'Reading…' })); if (!L.loading) load(); }
+      return card;
+    }
+    const lists = L.data.lists || [];
+    if (!lists.length) add(h('div', { class: 'hint', 'data-lists': 'none', text: 'No lists yet. Make one, then pick it as a To-do widget’s list in a pane.' }));
+    lists.forEach((x) => {
+      const done = x.items.filter((i) => i.status === 'completed').length;
+      const box = h('div', { 'data-list': x.id, style: 'margin-top:12px' },
+        h('div', { class: 'row', style: 'gap:8px' }, h('div', { class: 'name grow', text: x.name }),
+          done ? h('button', { class: 'btn sm', 'data-lists': 'clear', disabled: L.busy, onClick: () => send({ type: 'glass_panes/lists/clear_done', list_id: x.id }) }, 'Clear ' + done + ' done') : null,
+          h('button', { class: 'btn sm danger', 'data-lists': 'remove-list', disabled: L.busy, 'aria-label': 'Remove the list ' + x.name, onClick: () => { if (confirm('Remove the list "' + x.name + '" and everything on it?')) send({ type: 'glass_panes/lists/remove', list_id: x.id }, () => this.toast('Removed')); } }, 'Remove')));
+      if (!x.items.length) box.append(h('div', { class: 'hint', text: 'Nothing on it.' }));
+      x.items.forEach((i) => {
+        const tick = h('input', { type: 'checkbox', checked: i.status === 'completed', disabled: L.busy, style: 'width:22px;height:22px;flex:none', 'aria-label': 'Done: ' + i.summary,
+          onChange: () => send({ type: 'glass_panes/lists/item_set', list_id: x.id, uid: i.uid, done: tick.checked }) });
+        box.append(h('label', { class: 'row', 'data-item': i.uid, style: 'gap:10px;min-height:44px;align-items:center;cursor:pointer' }, tick,
+          h('span', { class: 'grow', style: 'overflow-wrap:anywhere' + (i.status === 'completed' ? ';text-decoration:line-through;opacity:.6' : ''), text: i.summary }),
+          h('button', { class: 'btn sm ghost', type: 'button', disabled: L.busy, 'aria-label': 'Remove ' + i.summary, onClick: (e) => { e.preventDefault(); send({ type: 'glass_panes/lists/item_remove', list_id: x.id, uid: i.uid }); } }, icon('x'))));
+      });
+      const input = h('input', { class: 'field grow', 'data-lists': 'new-item', maxlength: 200, placeholder: 'Add to ' + x.name, 'aria-label': 'Add to ' + x.name, autocomplete: 'off', value: L.drafts[x.id] || '', onInput: () => { L.drafts[x.id] = input.value; } });
+      box.append(h('form', { class: 'row', style: 'gap:8px;margin-top:6px', onSubmit: (e) => { e.preventDefault(); const text = (L.drafts[x.id] || '').trim(); if (!text) return; L.focus = x.id; send({ type: 'glass_panes/lists/item_add', list_id: x.id, summary: text }, () => { L.drafts[x.id] = ''; }); } },
+        input, h('button', { class: 'btn', type: 'submit', disabled: L.busy, text: 'Add' })));
+      if (L.focus === x.id) { L.focus = null; setTimeout(() => input.focus()); }           // keep typing: one item after another
+      add(box);
+    });
+    if (lists.length >= (L.data.max_lists || 8)) add(h('div', { class: 'hint', style: 'margin-top:12px', text: 'That is the most lists one mirror keeps.' }));
+    else {
+      const name = h('input', { class: 'field grow', 'data-lists': 'new-list', maxlength: 60, placeholder: 'New list, e.g. Shopping', 'aria-label': 'New list name', autocomplete: 'off', value: L.name, onInput: () => { L.name = name.value; } });
+      add(h('form', { class: 'row', style: 'gap:8px;margin-top:14px', 'data-lists': 'add-list', onSubmit: (e) => { e.preventDefault(); if (!L.name.trim()) return; send({ type: 'glass_panes/lists/add', name: L.name.trim() }, () => { L.name = ''; this.toast('List added'); }); } },
+        name, h('button', { class: 'btn primary', type: 'submit', disabled: L.busy, text: 'Add list' })));
+    }
+    return card;
+  }
+
+  _soloCard(d) {
+    const st = this._mirrorSt(d.id);
+    const card = h('div', { class: 'card', 'data-settings': 'this-mirror' }, h('h3', { text: 'This mirror' }));
+    card.append(this._displayZoneField(d));
+    card.append(h('div', { class: 'row', style: 'margin-top:12px;gap:8px;flex-wrap:wrap' },
+      h('button', { class: 'btn sm', 'data-settings': 'rename', onClick: () => this._renameDisplay(d) }, 'Rename…'),
+      h('a', { class: 'btn sm ghost', href: PLAYER + '?display=' + encodeURIComponent(d.id), target: '_blank', rel: 'noopener', text: 'Open this mirror’s page in a tab' })));
+    const box = h('div', { 'data-settings': 'signed-in', style: 'margin-top:14px' }, h('div', { class: 'name', text: 'Signed in' }));
+    const load = () => this.ws({ type: 'glass_panes/logins/list' }).then((r) => { st.logins = r.logins || []; st.loginsError = ''; },
+      (e) => { st.logins = []; st.loginsError = (e && (e.message || e.error)) || String(e); }).finally(() => this._renderSettings());
+    if (!st.logins) {
+      box.append(h('div', { class: 'hint', text: 'Reading…' }));
+      if (!st.loginsLoading) { st.loginsLoading = true; load().finally(() => { st.loginsLoading = false; }); }
+    } else if (st.loginsError) {
+      box.append(h('div', { class: 'hint', 'data-settings': 'signed-in-error', text: 'Could not read who is signed in: ' + st.loginsError }));
+    } else if (!st.logins.length) {
+      box.append(h('div', { class: 'hint', text: 'Nobody yet.' }));
+    } else {
+      const when = (iso) => { const t = new Date(iso); return isNaN(t) || t.getFullYear() < 2000 ? '' : t.toLocaleDateString(); };
+      st.logins.forEach((l) => box.append(this._row(l.name || 'A phone or computer',
+        h('button', { class: 'btn sm danger', 'data-login': l.id, 'aria-label': 'Sign out ' + (l.name || 'this phone or computer'), onClick: async () => {
+          if (!confirm('Sign out ' + (l.name || 'this phone or computer') + '? If it is the one you are using, you will need a new code from the mirror.')) return;
+          try { st.logins = (await this.ws({ type: 'glass_panes/logins/remove', login_id: l.id })).logins || []; this.toast('Signed out'); } catch (e) { this.fail(e); }
+          this._renderSettings();
+        } }, 'Sign out'),
+        [when(l.made) ? 'Since ' + when(l.made) : '', when(l.used) ? 'last used ' + when(l.used) : ''].filter(Boolean).join(', ') || null)));
+    }
+    box.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'To sign in another phone or computer, open this page on it and choose “Show a code on the mirror”. Up to 12 can be signed in.' }));
+    card.append(box);
+    return card;
+  }
+
   // ---------------------------------------------------------------- the mirror page (the gear on a mirror's chip in the header)
   // A page of its own, one card per part of the mirror: the speaker, then everything Display settings used to show inside the
   // Displays tab (presence, brightness, memory, the address), then what is planned but not built yet. It uses the same mirror
@@ -284,6 +549,7 @@ class SettingsPage {
     this.state.view = 'settings';
     if (displayId) this.state.settingsDisplay = displayId;
     if (!this.state.displays.length) this.state.newDisplay = this.state.newDisplay || 'code';
+    Object.values(this.mirrorState || {}).forEach((m) => { m.logins = null; m.lists = null; m.sports = null; if (m.src) { clearTimeout(m.src.timer); m.src = null; } });     // who is signed in is read again each time the page opens
     this.classList.add('insettings');
     this._renderStrip(true);
     this._renderSettings();
@@ -302,6 +568,7 @@ class SettingsPage {
    *  of the device page (HA parity). Every press also fires the Gesture event. Gen 1 has no button Lemon Glass Panes can use: no card. */
   _buttonCard(d) {
     if (!this._linuxKiosk) return null;
+    if (this._solo && !this._ent(d, 'button_tap')) return null;      // no bottom button on this mirror
     const card = h('div', { class: 'card', 'data-settings': 'button' }, h('h3', { text: 'Bottom button' }));
     const words = { none: 'Nothing', next: 'Next pane', back: 'Previous pane', screen: 'Screen on or off', reload: 'Reload the page' };
     for (const [name, label] of [['button_tap', 'Tap'], ['button_double', 'Double press'], ['button_hold', 'Hold (2 s)']]) {
@@ -312,7 +579,7 @@ class SettingsPage {
         Object.keys(words).map((o) => h('option', { value: o, selected: e.st.state === o, text: words[o] })));
       card.append(this._row(label, sel));
     }
-    card.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Next and previous step through the Pane order. Every press also fires the mirror’s Gesture event (button_tap, button_double, button_hold) for automations. Holding it 5 seconds turns the mirror off.' }));
+    card.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Next and previous step through the Pane order. ' + (this._solo ? '' : 'Every press also fires the mirror’s Gesture event (button_tap, button_double, button_hold) for automations. ') + 'Holding it 5 seconds turns the mirror off.' }));
     return card;
   }
 
@@ -413,17 +680,18 @@ class SettingsPage {
       h('div', { class: 'row settingshead' },
         h('button', { class: 'btn sm', 'data-settings': 'close', onClick: () => this._closeSettings() }, '← Panes'),
         h('h2', { class: 'grow', text: d ? d.name : 'Add your mirror' }), pick,
-        d && !this.state.newDisplay ? h('button', { class: 'btn sm', 'data-add': 'open', onClick: () => { this.state.newDisplay = 'code'; this._renderSettings(); } }, icon('plus'), 'Add mirror') : null));
-    if (this.state.newDisplay || !d) {
+        d && !this.state.newDisplay && !this._solo ? h('button', { class: 'btn sm', 'data-add': 'open', onClick: () => { this.state.newDisplay = 'code'; this._renderSettings(); } }, icon('plus'), 'Add mirror') : null));
+    if ((this.state.newDisplay || !d) && !this._solo) {
       inner.append(h('div', { class: 'card', id: 'adddisplay' }, h('h3', { text: d ? 'Add a mirror' : 'Add your mirror' }), this._addDisplayBody(this.state.newDisplay || 'code')));
     }
     if (!d) { page.append(inner); return; }
     const banner = h('div', { 'data-settings': 'needs' });
     inner.append(banner, this._statusCard(d));
-    if (!d.has_mirror || !d.entities || !d.entities.screen) inner.append(this._connectionCard(d));
+    if (this._solo && (!d.entities || !d.entities.brightness)) inner.append(this._sourcesCard(d), this._listsCard(d), this._sportsCard(d), this._soloCard(d));
+    else if (!d.has_mirror || !d.entities || !d.entities.screen) inner.append(this._connectionCard(d));
     // the bottom button card is null on a Gen 1 (no button): append() would write the word "null" on the page
-    else inner.append(...[this._showsCard(d), this._screenCard(d), this._presenceCard(d), this._gesturesCard(d), this._paneOrderCard(d), this._buttonCard(d), this._speakerCard(d), this._connectionCard(d), this._diagnosticsCard(d)].filter(Boolean));
-    if (this._needs.size) {
+    else inner.append(...[this._showsCard(d), this._screenCard(d), this._presenceCard(d), this._gesturesCard(d), this._paneOrderCard(d), this._buttonCard(d), ...(this._solo ? [this._sourcesCard(d), this._listsCard(d), this._sportsCard(d), this._soloCard(d)] : [this._speakerCard(d), this._connectionCard(d)]), this._diagnosticsCard(d)].filter(Boolean));
+    if (this._needs.size && !this._solo) {
       // name only the newest version needed: installing it brings everything older too
       const num = (v) => (v.match(/\d+/g) || []).map(Number);
       const newer = (a, b) => { const x = num(a), y = num(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
@@ -522,6 +790,7 @@ class SettingsPage {
 
   /** A row this mirror's app is too old for: a pill instead of the control, and the version goes into the banner. */
   _needApp(label, version) {
+    if (this._solo) return document.createTextNode('');     // without Home Assistant a row the mirror can't do is simply left out
     const what = this._need(version);
     return this._row(label, h('span', { class: 'pill', 'data-needs': what, text: this._linuxKiosk ? 'Not on this kiosk yet' : 'Needs a newer app' }));
   }
@@ -609,7 +878,7 @@ class SettingsPage {
         if (sel) { sel.focus(); if (sel.showPicker) try { sel.showPicker(); } catch (e) { /* not allowed here */ } }
       } }, 'Change'))));
     const up = this._ent(d, 'walk_up_pane'), after = this._ent(d, 'walk_up_after');
-    const old = this._oldWalkUp(d);
+    const old = this._solo ? null : this._oldWalkUp(d);
     if (old) card.append(old);
     if (!up || !up.st) {
       card.append(this._row('Pane when someone walks up', h('span', { class: 'hint', text: up ? 'Reading…' : 'Turned off on the device page' })));
@@ -678,7 +947,7 @@ class SettingsPage {
     if (!followsOk && follows) this._need('Mirror app 1.0.0');
     const choices = [['on', 'Always on'], ['quiet', 'Off in quiet hours'],
       ['walkup', 'Lights up when someone walks up' + (followsOk ? '' : this._linuxKiosk ? ' (not on this kiosk yet)' : ' (needs a newer app)')],
-      ['off', 'Always off'], ['manual', 'You or your automations decide']];
+      ['off', 'Always off'], ['manual', this._solo ? 'I switch it myself' : 'You or your automations decide']];
     const sel = h('select', { class: 'field', style: 'width:auto;max-width:280px', 'data-settings': 'screen-choice', 'aria-label': 'When the screen is on',
       onChange: () => this._setScreenChoice(d, sel.value) },
       choices.map(([v, t]) => h('option', { value: v, selected: v === choice, disabled: v === 'walkup' && !followsOk, text: t })));
@@ -696,11 +965,11 @@ class SettingsPage {
     } else if (choice === 'walkup') {
       card.append(this._slider(this._ent(d, 'presence_hold'), 'Stays lit after you leave',
         { s30: '30 seconds', s60: '1 minute', s120: '2 minutes', s300: '5 minutes', s600: '10 minutes' },
-        'If an automation already brightens this mirror when someone is there, turn it off.'));
+        this._solo ? null : 'If an automation already brightens this mirror when someone is there, turn it off.'));
     } else if (choice === 'off') {
       card.append(h('div', { class: 'hint', text: 'Walking up won’t light it.' }));
     } else if (choice === 'manual') {
-      card.append(this._toggle(this._ent(d, 'screen'), 'Screen on', 'Automations can use the Screen switch on the mirror’s device page.'));
+      card.append(this._toggle(this._ent(d, 'screen'), 'Screen on', this._solo ? null : 'Automations can use the Screen switch on the mirror’s device page.'));
     }
     const b = this._ent(d, 'brightness');
     if (b) {
@@ -834,6 +1103,7 @@ class SettingsPage {
   }
 
   _otherSensor(d) {
+    if (this._solo) return null;                   // the other sensor is a Home Assistant entity
     const st = this._mirrorSt(d.id).status;
     const caps = st && st.kiosk && st.kiosk.capabilities;
     const states = (this._hass && this._hass.states) || {};
@@ -887,7 +1157,7 @@ class SettingsPage {
     const st = this._mirrorSt(d.id).status;
     const kept = st && st.presence && st.presence.settings && st.presence.settings.swipe_panes;
     const chosen = Array.isArray(kept) ? kept.slice() : (Array.isArray(e.st.attributes && e.st.attributes.panes) ? e.st.attributes.panes.slice() : []);
-    const others = (this._linuxKiosk ? 'the bottom button and ' : '') + 'the mirror’s Next pane and Previous pane buttons in Home Assistant';
+    const others = this._solo ? 'the bottom button' : (this._linuxKiosk ? 'the bottom button and ' : '') + 'the mirror’s Next pane and Previous pane buttons in Home Assistant';
     card.append(h('div', { class: 'hint', 'data-settings': 'pane-order-hint', text: e.st.state === 'on'
       ? 'Next and previous step through these panes: swipes, ' + others + '.'
       : 'Swipes are off (Gestures). Next and previous still step through these panes: ' + others + '.' }));
@@ -1235,7 +1505,8 @@ class SettingsPage {
       else if (s && s.attributes.unit_of_measurement && !isNaN(Number(s.state))) v = Math.round(Number(s.state) * 10) / 10 + ' ' + s.attributes.unit_of_measurement;
       box.append(this._row(label, h('span', { class: 'hint', text: v })));
     });
-    box.append(this._appUpdateRow(d));
+    const update = this._appUpdateRow(d);
+    if (update) box.append(update);                 // append(null) would write the word "null"
     const g = m.status && m.status.gesture;
     if (g) box.append(h('div', { class: 'name', style: 'margin-top:10px', text: 'Swipes' }), this._swipeReadout(g));
     box.append(this._mirrorSection(d));
@@ -1257,7 +1528,7 @@ class SettingsPage {
           } }, 'Reload page'),
         h('span', { class: 'hint', text: off ? 'The mirror can’t be reached right now.' : 'For a page that looks stuck or out of date. The mirror shows its current pane again.' })));
     }
-    box.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Also on the mirror’s device page, for automations.' }));
+    if (!this._solo) box.append(h('div', { class: 'hint', style: 'margin-top:8px', text: 'Also on the mirror’s device page, for automations.' }));
     return h('div', { class: 'card' },
       h('details', { class: 'fold', 'data-settings': 'diagnostics', style: 'margin-top:0;border-top:0', open: !!this.state.diagOpen || !!m.error, onToggle: (ev) => { this.state.diagOpen = ev.target.open; } },
         h('summary', { text: 'Diagnostics' }), box));
@@ -1274,7 +1545,7 @@ class SettingsPage {
     return this._row('Mirror app update', newer && can
       ? h('button', { class: 'btn sm primary', 'data-settings': 'app-install', disabled: busy, onClick: () => this._svc('update', 'install', { entity_id: u.id }) }, busy ? 'Installing…' : 'Install ' + (a.latest_version || ''))
       : h('span', { class: 'hint', text: newer ? (a.latest_version || 'A newer version') + ' is out' : 'Up to date' }),
-      newer && a.release_summary ? a.release_summary : null);
+      (newer || this._solo) && a.release_summary ? a.release_summary : null);      // without Home Assistant the mirror also says here why it could not look or install
   }
 
   /**
@@ -1429,21 +1700,22 @@ class SettingsPage {
   /** The time zone of one display: type a place, or leave it empty to follow Home Assistant's own zone (so a daylight-saving change just works). */
   _displayZoneField(d) {
     const ha = d.ha_timezone || (this._hass.config && this._hass.config.time_zone) || '';
+    const whose = this._solo ? 'the mirror’s own clock' : 'Home Assistant';
     let zones;
     try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { zones = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Europe/Paris', 'Asia/Tokyo', 'Australia/Sydney', 'UTC']; }
     const input = h('input', { class: 'field', type: 'text', list: 'gp-tzlist', 'data-display-zone': d.id, value: d.timezone || '', autocomplete: 'off', spellcheck: 'false',
-      placeholder: ha ? 'Follows Home Assistant (' + ha + ')' : 'Follows Home Assistant',
+      placeholder: ha ? 'Follows ' + whose + ' (' + ha + ')' : 'Follows ' + whose,
       onChange: () => this._setDisplayZone(d, input) });
     return h('div', {}, h('label', { class: 'lbl', text: 'Time zone' }), input,
       h('datalist', { id: 'gp-tzlist' }, zones.map((z) => h('option', { value: z }))),
-      h('div', { class: 'hint', text: d.timezone ? 'This mirror keeps its own zone. Empty the box to follow Home Assistant' + (ha ? ' (' + ha + ')' : '') + '.'
-        : 'Following Home Assistant' + (ha ? ' (' + ha + ')' : '') + ', so a daylight-saving change is picked up. Type a place to give this mirror its own.' }));
+      h('div', { class: 'hint', text: d.timezone ? 'This mirror keeps its own zone. Empty the box to follow ' + whose + (ha ? ' (' + ha + ')' : '') + '.'
+        : 'Following ' + whose + (ha ? ' (' + ha + ')' : '') + ', so a daylight-saving change is picked up. Type a place to give this mirror its own.' }));
   }
 
   async _setDisplayZone(d, input) {
     const v = input.value.trim();
     if (v && !validZone(v)) { this.toast('“' + v + '” is not a time zone name. Try one like America/Chicago.', true); input.value = d.timezone || ''; return; }
-    try { await this.ws({ type: 'glass_panes/displays/save', display: { id: d.id, timezone: v } }); this.toast(v ? 'Time zone set to ' + v : 'Following Home Assistant’s time zone'); } catch (e) { this.fail(e); }
+    try { await this.ws({ type: 'glass_panes/displays/save', display: { id: d.id, timezone: v } }); this.toast(v ? 'Time zone set to ' + v : this._solo ? 'Following the mirror’s own clock' : 'Following Home Assistant’s time zone'); } catch (e) { this.fail(e); }
     await this._reload();
   }
 

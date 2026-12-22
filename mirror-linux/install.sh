@@ -115,6 +115,23 @@ else
 fi
 rm -f "$APP/trial"
 chown -R glasspanes:glasspanes "$APP"
+# The hub: what lets this mirror run with no Home Assistant (agent/gpagent/hub.py). Its player, builder and shipped panes are the
+# integration's own files, gathered into shared/ by tools/stage_shared.py when the installer folder is made. Root-owned and outside
+# the versioned folder, so a kiosk update keeps them. An installer folder without them still installs: that mirror just needs Home Assistant.
+if [ -d "$HERE/shared/glass_panes" ] && [ -f "$HERE/hub/index.html" ]; then
+  say "installing the parts that run the mirror without Home Assistant"
+  install -d -m 755 /usr/lib/glass-panes
+  rm -rf /usr/lib/glass-panes/shared.new
+  mkdir -p /usr/lib/glass-panes/shared.new
+  cp -r "$HERE/shared/glass_panes" /usr/lib/glass-panes/shared.new/glass_panes
+  cp -r "$HERE/hub" /usr/lib/glass-panes/shared.new/hub
+  chown -R root:root /usr/lib/glass-panes/shared.new
+  chmod -R a+rX,go-w /usr/lib/glass-panes/shared.new
+  rm -rf /usr/lib/glass-panes/shared.old
+  [ -d /usr/lib/glass-panes/shared ] && mv /usr/lib/glass-panes/shared /usr/lib/glass-panes/shared.old
+  mv /usr/lib/glass-panes/shared.new /usr/lib/glass-panes/shared
+  rm -rf /usr/lib/glass-panes/shared.old
+fi
 
 mkdir -p "$LIB"
 install -m 755 "$HERE/system/update-guard.sh" "$LIB/update-guard.sh"

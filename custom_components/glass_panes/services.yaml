@@ -147,6 +147,20 @@ hide_camera:
       selector:
         text:
 
+refresh_picture:
+  fields:
+    entity_id:
+      required: true
+      example: camera.weather_map
+      selector:
+        entity:
+          multiple: true
+    display:
+      required: false
+      example: mirror
+      selector:
+        text:
+
 set_bindings:
   fields:
     bindings:

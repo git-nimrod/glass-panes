@@ -19,10 +19,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from . import access, events, probes, recovery
+from . import access, events, hub_web, probes, recovery
 from .agent import Agent
 from .audio import clean_text
 from .bootpage import TREE_PNG, boot_page
+from .hub_agent import OWN_ORIGIN
 from .cast import KINDS as CAST_KINDS, kind_of as cast_kind_of, url_problem as cast_url_problem
 from .pairing import LOCKED, OK, payload_problem, pretty
 from .system import local_address
@@ -71,6 +72,13 @@ class Handler(BaseHTTPRequestHandler):
         local = self._local()
         origin = self.headers.get("Origin", "")
         want_key = a.settings.get("key") or ""
+        if hub_web.is_hub_path(path):                 # the mirror without Home Assistant: its own logins, not the control key
+            no = access.refuse_hub(host=self.headers.get("Host", ""), origin=origin, local=local)
+            return self._err(*no) if no else hub_web.handle(self, "GET", path, args)
+        # A mirror without Home Assistant serves its own player, so the page's calls here are same-site and carry no Origin. The
+        # browser marks them (Sec-Fetch-Site), and on the mirror itself that mark stands in for the page's Origin.
+        if not origin and local and a.page_origin() == OWN_ORIGIN and self.headers.get("Sec-Fetch-Site") == "same-origin":
+            origin = OWN_ORIGIN
         no = access.refuse(path, host=self.headers.get("Host", ""), origin=origin, page_origin=a.page_origin(), local=local,
                            want_key=want_key, key=access.given_key(args, self.headers))
         if no:
@@ -103,7 +111,8 @@ class Handler(BaseHTTPRequestHandler):
             if not local:
                 return self._err(403, "only the mirror itself")
             return self._json(200, {"ok": True, "paired": not a.pairing_open(), "code": pretty(a.pairing.code),
-                                    "address": local_address(), "locked": a.pairing.locked(a.now())})
+                                    "address": local_address(), "locked": a.pairing.locked(a.now()),
+                                    "hub": a.hub is not None and a.hub_pages() is not None})
         if path == "/pair":
             return self._pair(access.pair_args(args, self.headers))
         if path == "/page/address":
@@ -199,7 +208,7 @@ class Handler(BaseHTTPRequestHandler):
             since = _int(args.get("since", "")) if "since" in args else None
             seq = a.events.wait_topic("sign", since if since is not None and since >= 0 else None, events.wait_seconds(args.get("wait")))
             return self._json(200, {"ok": True, "sign": a.esp.sign(), "swipes": a.gestures.swipes, "last": a.gestures.last,
-                                    "setup": a.gestures.setup.screen(), "seq": seq})
+                                    "setup": a.gestures.setup.screen(), "code": a.hub_code_on_screen(), "seq": seq})
         if path == "/esphome" and "esphome" in caps:
             return self._json(200, {"ok": True, "esphome": a.esp.json()})
         if path.startswith("/esphome/") and "esphome" in caps:
@@ -457,6 +466,9 @@ class Handler(BaseHTTPRequestHandler):
         a = self.agent
         target = urlsplit(self.path)
         args = {k: v[0] for k, v in parse_qs(target.query, keep_blank_values=True).items()}
+        if hub_web.is_hub_path(target.path):
+            no = access.refuse_hub(host=self.headers.get("Host", ""), origin=self.headers.get("Origin", ""), local=self._local())
+            return self._err(*no) if no else hub_web.handle(self, "POST", target.path, args)
         if not access.host_ok(self.headers.get("Host", "")):
             return self._err(403, "not allowed from this address name")
         if self.headers.get("Origin", "") or self._local():          # updates come only from Home Assistant
@@ -571,6 +583,7 @@ p{font-size:40px;line-height:1.4;margin:0;color:#bbb;max-width:900px}
 <p>In Home Assistant, open <span class="addr">Lemon Glass Panes &rsaquo; Mirrors &rsaquo; Add mirror &rsaquo; Pair with a code</span> and enter:</p>
 <div class="code" id="code">&middot;&middot;&middot; &middot;&middot;&middot;</div>
 <p>Mirror address: <span class="addr" id="addr">finding Wi-Fi&hellip;</span></p>
+<p id="nohub" hidden>No Home Assistant? On a phone on the same Wi-Fi, open <span class="addr" id="hubaddr"></span> and type the code there.</p>
 <p id="note"></p>
 </main><script>
 async function poll(){
@@ -579,6 +592,8 @@ async function poll(){
     if(s.paired){ location.replace('/start'); return; }
     document.getElementById('code').textContent = s.code;
     document.getElementById('addr').textContent = s.address ? s.address + ':8099' : 'finding Wi-Fi\\u2026';
+    document.getElementById('nohub').hidden = !(s.hub && s.address);
+    document.getElementById('hubaddr').textContent = s.address + ':8099/hub';
     document.getElementById('note').textContent = s.locked ? 'Too many wrong codes. Wait a minute for a new one.' : '';
   }catch(e){}
   setTimeout(poll, 3000);
@@ -591,6 +606,7 @@ def make_server(agent: Agent, host: str = "0.0.0.0", port: int = 8099) -> Thread
     handler = type("BoundHandler", (Handler,), {"agent": agent})
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
+    agent.hub_port = server.server_address[1]
     return server
 
 

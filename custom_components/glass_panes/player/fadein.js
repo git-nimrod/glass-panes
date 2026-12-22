@@ -43,7 +43,7 @@ export function readLight(answer) {
  * Dec 16, 2026). Each call after the first waits on the kiosk (wait=25 with the dark and lit it last got) and comes back as soon as
  * the light changes: about one call per 25 s at rest. A kiosk without /light (404, no `dark`) is asked once and then left alone.
  */
-export function watchKioskLight(appUrl, onLight, fetchFn = (u) => fetch(u, { mode: 'cors', cache: 'no-store' }), timers = { setTimeout, clearTimeout }) {
+export function watchKioskLight(appUrl, onLight, fetchFn = (u) => fetch(u, { mode: 'cors', cache: 'no-store' }), timers = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t) }) {      // wrapped: a browser refuses its own setTimeout called on another object
   let timer = null, stopped = false, last = null;
   const tick = () => fetchFn(appUrl + '/light' + (last ? '?wait=' + WAIT_S + '&dark=' + (last.dark ? 1 : 0) + '&lit=' + last.lit : ''))
     .then((r) => (r.status === 404 ? null : r.json()))

@@ -72,7 +72,8 @@
     },
     "widgets": {
       "type": "array",
-      "maxItems": 64,
+      "maxItems": 128,
+      "description": "At most 128 widgets, of which at most 64 are always built. A widget whose show_when uses only entity, time and days conditions (fixed height, no flow, nothing looking at it, a pane that doesn't fade widgets) is built only while its rule holds, so it doesn't count toward the 64.",
       "items": { "$ref": "#/$defs/widget" }
     }
   },

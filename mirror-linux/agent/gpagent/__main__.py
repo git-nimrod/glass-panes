@@ -147,6 +147,10 @@ def main() -> None:
                 agent.presence.tick()
             except Exception as e:             # noqa: BLE001
                 agent.log("presence_error", type(e).__name__)
+            try:
+                agent.hub_tick()               # without Home Assistant: the screen schedule, the walk-up pane, the builder's controls
+            except Exception as e:             # noqa: BLE001
+                agent.log("hub_error", type(e).__name__)
             time.sleep(1)
 
     threading.Thread(target=presence_clock, name="presence", daemon=True).start()

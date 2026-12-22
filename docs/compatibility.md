@@ -12,6 +12,7 @@ Each integration release, and the mirror software published alongside it. A newe
 
 | Integration | Mirror app (2AO) | Linux kiosk (Mirror 1.1) | Mirror image |
 |---|---|---|---|
+| 1.4.2 | 1.4.2 | 0.1.7 | |
 | 1.4.1 | 1.4.1 | 0.1.7 | |
 | 1.4.0 | 1.4.0 | 0.1.7 | lemon glass VPY v1.4.1217 |
 | 1.3.2 | 1.3.2 | 0.1.6 | lemon glass VPY v1.3.1216 |
@@ -29,6 +30,7 @@ Each integration release, and the mirror software published alongside it. A newe
 
 | Mirror app version | What it adds | Needed for |
 |---|---|---|
+| 1.4.2 | **Widgets that share a spot** are only built while their rule holds, and **Refresh a picture** fetches an image widget's picture again at once. [Notes](release-notes/app-v1.4.2.md) | Widgets that share a spot, Refresh a picture |
 | 1.4.1 | **The screen stays off** when switched off with the stock Swipe lock screen, every screen change reaches Home Assistant, and the mirror reports how far its clock is behind Home Assistant's. [Notes](release-notes/app-v1.4.1.md) | Clock behind Home Assistant sensor |
 | 1.4.0 | **Live updates** to Home Assistant, a network watchdog, Home Assistant's time after a power cut, every font weight drawn natively, walk-up fade, and memory pausing only when memory is really low. [Notes](release-notes/app-v1.4.0.md) | Live updates, walk-up fade, header key |
 | 1.3.2 | **Home Assistant's new address reaches the mirror** on mirrors that draw panes themselves (the native renderer, on by default), where the 1.3.1 fix never fired. [Notes](release-notes/app-v1.3.2.md) | Finding Home Assistant after its address changes |
@@ -77,6 +79,8 @@ Each integration release, and the mirror software published alongside it. A newe
 | **Clock behind Home Assistant** (`sensor.glass_panes_<display>_clock_behind_home_assistant`): how far the mirror's own clock is behind Home Assistant's, for a Gen 1 mirror that started in 1970 | Mirror app 1.4.1 and integration 1.4.1 | Unknown with an older app and on the Linux kiosk. The pane draws Home Assistant's time either way (Mirror app 1.4.0). |
 | **The control key and the mirror's login travel in headers**, never in an address | Mirror app 1.4.0, Linux kiosk 0.1.7, and integration 1.4.0 | Home Assistant sends older mirrors `?key=` as before. Nothing to do. |
 | **Home Assistant's new address reaches the mirror by itself** (after a router restart gives Home Assistant a new IP), the loading screen saying **Can't reach Home Assistant at …**, and **Show a code on the mirror** under **Connection > Pair again…** | Mirror app 1.3.2 (1.3.1 only with the native renderer off), and the Linux kiosk 0.1.5 | Older versions keep trying the old address on the loading screen. Make the mirror show a code (`adb shell "am start -n com.nimrod.mirrorkiosk/.MainActivity --es pair 1"`, or `sudo glass-panes set pairing on` on the Linux kiosk), then **Pair again…** with the new address under **Advanced**. |
+| **Widgets that share a spot**: a widget whose rule uses only entity, time and days conditions is built only while the rule holds, and doesn't count toward the 64 widgets a pane may have built at once (up to 128 in all) | Integration 1.4.2. The Android app's native renderer: Mirror app 1.4.2 | The player page and the Linux kiosk need nothing new. An older Android app builds every widget, so keep panes at 64 widgets or fewer while a mirror runs one. |
+| **Refresh a picture** (`glass_panes.refresh_picture`): image widgets fetch a picture again at once | Integration 1.4.2. The Android app's native renderer: Mirror app 1.4.2 | The player page and the Linux kiosk need nothing new. With an older app the native renderer waits for its next `refresh_s`. |
 | **A camera in a corner** over any pane (`glass_panes.show_camera`, the camera corner blueprint) | The web player: any mirror app with the camera widget (1.0.0) when the pane is drawn by the web player, and the Linux kiosk. The Android app's native renderer: Mirror app 1.3.0 | With Mirror app 1.2.2 or older and a pane the native renderer draws, the corner camera does not show (the pane underneath is unchanged). |
 | **Weather particles** widget (rain, snow, sleet, hail, storm, fog, wind, snow piles, puddles, swaying widgets) | any; drawn natively from Mirror app 1.3.0 | The player page draws it with any app. An older app on the native renderer shows a pane with this widget in the player page. |
 | Custom cards Vitro has no native version of (apexcharts-card, power-flow-card-plus and others) in a dashboard or single-card widget | Mirror app 1.3.0, for the native renderer | Only that card runs in a small browser page, at most 4 on the mirror and none while memory stays critical; past that, or with an older app, Home Assistant's own page draws the whole dashboard in a browser box. |

@@ -40,7 +40,7 @@ That has two benefits:
 - `brightness`: optional backlight percent to request while the pane shows.
 - `burn_in_saver`: optional, `true` to let the whole pane drift a few pixels over about 40 minutes, so a screen that is on for hours never holds the same pixels. Too slow to notice. (Now playing has its own `burn_in_saver` option for just that widget.)
 - `motion`: optional. `{"widgets": "fade"}` makes widgets that "show when" rules switch on and off fade in and out instead of popping, over `fade_s` seconds (0.6 to 2, 0.6 when left out; **Fade length** in the builder). Panes made from Lemon Glass Panes 0.10.10 on start with it; older panes stay as they were until you tick **Fade** in the builder. A display that asks for reduced motion never fades.
-- Max 64 widgets per pane (a Lululemon Studio mirror has about 950 MB of RAM).
+- At most 128 widgets per pane, and at most 64 of them always built (a Lululemon Studio mirror has about 950 MB of RAM). A widget that can wait for its "show when" rule (see [Widgets that share a spot](#widgets-that-share-a-spot)) doesn't count toward the 64.
 
 ## Widget (common fields)
 `id`, `type`, `x`, `y`, `w`, `h` are required. Everything is in canvas pixels. A widget must stay inside the canvas.
@@ -111,6 +111,17 @@ With the sports option "Only on game day" on, `sports` has nothing to show on ot
 - **Conditions can look at other widgets**, so widgets can depend on each other. They cannot depend on each other in a circle. "A shows while B has content, B shows while A has content" is refused by the checks (builder and `save_pane`). So is naming a widget that is not in the pane, or the widget itself. A looping video (`video`) cannot take a rule, because the display app plays it by itself.
 - **`flow.show_if: <id>` still works.** It is exactly a `has_content` condition on that widget, combined with `show_when` (both must allow it). The builder shows it as that condition and moves it into `show_when` the first time you edit the rule.
 - **Day and time are separate conditions.** A window through midnight is judged on the clock alone. "Friday, 22:00 to 02:00" cannot be written as one condition, because Saturday 01:00 would fail the Friday test.
+
+### Widgets that share a spot
+
+Two or more widgets can take turns in one spot: a rain radar when rain is coming, a commute map on dry work mornings. Give each one a rule. A widget is only built while its rule holds, and taken down again when it stops, when all of this is true:
+
+- its rule uses only `entity`, `time` and `days` conditions (a `presence` rule fades the widget in and out, so it stays built);
+- it has a fixed height (no `auto_height`) and no `flow`;
+- no other widget looks at it through `has_content`, `empty`, `flow.after` or `flow.show_if`;
+- it isn't a whole-screen decoration (`options.whole_screen`), and the pane doesn't fade widgets (`motion.widgets: "fade"`).
+
+Such a widget fetches nothing and uses no memory while it's off, and it doesn't count toward the 64 widgets a pane may have built at once (a pane holds up to 128). Every other widget is built when the pane loads, as before. The player page does this with integration 1.4.2, the Android app's own renderer from Mirror app 1.4.2; an older app builds every widget, so keep a pane at 64 widgets or fewer while a mirror runs one. The builder always builds every widget, so you can edit the ones that are off.
 
 ### When it is off or empty: close the gap, or keep the space
 `when_hidden` is set per widget.

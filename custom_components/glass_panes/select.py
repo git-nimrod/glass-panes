@@ -88,6 +88,9 @@ class DisplayPaneSelect(SelectEntity):
         # a camera in a corner over the pane (glass_panes.show_camera); the player draws it while this is here
         if overlay := self._manager.camera_overlay(self._display_id):
             self._attr_extra_state_attributes["camera_overlay"] = overlay
+        # entity -> a number: an image widget fetches that entity's picture again when its number changes (glass_panes.refresh_picture)
+        if pictures := self._manager.picture_revisions(self._display_id):
+            self._attr_extra_state_attributes["picture_revisions"] = pictures
         if record:
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, self._display_id)},

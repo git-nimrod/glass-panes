@@ -1,0 +1,27 @@
+{
+  "about": "Which widgets wait to be built until their show-when rule holds (#64). The player, the integration and the mirror app all run these cases (PaneDeferTest here); `expect` is the sorted ids.",
+  "cases": [
+    { "name": "two alternatives in one spot", "expect": ["commute", "radar"], "pane": { "widgets": [
+      { "id": "clock", "type": "clock", "x": 0, "y": 0, "w": 500, "h": 150 },
+      { "id": "radar", "type": "radar_map", "x": 760, "y": 1600, "w": 280, "h": 280, "show_when": { "conditions": [ { "kind": "entity", "slot": "when_rain", "test": "is", "value": "on" } ] } },
+      { "id": "commute", "type": "entity_value", "x": 760, "y": 1640, "w": 280, "h": 120, "show_when": { "match": "all", "conditions": [
+        { "kind": "entity", "slot": "when_rain", "test": "is", "value": "off" }, { "kind": "days", "days": ["tue", "wed", "thu"] }, { "kind": "time", "from": "06:00", "to": "12:00" } ] } } ] } },
+    { "name": "a pane that fades widgets builds everything", "expect": [], "pane": { "motion": { "widgets": "fade" }, "widgets": [
+      { "id": "radar", "type": "radar_map", "x": 0, "y": 0, "w": 280, "h": 280, "show_when": { "conditions": [ { "kind": "time", "from": "06:00", "to": "12:00" } ] } } ] } },
+    { "name": "presence, auto height, flow and whole screen are built", "expect": [], "pane": { "widgets": [
+      { "id": "hi", "type": "text", "x": 0, "y": 0, "w": 200, "h": 40, "show_when": { "conditions": [ { "kind": "presence", "test": "here" } ] } },
+      { "id": "mix", "type": "text", "x": 0, "y": 80, "w": 200, "h": 40, "show_when": { "conditions": [ { "kind": "time", "from": "06:00", "to": "12:00" }, { "kind": "presence", "test": "here" } ] } },
+      { "id": "grow", "type": "text", "x": 0, "y": 160, "w": 200, "h": 40, "auto_height": true, "show_when": { "conditions": [ { "kind": "days", "days": ["mon"] } ] } },
+      { "id": "follows", "type": "text", "x": 0, "y": 240, "w": 200, "h": 40, "flow": { "after": "hi" }, "show_when": { "conditions": [ { "kind": "days", "days": ["mon"] } ] } },
+      { "id": "snow", "type": "weather_fx", "x": 0, "y": 0, "w": 1080, "h": 1920, "options": { "whole_screen": true }, "show_when": { "conditions": [ { "kind": "days", "days": ["mon"] } ] } } ] } },
+    { "name": "a widget another one looks at is built", "expect": ["c"], "pane": { "widgets": [
+      { "id": "a", "type": "text", "x": 0, "y": 0, "w": 200, "h": 40, "show_when": { "conditions": [ { "kind": "days", "days": ["mon"] } ] } },
+      { "id": "b", "type": "text", "x": 0, "y": 80, "w": 200, "h": 40, "show_when": { "conditions": [ { "kind": "days", "days": ["tue"] } ] } },
+      { "id": "c", "type": "text", "x": 0, "y": 160, "w": 200, "h": 40, "show_when": { "conditions": [ { "kind": "time", "from": "06:00", "to": "12:00" } ] } },
+      { "id": "e", "type": "text", "x": 0, "y": 320, "w": 200, "h": 40, "show_when": { "conditions": [ { "kind": "empty", "widget": "a" } ] } },
+      { "id": "d", "type": "text", "x": 0, "y": 240, "w": 200, "h": 40, "flow": { "after": ["b"] } } ] } },
+    { "name": "an older show_if keeps its target built", "expect": [], "pane": { "widgets": [
+      { "id": "a", "type": "text", "x": 0, "y": 0, "w": 200, "h": 40, "show_when": { "conditions": [ { "kind": "days", "days": ["mon"] } ] } },
+      { "id": "b", "type": "text", "x": 0, "y": 80, "w": 200, "h": 40, "flow": { "show_if": "a" } } ] } }
+  ]
+}

@@ -55,6 +55,7 @@ class NativePaneHost(
         override fun cameraLogin(): Pair<String, String>? = haBase to token
         override fun islandUrl(paneId: String, widgetId: String): String? = PaneIsland.url(pageUrl, paneId, widgetId, token)
         override val cornerCamera: Boolean get() = corner != null
+        override fun pictureRevision(entityId: String): Any? = client.selectState()?.get("attributes").obj()["picture_revisions"].obj()[entityId]
     }
 
     // ---- a camera in a corner over the pane (glass_panes.show_camera; CornerCamera). Main thread.

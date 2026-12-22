@@ -57,3 +57,24 @@ class ShrinkTest {
         assertEquals(1, Shrink.sample(0, 0, 46, 46))
     }
 }
+
+/** The playing bars: ten steps a second, the same heights as player.css's gp-eq keyframes. */
+class EqBarsTest {
+    private val css = listOf(0.25f, 0.328f, 0.514f, 0.736f, 0.922f, 1f, 0.922f, 0.736f, 0.514f, 0.328f)
+
+    @Test fun theFirstBarFollowsTheKeyframes() {
+        for (i in 0 until 30) assertEquals(css[i % 10], EqBars.level(i.toLong(), 0), 0.001f)
+    }
+
+    @Test fun theOthersRunAheadByTheirDelay() {
+        for (i in 0 until 10) {
+            assertEquals(css[(i + 3) % 10], EqBars.level(i.toLong(), 1), 0.001f)
+            assertEquals(css[(i + 6) % 10], EqBars.level(i.toLong(), 2), 0.001f)
+            assertEquals(css[(i + 2) % 10], EqBars.level(i.toLong(), 3), 0.001f)
+        }
+    }
+
+    @Test fun aMirrorUpForMonthsStillCounts() {
+        assertEquals(EqBars.level(7, 1), EqBars.level(10_000_000_007L, 1), 0f)
+    }
+}

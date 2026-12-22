@@ -116,6 +116,22 @@ export function conditionsOf(w) {
   return [...(legacy ? [legacy] : []), ...((w && w.show_when && w.show_when.conditions) || [])];
 }
 
+const DEFER = new Set(['entity', 'time', 'days']);
+/** #64: widgets built only while their rule holds (panes.py deferrable_ids, PaneDefer.kt): entity/time/days rule only, fixed height, no
+ *  flow, nothing looking at it, not whole_screen, pane doesn't fade widgets. */
+export function deferrableIds(ws, motion) {
+  const seen = new Set();
+  if (motion === 'fade') return seen;
+  ws.forEach((w) => {
+    conditionsOf(w).forEach((c) => { if ((c.kind === 'has_content' || c.kind === 'empty') && c.widget) seen.add(c.widget); });
+    if (w.flow && w.flow.after) [].concat(w.flow.after).forEach((id) => seen.add(id));
+  });
+  return new Set(ws.filter((w) => {
+    const cs = (w.show_when && w.show_when.conditions) || [];
+    return w.id && !seen.has(w.id) && !w.auto_height && w.flow == null && !(w.options && w.options.whole_screen) && cs.length && cs.every((c) => DEFER.has(c.kind));
+  }).map((w) => w.id));
+}
+
 /** Should this widget be on? flow.show_if AND the show_when rule must both allow it (a widget with neither is always on). */
 export function widgetShouldShow(w, env) {
   const legacy = legacyCondition(w);

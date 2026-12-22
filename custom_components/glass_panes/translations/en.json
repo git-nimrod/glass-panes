@@ -89,6 +89,20 @@
         }
       }
     },
+    "refresh_picture": {
+      "name": "Refresh a picture",
+      "description": "Make every mirror showing this entity's picture in an Image widget fetch it again now. Use it right after a script redraws a picture whose entity state doesn't change, such as a Local File camera. Needs mirror app 1.4.2 or later.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "The camera or other entity whose picture changed (one or more)."
+        },
+        "display": {
+          "name": "Mirror",
+          "description": "Only this mirror (its id, or its pane select). Leave empty for every mirror."
+        }
+      }
+    },
     "save_display": {
       "name": "Save mirror",
       "description": "Create a mirror, or change one that has the given id. Administrators only.",
