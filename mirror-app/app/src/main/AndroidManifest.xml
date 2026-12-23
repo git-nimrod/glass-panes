@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- the microphone test (MicProbe.kt, GET /mic/test): loudness numbers only, nothing is recorded or sent. Like the camera, the permission is granted over adb -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- the sound of a Gen 1's speakers (SpeakerBass.kt, SpeakerEq.kt): an ordinary permission, granted at install -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- the Bluetooth test (BtProbe.kt, GET /bluetooth/test): turns Bluetooth on if needed, counts nearby advertisements, keeps no address or name.
          BLUETOOTH and BLUETOOTH_ADMIN are granted at install; the location permission (needed on Android 6 to receive scan results) is granted over adb -->
     <uses-permission android:name="android.permission.BLUETOOTH" />

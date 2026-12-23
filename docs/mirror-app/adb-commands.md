@@ -75,6 +75,8 @@ adb shell "am start -n com.nimrod.mirrorkiosk/.MainActivity --es url '<page addr
 | `--es alive_webhook '...'` | The id of a second Home Assistant webhook that receives the "still alive" messages (0.11.0+; see [api.md](api.md)). Nothing is sent without it |
 | `--es pair 1` | App 0.12.0+: show the pairing code again (to pair a mirror that is already set up with a new code). `--es pair 0` cancels it. See [install-app-lululemon-studio.md](install-app-lululemon-studio.md) |
 | `--es key '...'` | Optional password for the control server (port 8099), required from other devices if set |
+| `--es speaker_bass '0'` | 1.4.5+, 2AO: go back to the old speaker sound, without bass or equalizer. `'1'` turns the bass back on (it is on by default) |
+| `--es speaker_eq '0'` | 1.4.5+, 2AO: switch off the speakers' equalizer and keep the bass. `'1'` turns it back on (it is on by default) |
 | `--es rotation '...'` | `portrait`, `portrait_reverse`, `landscape`, `landscape_reverse` or `auto`. **Unproven**: see "Turning the picture" below |
 
 `Warning: Activity not started, its current task has been brought to the front` is normal when the app was already running, and the app still received the new settings.

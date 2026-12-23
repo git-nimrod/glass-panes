@@ -20,10 +20,12 @@ const PATH = /^[a-z0-9][a-z0-9_-]*(\/[A-Za-z0-9_-]+)?$/;
 const ROOT_CSS = '.header{display:none!important}#view,hui-view-container{padding-top:0!important;min-height:100vh!important}';
 const VIEW_BG_CSS = 'hui-view-background{display:none!important}';
 const MAIN_CSS = 'ha-sidebar{display:none!important}';
+const MAIN_CSS_CLEAR = 'partial-panel-resolver::before{background:none!important}';   // HA 2026.12 paints the page here too
 // HA 2026.10's ha-drawer: a fixed 256 px .sidebar-shell and an .app-content padded to make room for it (checked on 2026.10.4)
 const DRAWER_CSS = '.sidebar-shell{display:none!important}.app-content{padding-left:0!important;margin-left:0!important}';
-const DOC_CSS_CLEAR = 'html,body{background:transparent!important}' +
-  'html{--primary-background-color:transparent!important;--lovelace-background:transparent!important;--secondary-background-color:transparent!important}';
+// See-through takes the page's background off where it is painted. It leaves --primary-background-color alone: gauges draw the part that
+// isn't filled in with it (Home Assistant's own and modern-circular-gauge), so clearing it made that part vanish.
+const DOC_CSS_CLEAR = 'html,body{background:transparent!important}html{--lovelace-background:transparent!important}';
 
 function deepFind(root, tag, depth = 0) {
   if (!root || depth > 8) return null;
@@ -52,10 +54,10 @@ export function dress(frame, o) {
   const clear = o.transparent !== false, bare = o.hide_header !== false;
   if (clear) addStyle(doc, 'gp-clear', DOC_CSS_CLEAR);
   if (!clear && !bare) return true;
+  const main = deepFind(doc, 'home-assistant-main');
+  if (main && main.shadowRoot) addStyle(main.shadowRoot, 'gp-main', (bare ? MAIN_CSS : '') + (clear ? MAIN_CSS_CLEAR : ''));
   if (bare) {
-    const main = deepFind(doc, 'home-assistant-main');
     if (main && main.shadowRoot) {
-      addStyle(main.shadowRoot, 'gp-main', MAIN_CSS);
       main.style.setProperty('--mdc-drawer-width', '0px');
     }
     const drawer = deepFind(doc, 'ha-drawer');
@@ -314,11 +316,12 @@ function showView(ctx, path, o, one = false) {
   });
   ctx.every(1000, tick);
 
-  // fit: once the cards are there, find the largest zoom at which the whole view fits the box; again every 10 minutes (cards grow)
+  // fit: once the cards are there, find the largest zoom at which the whole view fits the box; again when it has grown or shrunk, looked at every 10 minutes
   if (fit) {
-    let search = null, settledAt = 0, startAt = Date.now() + 2500, narrow = 1, narrowFrom = 0, gaveUp = false, narrowView = null, narrowAt = 1;
+    let search = null, settledAt = 0, settledH = 0, startAt = Date.now() + 2500, narrow = 1, narrowFrom = 0, gaveUp = false, narrowView = null, narrowAt = 1;
     const narrowTo = (pc, f) => {
-      pc.view.style.maxWidth = f < 1 ? (f * 100).toFixed(1) + '%' : ''; pc.view.style.margin = f < 1 ? '0 auto' : '';
+      // with a width: auto margins alone let the flex row round it shrink a card with no width of its own (a round gauge) to nothing
+      Object.assign(pc.view.style, f < 1 ? { width: '100%', maxWidth: (f * 100).toFixed(1) + '%', margin: '0 auto' } : { width: '', maxWidth: '', margin: '' });
       narrowView = pc.view; narrowAt = f;
     };
     ctx.every(1000, () => {
@@ -327,8 +330,15 @@ function showView(ctx, path, o, one = false) {
       const pc = one && panelCard(frame);
       if (pc && (pc.view !== narrowView || narrowAt !== narrow)) narrowTo(pc, narrow);   // a rebuilt view starts at full width
       if (!search) {
-        if (now < startAt || (settledAt && now - settledAt < 600000)) return;
-        if (settledAt) { narrowFrom = 0; gaveUp = false; }   // the 10-minute look again may narrow further (kept narrow: no cut-off flash)
+        if (now < startAt || (settledAt && settledH && now - settledAt < 600000)) return;
+        if (settledAt) {
+          // as tall as when it settled: nothing to fit again (trying a bigger zoom to be sure was a blink every 10 minutes)
+          const tall = viewHeight(frame, one) * zoom, was = settledH;
+          if (tall <= 0) return;
+          settledH = tall;
+          if (!was || Math.abs(tall - was) <= 2) { if (was) settledAt = now; return; }
+          narrowFrom = 0; gaveUp = false;                      // it may narrow further (kept narrow: no cut-off flash)
+        }
         search = new FitSearch(maxZoom, h);
       }
       const hCss = viewHeight(frame, one);
@@ -350,7 +360,7 @@ function showView(ctx, path, o, one = false) {
         }
       }
       if (Math.abs(next - zoom) > 0.005) { zoom = next; size(zoom); }
-      if (search.done) { search = null; settledAt = now; }
+      if (search.done) { search = null; settledAt = now; settledH = 0; }
     });
   }
   setTimeout(() => { if (!shown && ctx.alive()) { shown = true; frame.style.opacity = '1'; } }, 15000);   // never stay invisible

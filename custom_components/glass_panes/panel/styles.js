@@ -376,7 +376,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
   .dock .grp.view { order: 2; }
   .has-inspector .dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(42vh + 10px); bottom: calc(42dvh + 10px); margin: 0; }
   .top { gap: 8px; padding: 0 10px; }
-  .wactions { grid-template-columns: repeat(4, minmax(0, 1fr)); }      /* the panel is full width here: one row of four */
+  .wactions { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }      /* the panel is full width here: one row of four where the words fit, else two by two */
   .panebar .hint { display: none; }
 }
 @media (max-width: 860px) {
@@ -433,7 +433,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
   .btn, .btn.sm, .btn.icon, .seg button, .chip .chipgo, .chip select, .chip button, select.field, input.field { min-height: 44px; }
   .btn.icon, .chip button { min-width: 44px; }
   .swatch { width: 44px; height: 44px; }
-  input[type=checkbox], input[type=radio] { width: 22px; height: 22px; }
+  input[type=checkbox]:not(.switch, .switch input), input[type=radio] { width: 22px; height: 22px; }
   label.check { min-height: 44px; display: flex; align-items: center; gap: 10px; }
   .handle::before, .box .x::before, .box .eye::before { content: ''; position: absolute; inset: calc(-14px * var(--inv, 3)); border-radius: 50%; }
   .mdel::before { content: ''; position: absolute; inset: -11px; border-radius: 50%; }

@@ -390,7 +390,9 @@ class NativePaneHost(
         const val FADE_MS = 320L
         const val SLIDE_MS = 360L
         const val REDRAW_WAIT_MS = 250L  // entity changes this close together share one redraw
-        private val COMMON_WEIGHTS = listOf(300, 400, 500, 600, 700)
+        // every weight: a widget can draw a line in any of them (a pane on the tested mirror drew one at 200, the file was not here, and
+        // the whole pane went to the web player, whose engine then stays in memory); the files are small and fetched once
+        private val COMMON_WEIGHTS = listOf(100, 200, 300, 400, 500, 600, 700, 800, 900)
         // video and camera hold a decoder or a stream; a dashboard keeps its own live HA connection while hidden (its zoom is remembered)
         private val UNKEPT = setOf("video", "camera", "ha_dashboard")
 

@@ -97,6 +97,7 @@ class ControlService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Kiosk.init(this)
         AudioPlayer.init(this)
+        SpeakerBass.keep(this)                    // a Gen 1's speakers with their bass; a restart of the mirror forgets it
         if (!running) start()
         return START_STICKY            // Android restarts us if we get killed
     }

@@ -227,6 +227,15 @@ class PaneCoreTest {
         assertEquals(1f, PaneDashboard.narrowNext(0.6f, 900, 905, min, 600)!!, 0f)                           // narrower made it no shorter: full width
     }
 
+    @Test fun aSettledDashboardIsFittedAgainOnlyWhenItsHeightChanged() {
+        assertTrue("the same height, even a too tall one", !PaneDashboard.refit(700, 701, 600, false))
+        assertTrue("grew past the box", PaneDashboard.refit(560, 640, 600, false))
+        assertTrue("shrank and left room", PaneDashboard.refit(560, 400, 600, false))
+        assertTrue("already at its biggest", !PaneDashboard.refit(560, 400, 600, true))
+        assertTrue("grew but still fits", !PaneDashboard.refit(530, 580, 600, false))
+        assertTrue("not measured", !PaneDashboard.refit(560, -1, 600, false))
+    }
+
     @Test fun weatherParticlesAreNative() {
         org.junit.Assume.assumeTrue("the public default font (Roboto)", PaneExtras.DEFAULT_FONT == null)
         fun with(o: String) = NativeSupport.problem(Json.parse("""{"widgets":[{"id":"fx","type":"weather_particles","x":0,"y":0,"w":1080,"h":1920,"options":$o}]}""").obj())

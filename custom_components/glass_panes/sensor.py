@@ -66,7 +66,8 @@ class AppUptime(_Diagnostic):
     @property
     def native_value(self) -> Any:
         value = (self._status or {}).get("uptime_s")
-        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+        # in steps of 5 minutes: a new number at every 30 s poll was a history row each time, 2,880 a day per mirror
+        return int(value) // 300 * 300 if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 class AppVersion(_Diagnostic):

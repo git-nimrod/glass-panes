@@ -20,6 +20,7 @@ import dev.glassworks.engine.vitro.model.LovelaceParser
 import dev.glassworks.engine.vitro.model.LovelaceResource
 import dev.glassworks.engine.vitro.theme.ThemeCatalog
 import dev.glassworks.engine.vitro.data.HaToken
+import dev.glassworks.engine.vitro.ui.IslandLook
 import dev.glassworks.engine.vitro.ui.VitroSession
 import dev.glassworks.engine.vitro.ui.VitroView
 import dev.glassworks.engine.vitro.ui.cardFailedInIsland
@@ -60,6 +61,10 @@ object PaneDashboard {
     /** null when an ha_card widget has a card to draw: a Lovelace card config with a type. */
     fun cardProblem(w: Map<String, Any?>): String? =
         if (cardOf(w["options"].obj()) == null) "ha_card: no card picked" else null
+
+    /** Whether a view that settled [was] px tall and is now [now] px needs fitting again: it no longer fits, or it left room to grow. Pure (tested). */
+    fun refit(was: Int, now: Int, boxH: Int, atMax: Boolean): Boolean =
+        now > 0 && kotlin.math.abs(now - was) > 2 && (now > boxH || (now < boxH * 0.85f && !atMax))
 
     private fun cardOf(opts: Map<String, Any?>): Map<String, Any?>? =
         opts["card"].obj().takeIf { (it["type"] as? String).orEmpty().isNotBlank() }
@@ -137,6 +142,10 @@ object PaneDashboard {
 
     const val MIN_FIT = 0.75f
 
+    /** The app's browser engine draws one CSS pixel as one glass pixel for the player's address (MainActivity.runtime). */
+    private const val ENGINE_RATIO = 1f
+    private const val RECHECK_MS = 10 * 60_000L
+
     /**
      * ha_card's narrowing, as the player does it (dashboard.js): a card that keeps its shape (a square button-card) is as tall at any
      * zoom, so when even the smallest zoom cuts it off, it is made narrower (centred) until it fits or is a third of the box wide.
@@ -153,7 +162,15 @@ object PaneDashboard {
     /** Entities one dashboard widget follows beyond its view's own because an island card read them (Glassworks keeps a cap too). */
     const val MAX_EXTRA = 50
 
-    class Dashboard(spec: Map<String, Any?>, private val ctx: Context, private val host: PaneView) : PaneView.Native(spec, FrameLayout(ctx)) {
+    /** The widget's spot. It says when it is on screen or not (the mirror's screen off, another app in front), so the cards can rest. */
+    private class Stage(ctx: Context) : FrameLayout(ctx) {
+        var onShown: (Boolean) -> Unit = {}
+        private fun tell() = onShown(windowVisibility == View.VISIBLE && isShown)
+        override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); tell() }
+        override fun onVisibilityChanged(changedView: View, visibility: Int) { super.onVisibilityChanged(changedView, visibility); if (isAttachedToWindow) tell() }
+    }
+
+    class Dashboard(spec: Map<String, Any?>, private val ctx: Context, private val host: PaneView) : PaneView.Native(spec, Stage(ctx)) {
         /** ha_card: the one card's dashboard ([cardDashboard]); null for ha_dashboard, which loads the view at [path]. */
         private val cardDash: Map<String, Any?>? = if (spec["type"] == "ha_card") cardDashboard(opts) else null
         /** What the log and the browser box call this widget: the dashboard view's address, or "card <its type>". */
@@ -182,6 +199,7 @@ object PaneDashboard {
         private var client: HaDashboardClient? = null
         @Volatile private var closed = false
         private var shown = false
+        private var onScreen = true
         private val login: Pair<String, String>? = host.io.haLogin()
         private var viewPath: String? = null
         private var config: DashboardConfig? = null
@@ -189,11 +207,26 @@ object PaneDashboard {
         private var resources: List<LovelaceResource> = emptyList()
         private var search: FitSearch? = null
         private val measure = Runnable { fitStep() }
-        private val recheck = Runnable { if (!closed && fit) { narrowFrom = 0; narrowGaveUp = false; search = FitSearch(maxZoom, boxH); fitStep() } }
+        private val seeThrough = opts["transparent"] != false
+        private var settledH = 0
+        // cards that grow later (a busier calendar) get a new fit; the same height as last time changes nothing, so nothing blinks
+        private val recheck = Runnable { recheckFit() }
+        private fun recheckFit() {
+            if (closed || !fit) return
+            if (!refit(settledH, vitro.contentHeightPx(), boxH, zoom >= maxZoom - 0.01f)) { main.postDelayed(recheck, RECHECK_MS); return }
+            narrowFrom = 0; narrowGaveUp = false; search = FitSearch(maxZoom, boxH); fitStep()
+        }
+        private fun settle() {
+            settledH = 0
+            main.removeCallbacks(recheck)
+            main.postDelayed({ if (!closed) settledH = vitro.contentHeightPx() }, 1000)      // once the last zoom is laid out
+            main.postDelayed(recheck, RECHECK_MS)
+        }
         private var vitro = makeVitro()
 
         init {
-            (view as FrameLayout).apply {
+            (view as Stage).apply {
+                onShown = { on -> onScreen = on; if (!closed) vitro.activityShown = on }
                 clipChildren = true
                 addView(vitro, placed())
             }
@@ -205,7 +238,7 @@ object PaneDashboard {
             val cardCtx = vctx
             val v = VitroView(cardCtx, store, 0x00000000)
             v.hideHeader = opts["hide_header"] != false
-            v.seeThrough = opts["transparent"] != false
+            v.seeThrough = seeThrough
             v.layoutWidthOverridePx = drawW                            // the box (in dp: box / zoom), not the screen, sets HA's columns
             if (opts["dark"] != false) v.darkMode = true               // off: Android's own light/dark, as the player follows the system
             v.alpha = if (shown) 1f else 0f
@@ -245,6 +278,7 @@ object PaneDashboard {
                 subscribeWs = { msg, onEvent, onError -> client?.subscribeWs(msg, onEvent, onError) ?: run { onError(null); {} } },
                 subscribeWsFresh = { message, onEvent, onError -> client?.subscribeWsFresh(message, onEvent, onError) ?: run { onError(null); {} } },
                 loadDisplay = { ids -> client?.loadDisplayFor(ids) ?: false },
+                islandLook = IslandLook(ENGINE_RATIO, if (fit) minOf(MIN_FIT, maxZoom)..maxZoom else null, if (seeThrough) host.paneBackground or 0xFF000000.toInt() else null),
                 touch = false,                                             // a mirror has no touch screen
                 matchedNeedFrontend = { card, reason -> v.matchedNeedFrontend(card, reason) },   // ends in onWebView (above)
                 svgNeedsFrontend = { url, reason -> v.svgNeedsFrontend(url, reason) },
@@ -284,6 +318,7 @@ object PaneDashboard {
             fresh.resourcesList = resources
             (view as FrameLayout).addView(fresh, placed())
             vitro = fresh
+            fresh.activityShown = onScreen
             // the old view's island pages close before the new one opens its own, so the mirror never holds both sets
             (view as FrameLayout).removeView(old)
             old.resetForServer()
@@ -319,8 +354,7 @@ object PaneDashboard {
             if (s.done) {
                 Kiosk.log("native", "dashboard $path: fitted at zoom " + String.format(java.util.Locale.ROOT, "%.2f", next))
                 try { Kiosk.prefs(ctx).edit().putFloat(fitKey, next).putFloat("$fitKey:narrow", narrow).apply() } catch (e: Exception) { }
-                main.removeCallbacks(recheck)
-                main.postDelayed(recheck, 10 * 60_000L)            // cards that grow later (a busier calendar) get a new fit
+                settle()
             } else main.postDelayed(measure, 700)
         }
 
@@ -341,7 +375,7 @@ object PaneDashboard {
                 if (h <= 0) { main.postDelayed(this, 500); return }
                 if (h <= boxH && (h >= boxH * 0.85f || zoom >= maxZoom)) {
                     Kiosk.log("native", "dashboard $path: the remembered zoom " + String.format(java.util.Locale.ROOT, "%.2f", zoom) + " still fits")
-                    main.removeCallbacks(recheck); main.postDelayed(recheck, 10 * 60_000L)
+                    settle()
                 } else { search = FitSearch(maxZoom, boxH); fitStep() }
             }
         }

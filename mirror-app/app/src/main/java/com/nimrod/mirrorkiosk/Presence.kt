@@ -157,10 +157,11 @@ object Presence {
         }, 1000)
     }
 
-    /** Stop and start again (used after the picture size changes). */
+    /** Stop and start again (used after the picture size changes). Asked again at the end of the wait: with presence and swipes switched
+     *  off meanwhile, or off already, the camera stays off. */
     fun restart(context: Context) {
         stop()
-        Handler(android.os.Looper.getMainLooper()).postDelayed({ start(context) }, 1500)
+        Handler(android.os.Looper.getMainLooper()).postDelayed({ sync(context) }, 1500)
     }
 
     fun stop() {
@@ -300,7 +301,9 @@ object Presence {
             // swipes get the camera's frames and the room's brightness, never "someone there" or presence's own sensitivity
             Gestures.onFrame(c, data, w, h, now, PresenceDark.threshold(brightness, Gestures.threshold(c), dark), slow)
         }
-        if (!detecting()) { prevGrid = null; return }      // "Notice people" is off: the frames were only for swipes
+        // "Notice people" off, swipes on: the looks go on, for the room's brightness (what swipes need in the dark). Movement then stays
+        // in here: nobody is "there" and the motion reading stays 0.
+        val noticing = detecting()
         val prefs = ctx?.let { Kiosk.prefs(it) }
         var perMin = (prefs?.getInt("scans_per_min", 120) ?: 120).coerceIn(1, 240)
         if (slow) perMin = minOf(perMin, (prefs?.getInt("video_scans_per_min", 12) ?: 12).coerceIn(1, 240))
@@ -351,12 +354,13 @@ object Presence {
                 val up = zoneHeights.getOrElse(i) { -1 }
                 if (up >= 0 && (highest < 0 || up < highest)) highest = up
             }
-            motion = changed.toDouble() / (if (mask != null) zoneCount else grid.size)
+            val moved = changed.toDouble() / (if (mask != null) zoneCount else grid.size)
+            motion = if (noticing) moved else 0.0
             DarkProbe.onLook(now, prev, grid, brightness, present, dark)          // test builds: the dark-room recording, numbers only
-            streak = if (motion > PresenceDark.shareNeeded(saved, dark)) streak + 1 else 0
-            if (streak >= PresenceDark.looksNeeded(thr, saved)) {
+            streak = if (moved > PresenceDark.shareNeeded(saved, dark)) streak + 1 else 0
+            if (noticing && streak >= PresenceDark.looksNeeded(thr, saved)) {
                 // "only notice something tall": nobody there yet, and the movement stays below the head line = a pet, not an arrival
-                val tall = c == null || present || !Kiosk.prefs(c).getBoolean("presence_tall", false) || PresenceZone.arrives(highest, motion, headLine(c))
+                val tall = c == null || present || !Kiosk.prefs(c).getBoolean("presence_tall", false) || PresenceZone.arrives(highest, moved, headLine(c))
                 if (!tall) lowIgnored++
                 else {
                     lastMotionMs = now

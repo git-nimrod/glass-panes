@@ -12,6 +12,7 @@ Each integration release, and the mirror software published alongside it. A newe
 
 | Integration | Mirror app (2AO) | Linux kiosk (Mirror 1.1) | Mirror image |
 |---|---|---|---|
+| 1.4.5 | 1.4.5 | 0.1.7 | |
 | 1.4.4 | 1.4.4 | 0.1.7 | |
 | 1.4.3 | 1.4.3 | 0.1.7 | |
 | 1.4.2 | 1.4.2 | 0.1.7 | |

@@ -176,18 +176,30 @@ class PaneClient(private val haBase: String, private val token: String, private 
     }
 
     /** Show [id] now, without waiting for the select: the mirror switched panes itself (a swipe, Gestures.switchPane). The select
-     *  follows once Glass Panes hears of it, and then matches, so nothing is drawn twice. */
+     *  follows once Glass Panes hears of it, often before this load is done ([local]), so nothing is drawn twice. */
     fun showLocal(id: String) {
-        if (id == paneId) return
-        thread(name = "pane-local", isDaemon = true) { try { loadPane(id); subscribe() } catch (e: Exception) { cb.onProblem(e.javaClass.simpleName + ": " + (e.message ?: "")) } }
+        if (id == paneId) { local.drop(); return }        // swiped away and straight back: the pane on its way is not wanted any more
+        local.begin(id)
+        thread(name = "pane-local", isDaemon = true) {
+            var ok = false
+            try { loadPane(id) { local.wanted(id) }; subscribe(); ok = true } catch (e: Exception) { cb.onProblem(e.javaClass.simpleName + ": " + (e.message ?: "")) }
+            if (local.end(id)) {                          // the select named this pane meanwhile, and was left to this load
+                if (ok) shownRev = selectState()?.get("attributes").obj().str("pane_revision")
+                else try { ws?.close() } catch (e: Exception) { }      // not loaded: connect again, which loads the select's pane
+            }
+        }
     }
+
+    private val local = LocalSwitch()
 
     /** The display's pane select as last heard (its state and its options), or null before the first answer. */
     fun selectState(): Map<String, Any?>? = display.str("entity_id")?.let { state(it) }
 
-    private fun loadPane(id: String) {
+    /** [still]: asked once the pane is here; false = a newer swipe replaced it, so it is not shown. */
+    private fun loadPane(id: String, still: () -> Boolean = { true }) {
         val pane = getJson("/api/glass_panes/panes/" + java.net.URLEncoder.encode(id, "UTF-8")).obj()
         bindingsDoc = (try { getJson("/api/glass_panes/bindings") } catch (e: Exception) { null }).obj().ifEmpty { bindingsDoc }
+        if (!still()) return
         paneId = id
         shownRev = null
         val forPane = bindingsDoc["bindings"].obj()[id].obj()
@@ -259,7 +271,7 @@ class PaneClient(private val haBase: String, private val token: String, private 
                             val want = st?.get("state") as? String
                             val rev = st?.get("attributes").obj().str("pane_revision")
                             // while a swipe is still being reported, the select's older value must not take the pane back
-                            if (want != null && com.nimrod.mirrorkiosk.Gestures.pending == null) {
+                            if (want != null && com.nimrod.mirrorkiosk.Gestures.pending == null && !local.hears(want)) {
                                 if (PaneRevision.reload(want, paneId, rev, shownRev)) { loadPane(want); subscribe() }
                                 if (want == paneId) shownRev = rev
                             }

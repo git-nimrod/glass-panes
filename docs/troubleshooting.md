@@ -92,6 +92,8 @@ For problems with the mirror itself (adb, the launch screen, presence), see the 
 | Voice says `waiting_for_key`, or Home Assistant gives an encryption key error | See [Voice assistant, wake word and Bluetooth proxy](voice-and-bluetooth.md#troubleshooting): every `voice_state` value, the **Forget ESPHome key** button and the **ESPHome lock** switch. |
 | The wake word works and the mirror shows it's listening, but Assist never hears the command (it ends after 15 seconds with no text) | Home Assistant 2026.12 needs Mirror app 1.2.1 or newer on a Lululemon Studio mirror. Update the integration in HACS, then the app from the mirror's **Mirror app** update. |
 | "Switch this mirror's Voice on first" | The mirror's **Voice** switch is off. Switch it on, then **Wake word**. |
+| A 2AO mirror sounds thin, with no bass | Update the Mirror app to 1.4.5 or newer. |
+| A 2AO mirror has no sound since Mirror app 1.4.5 | Over ADB, run `adb shell "am start -n com.nimrod.mirrorkiosk/.MainActivity --es speaker_bass '0'"`, then tell us in [an issue](https://github.com/git-nimrod/glass-panes/issues/new/choose). |
 | The mirror's speaker won't play | Open the Speaker entity's **Attributes**: `error` says why. See [Play music through the mirror](mirror-app/audio.md). |
 
 ### Videos, cameras and swipes

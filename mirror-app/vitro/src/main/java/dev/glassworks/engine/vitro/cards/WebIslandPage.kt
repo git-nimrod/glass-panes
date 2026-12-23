@@ -197,7 +197,7 @@ internal object WebIslandPage {
 <html lang=${htmlAttr(language)} dir=${htmlAttr(if (langMeta.optBoolean("isRTL")) "rtl" else "ltr")}${if (!fillViewport && grid?.heightCss != null) " class=\"vitro-slot-fixed\"" else ""}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="${viewportContent(ctx)}">
 <meta name="referrer" content="same-origin">
 ${heldClockScript()}
 ${hostViewportScript(ctx.context.resources.displayMetrics.widthPixels / ctx.dp, ctx.context.resources.displayMetrics.heightPixels / ctx.dp)}
@@ -272,11 +272,31 @@ $resourceScripts
 <div id="vitro-spill" aria-hidden="true"></div>
 <div id="mount"></div>
 <script type="module">
-${bridgeJs}</script>
+${bridgeJs}</script>${fitScript(ctx, fillViewport)}
 </body>
 </html>
 """.trimIndent()
     }
+
+    /**
+     * Glass Panes: the page's viewport. The app's browser engine may draw a CSS pixel at another size than the dashboard's
+     * own context does (its zoom); the scale makes the two the same, so an island's card is as big as its neighbours. Without
+     * `width`, the page is laid out for the box at that scale.
+     */
+    internal fun viewportContent(ctx: VitroCardContext): String {
+        val look = ctx.session.islandLook ?: return "width=device-width,initial-scale=1"
+        val s = String.format(java.util.Locale.ROOT, "%.4f", ctx.dp / look.pixelRatio)
+        return "initial-scale=$s,minimum-scale=$s,maximum-scale=$s"
+    }
+
+    /** Glass Panes: fits a full-screen island's card to its box (`island-fit.js`), when the session asks for it. */
+    private fun fitScript(ctx: VitroCardContext, fillViewport: Boolean): String {
+        val look = ctx.session.islandLook?.takeIf { fillViewport } ?: return ""
+        val zooms = look.fit ?: return ""
+        return "\n<script>\n$ISLAND_FIT_JS\nvitroFit(window, ${look.pixelRatio}, ${zooms.start}, ${zooms.endInclusive});\n</script>"
+    }
+
+    private val ISLAND_FIT_JS: String by lazy { islandScript("island-fit.js") }
 
     /** HA's right-to-left languages (its translationMetadata's `isRTL`). */
     private val RTL_LANGUAGES = setOf("ar", "he", "fa", "ur", "ckb", "yi", "dv", "ps")
@@ -336,7 +356,7 @@ ${bridgeJs}</script>
         backdrop: Backdrop = Backdrop(viewBackdrop(ctx), emptyList()),
     ): String {
         val vars = ctx.theme.toCssRootBlock(inherited)
-        if (fillViewport) return vars + "html:root { background-color: ${ctx.theme.hex(ctx.theme.backgroundColor)}; }\n"
+        if (fillViewport) return vars + "html:root { background-color: ${ctx.theme.hex(ctx.session.islandLook?.background ?: ctx.theme.backgroundColor)}; }\n"   // Glass Panes: islandLook
         // An inline island paints what lies under it on the panel itself: Gecko gives a page an opaque canvas (white
         // where the page is transparent), so a page can't show the views under it. Over one opaque color (the
         // view's, or a stack-in-card's fill) it paints that color. Translucent edges came out light on the panel
@@ -608,7 +628,7 @@ ${bridgeJs}</script>
 
     /** The view's background when it is one opaque color, which an inline island paints under its card; else null. */
     internal fun viewBackdrop(ctx: VitroCardContext): Int? =
-        (ctx.theme.background as? dev.glassworks.engine.vitro.theme.ThemeBackground.Solid)?.color?.takeIf { (it ushr 24) == 0xFF }
+        ctx.session.islandLook?.background ?: (ctx.theme.background as? dev.glassworks.engine.vitro.theme.ThemeBackground.Solid)?.color?.takeIf { (it ushr 24) == 0xFF }
 
     /** [top] drawn over the opaque [under], as the browser composites a translucent fill. */
     internal fun over(top: Int, under: Int): Int {

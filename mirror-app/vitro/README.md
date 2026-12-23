@@ -13,7 +13,7 @@ What is here:
   `VitroUrls.kt`, which connect Vitro to the Glassworks app's own engine switching, page loading and panel sign-in. The Mirror Kiosk
   app puts Vitro's view on a pane itself and gives it its session (`PaneDashboard.kt`).
 - `src/main/resources/dev/glassworks/engine/vitro/**`, `src/main/assets/vitro-mdi.tsv.gz`, `src/main/res/values/ids.xml`: Vitro's
-  translations, theme variables, island scripts, Material Design Icons table and view ids, unchanged.
+  translations, theme variables, island scripts, Material Design Icons table and view ids, unchanged except where listed below.
 - From Glassworks' core and `pane-api`, unchanged except where marked: `platform/Platform.kt`, `web/HaPageData.kt`, `web/HaPageStorage.kt`, `web/Http.kt`
   (no `ConcurrentHashMap.newKeySet`, which is Android 7), `web/WebSocket.kt`, `net/HappyEyeballs.kt`, `ui/Inter.kt` (its resource
   import). MPL-2.0, like the rest of Glassworks core. Vitro's WebSocket client (`dev.glassworks.sendspin.WsClient`) comes from `../sendspin`,
@@ -37,6 +37,9 @@ Glass Panes changes inside Vitro's own files (each marked in the code):
   (building a view), `ui/VitroCardBuilder.kt` (visibility conditions, twice), `ui/IslandCoordinator.kt` (island sizes),
   `ui/SectionsViewChrome.kt` (the sections column check: reading another width than the build would rebuild the view forever) and
   `ui/VitroViewBuilders.kt` (the subview back row).
+- `ui/VitroSession.kt`: `islandLook` (class `IslandLook`), used by `cards/WebIslandPage.kt`: an island page is drawn at the dashboard's own
+  zoom (`viewportContent`), a full-screen island fits its card to its box (`resources/.../island/island-fit.js`, ours), and a see-through
+  dashboard's pages paint the pane's background instead of the theme's.
 - `ui/VitroViewRouting.kt`: `applyBackdrop` draws nothing when `seeThrough`.
 - `resources/.../island/island-shims.js`: one comment no longer names the folder Web Awesome keeps drag.js in (the publish check refuses
   that folder name in published files).

@@ -456,6 +456,12 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
             super.onMeasure(widthSpec, heightSpec)
             if (MeasureSpec.getMode(heightSpec) != MeasureSpec.EXACTLY && lineBox > 0f) {
                 setMeasuredDimension(measuredWidth, if (text.isEmpty()) 0 else glowRoom * 2 + Math.max(Math.round(lineCount * lineBox), lastGlyphBottom()))
+            } else if (lineBox > 0f && background == null && text.isNotEmpty()) {
+                // a box of a fixed height that the text is taller than (Pacifico at 52 px in an 80 px box): the browser lets the tails
+                // of y and g hang out below, a view cuts them off flat. Nothing else is drawn in this view, so it is made as tall as
+                // its text; the widget's place in the pane comes from its own h, not from this view
+                val needed = glowRoom * 2 + lastGlyphBottom()
+                if (needed > measuredHeight) setMeasuredDimension(measuredWidth, needed)
             }
         }
 

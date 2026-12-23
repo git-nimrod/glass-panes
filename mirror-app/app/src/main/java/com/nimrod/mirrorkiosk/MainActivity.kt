@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     private val watchdog = object : Runnable {
         override fun run() {
             Kiosk.main.postDelayed(this, 30_000)
+            SpeakerBass.keep(this@MainActivity)            // Android's sound service forgets it if it ever restarts by itself
             val p = Kiosk.prefs(this@MainActivity)
             val now = Kiosk.mono()
             val hasPage = (p.getString("url", "") ?: "").isNotEmpty()
@@ -677,6 +678,8 @@ class MainActivity : Activity() {
         e?.getString("pair")?.let { ed.putBoolean("pairing", it == "1"); changed = true }          // --es pair 1: show the pairing code again
         e?.getString("webhook")?.let { ed.putString("presence_webhook", it) }
         e?.getString("alive_webhook")?.let { ed.putString("alive_webhook", it) }
+        e?.getString("speaker_bass")?.let { ed.putBoolean("speaker_bass", it != "0") }              // --es speaker_bass 0: the old, thin sound
+        e?.getString("speaker_eq")?.let { ed.putBoolean("speaker_eq", it != "0") }                  // --es speaker_eq 0: the bass without the curve
         e?.getString("rotation")?.let {
             if (it in Kiosk.orientations) { ed.putString("orientation", it); Kiosk.orientation = it; applyOrientation() }
         }
@@ -687,6 +690,7 @@ class MainActivity : Activity() {
             applyBrightness()
         }
         ed.apply()
+        SpeakerBass.keep(this)
         if (startup || changed) loadPage()
     }
 

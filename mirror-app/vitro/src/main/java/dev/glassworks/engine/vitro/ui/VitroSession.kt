@@ -22,6 +22,13 @@ import org.json.JSONObject
 import java.time.ZoneId
 
 /**
+ * Glass Panes: an island page on a mirror. [pixelRatio]: the browser engine's px per CSS px (the page is scaled to the dashboard's own
+ * density from there); [fit]: the zooms a full-screen island may pick from to show its whole card (null: keep the dashboard's);
+ * [background]: the opaque color under a see-through dashboard (null: the theme's), since Gecko can't draw a page see-through.
+ */
+class IslandLook(val pixelRatio: Float, val fit: ClosedFloatingPointRange<Float>? = null, val background: Int? = null)
+
+/**
  * What every card on a page shares, whatever view, theme or font it is built in: the Home Assistant it talks to
  * ([haBase], [store], the sign-in), the calls and subscriptions on its connection, the page's navigation, and the
  * island host. The engine holds one per page and Home Assistant origin ([VitroView.session]), made when the page's
@@ -131,6 +138,8 @@ class VitroSession(
      * default (tests, no engine) never calls it.
      */
     val watchToken: (onChange: () -> Unit) -> () -> Unit = { { } },
+    /** Glass Panes: how the app's own browser engine draws an island page (null: as Glassworks does). */
+    val islandLook: IslandLook? = null,
     /**
      * Whether the screen takes a tap (the frame's `input`), which is what HA's page reads as `(pointer: coarse)` in
      * the browser on that device. False on a frame without touch (the Mirror): HA there styles for a fine pointer.
