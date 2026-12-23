@@ -39,7 +39,7 @@ object PresenceLight {
         val s = text?.toDoubleOrNull() ?: return 0L
         return if (s.isNaN() || s <= 0) 0L else (minOf(s, 25.0) * 1000).toLong()
     }
-    const val LIGHT_LOOK_MS = 50L
+    const val LIGHT_LOOK_MS = 250L
 
     /** How far apart the steps of a walk-up rise are (about 30 a second). */
     const val RISE_STEP_MS = 33L

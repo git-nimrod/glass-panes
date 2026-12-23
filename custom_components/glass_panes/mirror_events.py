@@ -40,8 +40,9 @@ def shape(data: Any) -> tuple[int, frozenset[str]] | None:
 
 class MirrorEvents:
     def __init__(self, hass: HomeAssistant, target: Callable[[Any], tuple[str | None, str | None, str | None]],
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic, before: Callable[[str], None] | None = None) -> None:
         self.hass = hass
+        self._before = before              # called once per change, before anyone hears of it (Manager.forget_status_read)
         self._target = target              # display id -> (problem, endpoint, key), as Manager._mirror_target
         self._clock = clock
         self._tasks: dict[str, asyncio.Task] = {}
@@ -120,6 +121,8 @@ class MirrorEvents:
             new_seq, changed = shaped
             self._live_at[display_id] = self._clock()
             if changed and seq != 0:                       # the first answer names everything: the entities have just read it all
+                if self._before is not None:
+                    self._before(display_id)
                 async_dispatcher_send(self.hass, signal(display_id), changed)
             if new_seq == seq and self._clock() - started < 1:
                 await asyncio.sleep(1)                     # a mirror that answers at once with nothing new must not be asked in a loop

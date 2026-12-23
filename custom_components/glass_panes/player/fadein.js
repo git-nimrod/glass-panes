@@ -59,10 +59,24 @@ export function watchKioskLight(appUrl, onLight, fetchFn = (u) => fetch(u, { mod
   return () => { stopped = true; timers.clearTimeout(timer); };
 }
 
+/** Put the stage to rest or wake it: gp-resting (player.css) holds the animations, and the page's own videos wait on their frame. */
+export function rest(stage, on) {
+  if (stage.classList.contains('gp-resting') === on) return;
+  stage.classList.toggle('gp-resting', on);
+  stage.querySelectorAll('video').forEach((v) => {
+    if (v.srcObject) return;                                       // a live camera has no frame to wait on: camera.js decides
+    if (on) v.pause(); else if (v.autoplay) v.play().catch(() => {});
+  });
+}
+
 export function startFadeIn(stage, client, ents, kiosk = null) {
   let hidden = false, timer = null, waiting = null;
   const ids = [ents.fade_in, ents.brightness, ents.screen, ents.someone_there].filter(Boolean);
   client.track(ids);
+  // a video that starts while the screen is dark (the pane changed) waits too. `playing` does not bubble, so it is caught going down.
+  stage.addEventListener('playing', (e) => {
+    if (stage.classList.contains('gp-resting') && e.target.pause && !e.target.srcObject) e.target.pause();
+  }, true);
   const get = (id) => (id ? Promise.resolve(client.state(id)).catch(() => null) : Promise.resolve(null));
 
   const apply = (step, ms) => {
@@ -94,7 +108,11 @@ export function startFadeIn(stage, client, ents, kiosk = null) {
     const ms = FADE_MS[mode && mode.state] || (own ? own.fadeMs : 0);
     const present = !own && !!here && here.state === 'on';         // the kiosk's own answer needs no waiting for Home Assistant
     if (!present) { clearTimeout(waiting); waiting = null; }      // they left before the light came up: no fallback fade
-    apply(nextStep({ ms, dark: own ? own.dark : isDark(light, screen), present, hidden }), ms);
+    const dark = own ? own.dark : isDark(light, screen);
+    // a dark screen, whatever the Fade in setting: what moves on its own waits (player.css gp-resting), so a pane nobody can see is
+    // not redrawn 60 times a second. Not while someone is there: Home Assistant's reading of the light can be 30 s behind.
+    rest(stage, dark && !present);
+    apply(nextStep({ ms, dark, present, hidden }), ms);
   };
 
   client.onChange((id) => { if (id === null || ids.includes(id)) check(); });

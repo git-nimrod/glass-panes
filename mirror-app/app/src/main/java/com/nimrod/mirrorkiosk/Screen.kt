@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.os.Looper
 import android.os.PowerManager
 import android.view.WindowManager
+import com.nimrod.mirrorkiosk.pane.BoxScreen
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -85,21 +86,24 @@ object Screen {
     fun watch(ctx: Context) {
         if (watching) return
         watching = true
+        val onNow = isOn(ctx)
+        Kiosk.main.post { BoxScreen.set(onNow) }
         val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
         ctx.applicationContext.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) {
                 changes++
-                if (intent.action != Intent.ACTION_SCREEN_ON) return
+                if (intent.action != Intent.ACTION_SCREEN_ON) { BoxScreen.set(false); return }
                 val sinceOff = Kiosk.mono() - offAskedMs
                 if (ScreenWake.cameBackEarly(offAskedMs, sinceOff)) {
                     // The lock screen's relayout lit the screen straight back up (#63): switch it off once more, without the
                     // wake flags. offAskedMs is cleared first, so a second bounce is left alone rather than looping.
                     offAskedMs = 0L
                     Kiosk.log("screen_woke", "back on " + sinceOff + " ms after it was switched off; switching it off again (if this repeats: Settings > Security > Screen lock > None)")
-                    try { dpm(c).lockNow() } catch (e: SecurityException) { wakeFlags(on = true, wait = false) }
+                    try { dpm(c).lockNow() } catch (e: SecurityException) { wakeFlags(on = true, wait = false); BoxScreen.set(true) }
                     return
                 }
                 wakeFlags(on = true, wait = false)
+                BoxScreen.set(true)
             }
         }, filter)
     }

@@ -100,6 +100,10 @@ object Kiosk {
 
     fun riseMs(ctx: Context): Int = prefs(ctx).getInt("presence_fade_ms", 0)
 
+    /** Whoever waits for the light to change (/light) looks again now. */
+    val lightChanged = Object()
+    fun tellLight() = synchronized(lightChanged) { lightChanged.notifyAll() }
+
     /** Put the right level on the screen (from any thread). rise = someone just walked up: go up over riseMs instead of at once. */
     fun applyLight(rise: Boolean = false) { main.post { activity?.applyBrightness(rise) } }
 
@@ -189,6 +193,7 @@ object Kiosk {
         try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "unknown" }
         catch (e: Exception) { "unknown" }
 
+    private val pssKept = KeptReading<Pair<List<Int>, Boolean>, LongArray>(55_000, 60_000)      // see memoryJson
     private fun mb(kb: Long): Long = if (kb < 0) -1 else (kb + 512) / 1024   // kB -> whole MB, rounded; -1 = unknown
 
     /** One value from /proc/meminfo in kB, or -1. */
@@ -212,7 +217,9 @@ object Kiosk {
      *   trim_level          Android's last "free memory" level for this app (getMyMemoryState; 15 = RUNNING_CRITICAL), app 1.2.1+
      *   browser_boxes       browser boxes on the pane now showing, so a blank dashboard card can be tied to memory (issue #32)
      *   boxes_paused        widgets on that pane shown as paused instead of in a browser box, because memory stayed critical
-     * "pss" is the memory a process really holds, with shared pages divided between the processes using them.
+     * "pss" is the memory a process really holds, with shared pages divided between the processes using them. Android walks every
+     * page of every process for it, so one measurement serves for 55 s: the web player's video and camera widgets ask /status
+     * every 2 s, and Home Assistant every 30 s and at each change of the page or the screen.
      */
     fun memoryJson(ctx: Context): String {
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -223,20 +230,22 @@ object Kiosk {
         val procs = try {
             am.runningAppProcesses.orEmpty().filter { it.processName == mine || it.processName.startsWith("$mine:") }
         } catch (e: Exception) { emptyList() }
-        val pids = (procs.map { it.pid } + myPid).distinct().toIntArray()
-        val pss = try { am.getProcessMemoryInfo(pids) } catch (e: Exception) { null }
+        val presenceOn = prefs(ctx).getBoolean("presence", true)
+        val pids = (procs.map { it.pid } + myPid).distinct().sorted()
+        val pss = pssKept.get(pids to presenceOn, mono()) {
+            try { am.getProcessMemoryInfo(pids.toIntArray()).map { it.totalPss.toLong() }.toLongArray() } catch (e: Exception) { null }
+        }
         var appKb = 0L; var engineKb = 0L
         val list = StringBuilder()
         if (pss != null) {
             for (i in pids.indices) {
-                val kb = pss[i].totalPss.toLong()
+                val kb = pss[i]
                 val name = procs.firstOrNull { it.pid == pids[i] }?.processName ?: mine
                 if (pids[i] == myPid) appKb += kb else engineKb += kb
                 if (list.isNotEmpty()) list.append(',')
                 list.append("{\"name\":\"").append(name.replace("\"", "'")).append("\",\"pss_mb\":").append(mb(kb)).append('}')
             }
         }
-        val presenceOn = prefs(ctx).getBoolean("presence", true)
         val trim = try {
             val me = ActivityManager.RunningAppProcessInfo(); ActivityManager.getMyMemoryState(me); me.lastTrimLevel
         } catch (e: Exception) { 0 }

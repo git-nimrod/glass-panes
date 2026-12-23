@@ -103,4 +103,16 @@ class VideoLogicTest {
         g.newPlayer()
         assertFalse(g.onScreen)
     }
+
+    @Test fun `a video that waited in the dark is judged only by the time it ran`() {
+        assertFalse(VideoLogic.healthDue(100_000, 0))                    // waiting: never judged
+        assertFalse(VideoLogic.healthDue(100_000, 98_000))               // went on 2 s ago: the check from before the rest is too early
+        assertTrue(VideoLogic.healthDue(100_000, 100_000 - VideoLogic.HEALTH_CHECK_MS))
+    }
+
+    @Test fun `an error right after the rest opens the video again, a later one or one without a rest does not`() {
+        assertTrue(VideoLogic.reopenAfterRest(50_000, 48_000))
+        assertFalse(VideoLogic.reopenAfterRest(50_000, 50_000 - VideoLogic.AFTER_REST_MS))
+        assertFalse(VideoLogic.reopenAfterRest(50_000, 0))
+    }
 }

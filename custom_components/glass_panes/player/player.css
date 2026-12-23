@@ -248,4 +248,5 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor
 .gp-widget.gp-fade-one { transition: opacity var(--gp-fade-s, .6s) ease, visibility 0s linear 0s; }
 .gp-widget.gp-fade-one.gp-hidden { opacity: 0 !important; transition: opacity var(--gp-fade-s, .6s) ease, visibility 0s linear var(--gp-fade-s, .6s); }
 /* update style "still": like an e-ink screen, nothing moves (engine.js setUpdateStyle) */
-.gp-still *, .gp-still *::before, .gp-still *::after { animation-play-state: paused !important; }
+/* gp-resting: the screen is dark (fadein.js) */
+.gp-still *, .gp-still *::before, .gp-still *::after, .gp-resting *, .gp-resting *::before, .gp-resting *::after { animation-play-state: paused !important; }

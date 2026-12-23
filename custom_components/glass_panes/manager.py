@@ -108,7 +108,7 @@ class Manager:
         self._page_moves: dict[str, float] = {}          # when Home Assistant last sent each mirror its own address (monotonic seconds)
         self._status_read_at: dict[str, float] = {}           # when that read finished (loop time), for sharing it briefly
         self._status_reads: dict[str, asyncio.Task] = {}      # the /status read under way for each display, so the controls of one display share it
-        self.mirror_events = MirrorEvents(hass, self._mirror_target)   # one waiting call per mirror that lists `events` (mirror_events.py)
+        self.mirror_events = MirrorEvents(hass, self._mirror_target, before=self.forget_status_read)   # one waiting call per mirror that lists `events` (mirror_events.py)
         self._photo_lock = asyncio.Lock()                    # one picture is shrunk at a time, so a big folder cannot starve Home Assistant
         self._cards_lock = asyncio.Lock()                    # cards_dashboard.sync, one at a time
         self.feed_cache: Any = None                           # feed_cache.FeedCache, made the first time an rss widget asks

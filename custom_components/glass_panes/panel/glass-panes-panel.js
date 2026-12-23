@@ -2366,7 +2366,7 @@ class GlassPanesPanel extends HTMLElement {
       ...this._photoBackgroundFields(pane),
       h('label', { class: 'lbl', text: 'Brightness while this pane shows' }),
       h('select', { id: 'brightpick', class: 'field', title: 'Sets the mirror’s brightness when this pane comes up. Moving the mirror’s Brightness slider later wins until the next pane change.', onChange: (ev) => this._setPaneField('brightness', ev.target.value === '' ? null : parseInt(ev.target.value, 10)) },
-        h('option', { value: '', text: 'Use the mirror’s brightness' }), [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((n) => h('option', { value: n, selected: pane.brightness === n, text: n + '%' })),
+        h('option', { value: '', text: 'Don’t change it' }), [10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((n) => h('option', { value: n, selected: pane.brightness === n, text: n + '%' })),
         pane.brightness != null && pane.brightness % 10 ? h('option', { value: pane.brightness, selected: true, text: pane.brightness + '%' }) : null),
       h('div', { class: 'section', text: 'While you edit and on the mirror' }),
       h('label', { class: 'lbl', text: 'Snap to grid' }),

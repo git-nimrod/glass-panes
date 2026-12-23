@@ -8,7 +8,6 @@
     "height": 1920
   },
   "background": "#000000",
-  "brightness": 100,
   "widgets": [
     {
       "id": "loop",

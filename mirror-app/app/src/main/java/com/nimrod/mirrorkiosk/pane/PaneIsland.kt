@@ -73,6 +73,9 @@ object PaneIsland {
         private var session: GeckoSession? = null
         private var crashes = 0
         private var closed = false
+        private var owed = false                            // its browser went away while the screen was off: opened when the screen is back
+        /** Is there a picture on the glass? (public issue #66: black after the screen came back on, until a tap) */
+        private val watch = BoxWatch(ctx, view, label, reload = { session?.reload() }, reopen = { reopen() }, drew = { crashes = 0 })
 
         init {
             setBackgroundColor(background)
@@ -81,7 +84,19 @@ object PaneIsland {
             open()
         }
 
-        private fun open() {
+        private val onGlass: Boolean get() = isAttachedToWindow && windowVisibility == View.VISIBLE && BoxScreen.lit
+
+        /** The screen went off or came back on; the window's visibility doesn't say so on Android 6 (see [BoxScreen]). */
+        private val screen: (Boolean) -> Unit = { on ->
+            watch.screen(on)
+            try { session?.setActive(onGlass) } catch (e: Exception) { }
+            seen(onGlass && isShown)
+        }
+        override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!closed) BoxScreen.add(screen) }
+        override fun onDetachedFromWindow() { BoxScreen.remove(screen); super.onDetachedFromWindow() }
+
+        private fun open(watched: Boolean = true) {
+            owed = false
             val s = GeckoSession()
             s.navigationDelegate = object : GeckoSession.NavigationDelegate {
                 // the same lock as the page: only the Home Assistant address the mirror was given
@@ -100,33 +115,75 @@ object PaneIsland {
                                                       audio: Array<out GeckoSession.PermissionDelegate.MediaSource>?, callback: GeckoSession.PermissionDelegate.MediaCallback) = callback.reject()
             }
             s.contentDelegate = object : GeckoSession.ContentDelegate {
-                override fun onCrash(session: GeckoSession) = gone("crashed")
-                override fun onKill(session: GeckoSession) = gone("was stopped")
+                override fun onCrash(session: GeckoSession) = gone(session, "crashed")
+                override fun onKill(session: GeckoSession) = gone(session, "was stopped")
             }
             s.open(MainActivity.runtime(context))
             // Start paused and draw only while the box is on a visible window (Glassworks, Dec 2026: a box reopened while the screen was
-            // off kept drawing): onWindowVisibilityChanged switches it on when the box is shown and off when the screen goes dark.
+            // off kept drawing): onWindowVisibilityChanged and [screen] switch it on when the box is shown and off when the screen goes dark.
             s.setActive(false)
             view.setSession(s)
             session = s
-            if (isAttachedToWindow && windowVisibility == View.VISIBLE) s.setActive(true)
+            if (onGlass) s.setActive(true)
             s.loadUri(url)
             Kiosk.log("native", "island for $label: started")
+            if (isSeen && watched) watch.start(newPage = true)
+        }
+
+        /** Its browser session closed and a new one opened. The BoxWatch steps go on where they were. */
+        private fun reopen() {
+            if (closed) return
+            drop()
+            open(watched = false)
+        }
+
+        /** Start this box over (the Reload page button). */
+        fun restart() {
+            if (closed) return
+            watch.stop()
+            drop()
+            crashes = 0
+            if (onGlass) open() else owed = true
+        }
+
+        private fun drop() {
+            try { view.releaseSession(); session?.close() } catch (e: Exception) { }
+            session = null
         }
 
         override fun onWindowVisibilityChanged(visibility: Int) {
             super.onWindowVisibilityChanged(visibility)
-            try { session?.setActive(visibility == View.VISIBLE) } catch (e: Exception) { }
+            val on = visibility == View.VISIBLE && BoxScreen.lit
+            try { session?.setActive(on) } catch (e: Exception) { }
+            seen(on && isShown)
         }
 
-        /** The engine's content process went away: open again after a calm wait, three times at most. */
-        private fun gone(how: String) {
+        /** Its widget or its pane was hidden or shown ("show when" rules): that takes the surface away and gives a new one too. */
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            super.onVisibilityChanged(changedView, visibility)
+            seen(onGlass && isShown)
+        }
+
+        private var isSeen = false
+        private fun seen(on: Boolean) {
+            if (closed || on == isSeen) return
+            isSeen = on
+            if (!on) { watch.stop(); return }
+            if (session == null && owed) { crashes = 0; open() } else if (session != null) watch.start(newPage = false)
+        }
+
+        /** The engine's content process went away: open again after a calm wait, three times at most in a row (a picture on the glass
+         *  starts the count again). With the screen off it waits for the screen: nobody is looking, and a night of low memory used to
+         *  use up the three tries. */
+        private fun gone(which: GeckoSession, how: String) {
             Kiosk.log("native", "island for $label: the browser engine $how")
             Kiosk.main.post {
-                if (closed) return@post
-                try { view.releaseSession(); session?.close() } catch (e: Exception) { }
-                session = null
-                if (++crashes <= 3) Kiosk.main.postDelayed({ if (!closed) open() }, 5_000L * crashes)
+                if (closed || which !== session) return@post
+                watch.stop()
+                drop()
+                if (!onGlass) { owed = true; return@post }
+                if (++crashes <= 3) Kiosk.main.postDelayed({ if (!closed && session == null) { if (onGlass) open() else owed = true } }, 5_000L * crashes)
+                else owed = true                            // no more tries now: the next time the screen comes on
             }
         }
 
@@ -145,8 +202,9 @@ object PaneIsland {
         fun close() {
             if (closed) return
             closed = true
-            try { view.releaseSession(); session?.close() } catch (e: Exception) { }
-            session = null
+            BoxScreen.remove(screen)
+            watch.stop()
+            drop()
             Kiosk.log("native", "island for $label: closed")
         }
     }
@@ -213,7 +271,15 @@ object PaneIsland {
                             private val closed: () -> Unit) : Page {
         private val session = GeckoSession()
         private var ended = false
+        private var shown = false                 // Vitro has its view on screen (setActive)
+        private var lit = false                   // on a window Android is showing
+        private var loaded = false
         private val gv = object : GeckoView(ctx), Shot {
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(visibility)
+                lit = visibility == View.VISIBLE
+                look(newPage = false)
+            }
             override val asView: View get() = this
             override fun capture(ok: (Bitmap) -> Unit, fail: () -> Unit) {
                 if (ended || width <= 0 || height <= 0) { fail(); return }
@@ -222,6 +288,19 @@ object PaneIsland {
             override fun drawPlaceholder(canvas: Canvas, at: RectF) = placeholder(canvas, at, this@GeckoPage.background)   // not the view's own background (a Drawable)
         }
         override val view: View get() = gv
+        /** The same look at the glass as [Box] (#66). Starting over is Vitro's own job, when the page's process dies. */
+        private val watch = BoxWatch(ctx, gv, "a dashboard card", reload = { if (!ended) session.reload() }, reopen = null, drew = { })
+
+        private fun look(newPage: Boolean) {
+            if (!ended && shown && loaded && lit && BoxScreen.lit) watch.start(newPage) else watch.stop()
+        }
+
+        /** The screen went off or came back on, which Android 6 doesn't tell a window that shows over the lock screen ([BoxScreen]). */
+        private val screen: (Boolean) -> Unit = { on ->
+            watch.screen(on)
+            try { session.setActive(shown && on) } catch (e: Exception) { }
+            look(newPage = false)
+        }
 
         init {
             gv.coverUntilFirstPaint(background)
@@ -248,13 +327,20 @@ object PaneIsland {
             session.open(MainActivity.runtime(ctx))
             session.setActive(false)                  // Vitro switches it on while its view is on screen (setActive)
             gv.setSession(session)
+            BoxScreen.add(screen)
         }
 
-        override fun load(url: String) { if (!ended) session.loadUri(url) }
-        override fun setActive(active: Boolean) { if (!ended) try { session.setActive(active) } catch (e: Exception) { } }
+        override fun load(url: String) { if (!ended) { session.loadUri(url); loaded = true; look(newPage = true) } }
+        override fun setActive(active: Boolean) {
+            if (ended) return
+            try { session.setActive(active && BoxScreen.lit) } catch (e: Exception) { }
+            if (active != shown) { shown = active; look(newPage = false) }
+        }
         override fun close() {
             if (ended) return
             ended = true
+            BoxScreen.remove(screen)
+            watch.stop()
             try { gv.releaseSession(); session.close() } catch (e: Exception) { }
             closed()
         }

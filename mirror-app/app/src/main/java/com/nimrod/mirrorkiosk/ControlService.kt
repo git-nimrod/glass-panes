@@ -332,7 +332,8 @@ class ControlService : Service() {
                             if (dark0 == null || dark != dark0 || (lit0 != null && lit != lit0) || Kiosk.mono() >= end) {
                                 reply(s, 200, PresenceLight.lightJson(dark, Kiosk.riseMs(this), lit)); break
                             }
-                            Thread.sleep(PresenceLight.LIGHT_LOOK_MS)
+                            // told at once when the app changes its light (applyBrightness); the look by itself is for the screen switched elsewhere
+                            synchronized(Kiosk.lightChanged) { Kiosk.lightChanged.wait(PresenceLight.LIGHT_LOOK_MS) }
                         }
                     }
                     path == "/alive" -> {

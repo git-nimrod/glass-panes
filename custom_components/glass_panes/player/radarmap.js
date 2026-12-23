@@ -189,7 +189,7 @@ export function liveMap(ctx, box, stamp, filter, every) {
       if (!ctx.root.isConnected) return;
       const have = ready();
       if (!have.length) return;
-      const play = shouldPlay(animate, await someoneThere());
+      const play = shouldPlay(animate, await someoneThere()) && !ctx.root.closest('.gp-resting');   // a dark screen: hold still (fadein.js)
       if (play && have.length < loop.length && !loading) fill();           // someone walked up: fetch the rest of the loop now
       if (!play || have.length < 2) { show(have[have.length - 1], true); at = have.length - 1; timer = setTimeout(tick, 3000); return; }
       at = (at + 1) % have.length;

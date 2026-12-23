@@ -61,9 +61,10 @@ class MirrorControl(Entity):
     event_topics: frozenset[str] = frozenset({"page", "screen"})
 
     def _listen_to_mirror(self) -> None:
-        """Read the mirror again the moment it says something this control shows has changed (mirror_events.py)."""
+        """Read the mirror again the moment it says something this control shows has changed (mirror_events.py). The older read is
+        forgotten there, ONCE per change, so all the controls of a display share the new one. When each control forgot it by itself,
+        one change was some thirty /status calls at once, and the mirror app (8 at a time) hung up on most of them."""
         async def changed() -> None:
-            self._manager.forget_status_read(self._display_id)        # a read already running may predate the change
             await self.async_update()
             self.async_write_ha_state()
 

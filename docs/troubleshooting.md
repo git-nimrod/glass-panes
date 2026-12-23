@@ -69,6 +69,7 @@ For problems with the mirror itself (adb, the launch screen, presence), see the 
 | An Android mirror on Ethernet drops off the network | The Ethernet jack and the micro-USB port share one controller, so the wired connection goes away while a USB cable is plugged in. Unplug the USB cable once the mirror is set up. Wi-Fi is not affected. |
 | A Mirror 1.1's Wi-Fi is spotty, or Bluetooth devices drop, while Bluetooth is busy | Its Wi-Fi and Bluetooth share one radio, and on 2.4 GHz they get in each other's way (SSH can hang during a Bluetooth scan). Put the mirror on a 5 GHz network. |
 | A mirror dropped off Wi-Fi after a router restart or upgrade and stays off until it is unplugged | Mirror app 1.4.0 and Linux kiosk 0.1.7 get back on by themselves: after 2 minutes off the network they ask for the Wi-Fi again, then switch Wi-Fi off and on every 5 minutes. `/status` shows it under `network_watch`. On a Mirror 1.1 installed over SSH, run the installer once more to get it (it is a separate service, `gp-netwatch`). A Mirror 1.1 can also restart itself after a set time off the network: see [What the Linux kiosk can do](mirror-linux/what-it-can-do.md#staying-on-the-network). |
+| An Android mirror starts with Wi-Fi off and stays on **Waiting for Wi-Fi** | The mirror app from 1.4.4 switches Wi-Fi on by itself: about a minute after it starts when Wi-Fi was switched off, about 3.5 minutes when Wi-Fi failed to start. On an older app, plug in USB and run `adb shell svc wifi disable`, then `adb shell svc wifi enable`. |
 
 ### Flashing, adb and fastboot
 

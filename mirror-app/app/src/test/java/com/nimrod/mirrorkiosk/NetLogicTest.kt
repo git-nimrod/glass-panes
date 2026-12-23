@@ -21,6 +21,26 @@ class NetLogicTest {
         assertEquals(NetLogic.RADIO, NetLogic.decide(true, 720, 2, 300))
     }
 
+    @Test fun aMirrorThatStartsWithWifiSwitchedOffGetsItSwitchedOn() {
+        assertEquals(NetLogic.NOTHING, NetLogic.atStart(false, false, false, 29, 0, 9999))
+        assertEquals(NetLogic.CONNECT, NetLogic.atStart(false, false, false, 30, 0, 9999))
+        assertEquals(NetLogic.NOTHING, NetLogic.atStart(false, false, false, 60, 1, 30))
+        assertEquals(NetLogic.CONNECT, NetLogic.atStart(false, false, false, 330, 1, 300))
+    }
+
+    @Test fun wifiThatFailedToStartGoesOffAndOnButASlowStartIsLeftAlone() {
+        assertEquals(NetLogic.NOTHING, NetLogic.atStart(false, true, false, 179, 0, 9999))
+        assertEquals(NetLogic.RADIO, NetLogic.atStart(false, true, false, 180, 0, 9999))
+        assertEquals(NetLogic.NOTHING, NetLogic.atStart(false, true, false, 210, 1, 30))
+        assertEquals(NetLogic.RADIO, NetLogic.atStart(false, true, false, 480, 1, 300))
+    }
+
+    @Test fun aRunningRadioOrAirplaneModeIsNeverTouchedAtTheStart() {
+        assertEquals(NetLogic.NOTHING, NetLogic.atStart(true, true, false, 9999, 0, 9999))
+        assertEquals(NetLogic.NOTHING, NetLogic.atStart(false, false, true, 9999, 0, 9999))
+        assertEquals(NetLogic.NOTHING, NetLogic.atStart(false, true, true, 9999, 0, 9999))
+    }
+
     @Test fun theStatusBlockHasTheLinuxKiosksFields() {
         assertEquals(
             "{\"online\":false,\"seen_online\":true,\"down_s\":130,\"tries\":1,\"drops\":2,\"last_step\":\"connect\",\"reconnect\":true,\"reboot_after_min\":0}",

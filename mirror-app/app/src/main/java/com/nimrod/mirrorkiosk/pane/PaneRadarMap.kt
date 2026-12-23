@@ -293,7 +293,7 @@ object PaneRadarMap {
             if (!playing) { playing = true; view.postDelayed(step, 500) }
             if (busy || now < nextAt) return
             busy = true; nextAt = now + (PaneRadar.radarEvery(null, o["refresh_s"]) * 1000).toLong()
-            val reg = region!!; val box = bbox!!; val play = PaneRadarMap.shouldPlay(animate, someoneThere()); val anim = animate
+            val reg = region!!; val box = bbox!!; val play = PaneRadarMap.shouldPlay(animate, someoneThere()) && !host.resting; val anim = animate
             val rid = radarId; val have = HashSet(frames.keys)
             thread(name = "pane-radarmap", isDaemon = true) {
                 val got = HashMap<Long, Bitmap>()
@@ -333,7 +333,7 @@ object PaneRadarMap {
             if (!view.isShown) { view.postDelayed(step, 3000); return }      // hidden in the keep-alive cache: wait, frames and all
             val have = loop.filter { frames.containsKey(it) }
             if (have.isEmpty()) { view.postDelayed(step, 3000); return }
-            val play = shouldPlay(animate, someoneThere())
+            val play = shouldPlay(animate, someoneThere()) && !host.resting         // dark: the newest scan, still
             if (play && have.size < loop.size && !busy) nextAt = 0L                // someone walked up: the next tick fetches the rest
             if (!play || have.size < 2) { at = have.size - 1; showFrame(have[at], true); view.postDelayed(step, 3000); return }
             at = (at + 1) % have.size

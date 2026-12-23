@@ -908,6 +908,7 @@ class MainActivity : Activity() {
     /** 0..100 percent window brightness, or -1 for the system default. With "Screen follows presence" on, the away level while
      *  nobody is there (Kiosk.shownBrightness); Kiosk.brightnessPct stays the level asked for. */
     fun applyBrightness(rise: Boolean = false) {
+        Kiosk.main.post { Kiosk.tellLight() }                   // once this is done
         rising?.let { Kiosk.main.removeCallbacks(it) }          // any other change of light stops a rise that is still going
         rising = null
         val pct = Kiosk.shownBrightness(this)
@@ -916,6 +917,8 @@ class MainActivity : Activity() {
         // someone walked up and Fade in is set: go up from the away level over ms (PresenceLight.rise) instead of at once
         val to = if (pct < 0) systemPct() else pct.toFloat()
         updateVeil(pct == 0, ms)
+        native?.setResting(pct == 0)
+        if (::video.isInitialized) video.setResting(pct == 0)
         if (PresenceLight.snaps(rise, ms, from, to)) {
             // from dark: the light at its level at once, and the pane fades in (the veil here, the web player through /light)
             Kiosk.litCount++

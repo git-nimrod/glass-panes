@@ -48,6 +48,30 @@ class VideoLayer(
     private var framesAtPrepared = 0L             // framesShown when the current player opened
     private var reopens = 0                       // times the current start was opened again by the check
 
+    // ---- the screen is dark (MainActivity.applyBrightness): the video waits on its frame, so nothing is decoded or drawn for nobody
+    private var resting = false
+    private var opened = false                    // the current player has opened, so it can be paused and started
+    private var runningSince = 0L                 // when it last started to run (0 = waiting or none)
+    private var wentOnAt = 0L                     // when it went on after a rest (0 = not since it opened)
+
+    fun setResting(on: Boolean) {
+        if (on == resting) return
+        resting = on
+        val p = player ?: return
+        if (!opened) return                       // still opening: onPrepared looks at [resting]
+        try { if (on) { p.pause(); runningSince = 0; stopReport() } else { wentOnAt = SystemClock.elapsedRealtime(); run(p) } }
+        catch (e: IllegalStateException) { note("could not " + (if (on) "pause" else "go on") + ": player in a bad state") }
+    }
+
+    private fun run(p: MediaPlayer) {
+        val g = gate.gen
+        p.start()
+        runningSince = SystemClock.elapsedRealtime()
+        framesAtPrepared = framesShown
+        startReport()
+        main.postDelayed({ checkHealth(g) }, VideoLogic.HEALTH_CHECK_MS)
+    }
+
     /** A video (or one opening) is on screen, covering what is under it, such as the listening sign. */
     val isUp: Boolean get() = view != null
 
@@ -180,12 +204,10 @@ class VideoLayer(
                 p.isLooping = true
                 p.setVolume(0f, 0f)
                 gate.prepared(g)
-                p.start()
+                opened = true
+                if (!resting) run(p)
                 set("playing")
-                startReport()
                 sizeKnown = sizeKnown || (p.videoWidth > 0 && p.videoHeight > 0)   // the size may also have come in before this
-                framesAtPrepared = framesShown
-                main.postDelayed({ checkHealth(g) }, VideoLogic.HEALTH_CHECK_MS)
                 note("playing " + p.videoWidth + "x" + p.videoHeight + if (turn != 0) " turned $turn degrees to fill the tall screen" else if (rotation != 0) " turned $rotation degrees by its flag" else "")
                 // a device that never reports its first frame must not keep the old picture up for long
                 main.postDelayed({ if (gate.stillTimedOut(g)) dropStill("no first-frame report") }, VideoLogic.STILL_MAX_MS)
@@ -207,7 +229,13 @@ class VideoLayer(
                 if ((if (turn != 0) turn else rotation) % 180 == 90) view?.setVideoSize(h, w) else view?.setVideoSize(w, h)
             }
             mp.setOnErrorListener { _, what, extra ->
-                if (g == gate.gen) fail("$what/$extra")
+                if (g == gate.gen) {
+                    val u = url
+                    if (u != null && VideoLogic.reopenAfterRest(SystemClock.elapsedRealtime(), wentOnAt)) {
+                        note("error $what/$extra after waiting in the dark: opening it again")
+                        stop("starting"); play(u)
+                    } else fail("$what/$extra")
+                }
                 true
             }
             mp.prepareAsync()
@@ -239,6 +267,7 @@ class VideoLayer(
      */
     private fun checkHealth(g: Int) {
         if (g != gate.gen || view == null) return            // another player, a stop or a sleeping screen since then
+        if (!VideoLogic.healthDue(SystemClock.elapsedRealtime(), runningSince)) return      // it waited meanwhile: a later check judges it
         val frames = framesShown - framesAtPrepared
         when (VideoLogic.health(sizeKnown, frames, reopens)) {
             VideoLogic.Health.OK -> reopens = 0
@@ -261,6 +290,8 @@ class VideoLayer(
     }
 
     private fun releasePlayer() {
+        opened = false; runningSince = 0; wentOnAt = 0
+        stopReport()
         val p = player ?: return
         player = null
         try { p.reset() } catch (e: Exception) { }

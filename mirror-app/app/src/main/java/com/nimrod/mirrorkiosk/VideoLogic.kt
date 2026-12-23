@@ -24,6 +24,18 @@ object VideoLogic {
     /** How often one start may be opened again before the layer leaves it as it is. */
     const val MAX_REOPENS = 2
 
+    /** An error this soon after the light came back means the address went stale while the video waited (see [reopenAfterRest]). */
+    const val AFTER_REST_MS = 10_000L
+
+    /**
+     * Whether the health check may judge now. A video waits while the screen is dark, so its frames are counted from when it last
+     * ran ([runningSince], 0 = not running): judged too early, a video that has only just gone on would look stuck.
+     */
+    fun healthDue(now: Long, runningSince: Long): Boolean = runningSince > 0 && now - runningSince >= HEALTH_CHECK_MS - 200
+
+    /** A video that fails right after its rest (Home Assistant hung up meanwhile) is opened again at once, one time, not after 30 s. */
+    fun reopenAfterRest(now: Long, wentOnAt: Long): Boolean = wentOnAt > 0 && now - wentOnAt < AFTER_REST_MS
+
     enum class Start { IGNORE, NEW_LAYER, SWAP }
 
     enum class Health { OK, REOPEN, GIVE_UP }

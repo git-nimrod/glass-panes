@@ -37,12 +37,13 @@ class NativePaneHost(
      *  screen, even though [drawing] is already true (app 1.3.2: that hid every failed connect from Home Assistant's address fix). */
     @Volatile private var shownOnce = false
     @Volatile var status = "starting"; private set
+    private val reads = PaneReads()                 // what the pane on screen looks at (onEntities)
     private val io = object : PaneView.Io {
         override fun mediaUrl(id: String) = client.mediaUrl(id)
         override fun absolute(path: String) = client.absolute(path)
         override val zone: String? get() = client.display.str("timezone")?.takeIf { it.isNotBlank() } ?: client.display.str("ha_timezone")
-        override fun state(entityId: String) = client.state(entityId)
-        override fun hasState(entityId: String) = client.has(entityId)
+        override fun state(entityId: String): Map<String, Any?>? { reads.note(entityId); return client.state(entityId) }
+        override fun hasState(entityId: String): Boolean { reads.note(entityId); return client.has(entityId) }
         override val presenceEntity: String? get() = client.display["entities"].obj().str("someone_there")
         override val someoneHere: Boolean get() =
             com.nimrod.mirrorkiosk.Presence.present || com.nimrod.mirrorkiosk.Gestures.lastMs.let { it != 0L && Kiosk.mono() - it < 5 * 60_000L }
@@ -68,13 +69,13 @@ class NativePaneHost(
         if (want == cornerKey) return
         corner?.let { try { it.clear() } catch (e: Exception) { }; root.removeView(it) }
         corner = null; cornerKey = want
-        if (want == null) { Kiosk.log("native", "corner camera off"); return }
+        if (want == null) { Kiosk.log("native", "corner camera off"); view.look(); return }
         val v = PaneView(ctx, io)
         root.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))   // on top of the panes
         corner = v
         try { v.showCorner(want) } catch (e: Exception) { Kiosk.log("native", "corner camera failed: " + e.javaClass.simpleName); root.removeView(v); corner = null; return }
         Kiosk.log("native", "corner camera " + want.str("entity") + " " + (want.str("corner") ?: "") + " " + (want.str("size") ?: ""))
-        view.entitiesChanged()                       // the pane's own camera (if any) stops now
+        view.look()                                  // the pane's own camera (if any) stops now
     }
 
     /**
@@ -86,6 +87,9 @@ class NativePaneHost(
     private val kept = LinkedHashMap<String, PaneView>()
     private var view: PaneView = makeView()
     private var still = false
+
+    /** The screen went dark or came back (MainActivity.applyBrightness): PaneView.setResting. Main thread. */
+    fun setResting(on: Boolean) { view.setResting(on) }
 
     private fun makeView(): PaneView = PaneView(ctx, io).also { v ->
         // posted: it can come in the middle of drawing the pane, which park() takes apart
@@ -214,6 +218,8 @@ class NativePaneHost(
      *  so a pane saved at the wrong moment does not stay in the web player until something else is pushed. */
     @Volatile private var lastPane: Triple<Map<String, Any?>, Map<String, Any?>, Map<String, Any?>>? = null
     private var retries = 0
+    private var shownKey = ""             // the pane on screen, as onPane drew it (its id, JSON and bindings)
+    private var shownStatus = ""
     private val retry = Runnable {
         val p = lastPane ?: return@Runnable
         if (!active || !parked || (p.first.str("id") ?: "") != Kiosk.shownPane) return@Runnable
@@ -243,13 +249,21 @@ class NativePaneHost(
                 if (fixed == null) retryLater()
                 return@post
             }
+            val key = (pane.str("id") ?: "") + "|" + pane.hashCode() + "|" + bindings.hashCode()
+            // Every reconnect to Home Assistant hands over the pane again, and Wi-Fi naps while the screen is off, so a pane with a
+            // browser box got a new browser about every 15 minutes all night (#66). Nothing changed and nobody sees it: keep the one there is.
+            if (!again && !parked && boxes.isNotEmpty() && key == shownKey && (!com.nimrod.mirrorkiosk.Screen.isOn(ctx) || Kiosk.shownBrightness(ctx) == 0) && !PaneIsland.hasPaused(view)) {
+                status = shownStatus
+                view.entitiesChanged(); updateCorner()
+                return@post
+            }
             if (parked) {                          // back from the web player: close its page first, so its memory is free before we draw
                 parked = false
                 Kiosk.log("native", "native again for " + (pane.str("id") ?: "?"))
                 toNative()
             }
-            val key = (pane.str("id") ?: "") + "|" + pane.hashCode() + "|" + bindings.hashCode()
             val keep = boxes.isEmpty() && pane["widgets"].list().none { it.obj().str("type") in UNKEPT }
+            reads.clear()
             var built: PaneView? = null
             var outgoing: PaneView? = null
             try {
@@ -262,6 +276,7 @@ class NativePaneHost(
                 if (next !== view) outgoing = view          // it leaves once the new pane is up (change, below)
                 view = next
                 view.setStill(still)
+                view.setResting(Kiosk.shownBrightness(ctx) == 0)
                 while (kept.count { it.value !== view } > KEEP - 1) kept.entries.first { it.value !== view }.let { kept.remove(it.key); dispose(it.value) }
                 // pictures live in the app's own heap on Android 6: a hidden radar or photo pane can hold tens of MB whatever the count says
                 Runtime.getRuntime().let { if (it.totalMemory() - it.freeMemory() > it.maxMemory() / 2) trim("the app's heap is over half full") }
@@ -300,6 +315,7 @@ class NativePaneHost(
             shownOnce = true
             if (Kiosk.boot.reach(BootTimeline.Step.PAGE)) Kiosk.log("page_loaded", "native, " + Kiosk.boot.secondsTo(BootTimeline.Step.PAGE) + " s after the app started")
             status = "showing " + Kiosk.shownPane + (if (boxes.isEmpty()) "" else if (paused > 0) " (paused to save memory: " else " (in browser boxes: " + boxes.entries.joinToString("; ") { it.key + " - " + it.value } + ")")
+            shownKey = key; shownStatus = status
             Kiosk.log("native", status)
             Kiosk.main.removeCallbacks(alive); Kiosk.main.post(alive)
             updateCorner()
@@ -326,6 +342,7 @@ class NativePaneHost(
         Kiosk.main.post {
             if (!drawing) return@post
             if (style != null && style in changed) { still = client.state(style)?.get("state") == "still"; view.setStill(still) }
+            if (!reads.touches(changed, client.display.str("entity_id"), style)) return@post
             if (!redrawWaiting) { redrawWaiting = true; Kiosk.main.postDelayed(redraw, REDRAW_WAIT_MS) }
         }
     }
@@ -344,8 +361,9 @@ class NativePaneHost(
     fun networkUp() = client.networkUp()
     fun selectState(): Map<String, Any?>? = client.selectState()
 
-    /** Ask again (the app's reload): the client is live, so only make sure the shown pane is drawn fresh. */
-    fun reload() { Kiosk.main.post { view.entitiesChanged() } }
+    /** Ask again (the app's reload): the client is live, so only make sure the shown pane is drawn fresh. A browser box is a page of its
+     *  own, so that one is loaded again (#66: Reload page did nothing for a box that stayed black). */
+    fun reload() { Kiosk.main.post { view.entitiesChanged(); PaneIsland.boxesIn(view).forEach { (it as? PaneIsland.Box)?.restart() } } }
 
     /** Hand the current pane to the web player; the client keeps following the display, so the next pane it can draw comes back. */
     fun park(why: String) {

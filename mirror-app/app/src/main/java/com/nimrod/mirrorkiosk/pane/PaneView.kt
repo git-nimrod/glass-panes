@@ -166,7 +166,7 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
         restyle()
         tick()
         relayout(first = true)
-        main.removeCallbacks(clockTick); main.postDelayed(clockTick, 1000)
+        main.removeCallbacks(clockTick); main.postDelayed(clockTick, 1000); ticking = true
         driftOn = p["burn_in_saver"] == true
         main.removeCallbacks(drift); drift.run()
     }
@@ -178,16 +178,17 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
     }
 
     /** Hidden in the keep-alive cache (NativePaneHost.kept): the clock and the drift stop; the views and their pictures stay. */
-    fun pause() { main.removeCallbacks(clockTick); main.removeCallbacks(drift) }
+    fun pause() { ticking = false; main.removeCallbacks(clockTick); main.removeCallbacks(drift) }
 
     /** Shown again from the cache: catch up on the time and the states, then tick on as before. */
     fun resume() {
         tick(); entitiesChanged()
-        main.removeCallbacks(clockTick); main.postDelayed(clockTick, 1000)
+        main.removeCallbacks(clockTick); main.postDelayed(clockTick, 1000); ticking = true
         main.removeCallbacks(drift); drift.run()
     }
 
     fun clear() {
+        ticking = false
         main.removeCallbacks(clockTick)
         main.removeCallbacks(drift); driftOn = false
         widgets.forEach { try { it.destroy() } catch (e: Exception) { } }
@@ -204,18 +205,36 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
     }
     /** [v] and everything in it: what moves can sit inside a widget (the playing bars, the record), and a box alone draws nothing. */
     private fun redraw(v: View) { v.invalidate(); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) redraw(v.getChildAt(i)) }
-    internal val isStill: Boolean get() = stillMode
+    /** Nothing that moves on its own moves now: update style Still, or the screen is dark ([setResting]). */
+    internal val isStill: Boolean get() = stillMode || resting
+
+    /** The screen is dark, so nobody is looking (a camera that follows presence stops, the radar holds still). */
+    internal var resting = false; private set
+    /** The screen is dark (shown at 0: nobody there, or the brightness turned down): what moves on its own waits where it is, so a
+     *  pane nobody can see is not drawn 20 to 30 times a second. The widgets are
+     *  looked at once a minute instead of every second, and put right as the light comes back. */
+    fun setResting(on: Boolean) {
+        if (on == resting) return
+        resting = on
+        look()                                      // dark: once more, so a camera stops now
+        if (!on) widgets.forEach { redraw(it.view) }
+    }
+    /** Every widget looks again now, not at the next second (or minute, in the dark). */
+    fun look() { if (ticking) { main.removeCallbacks(clockTick); clockTick.run() } }
+    private var ticking = false          // the clock runs: the pane is up, not hidden in the keep-alive cache
 
     /** The views of this pane's widgets that [which] picks, in the pane's order (weather particles sway the others in the wind). */
     internal fun widgetViews(which: (Native) -> Boolean): List<View> = widgets.filter(which).map { it.view }
 
     /** Entities changed (null = everything may have): redraw what depends on them and lay out again. */
     fun entitiesChanged() {
+        if (resting) { missed = true; return }      // dark: the next look (once a minute, or as the light comes back) shows it
         try { restyle(); relayout() }
         catch (e: Exception) { onUnsupported("drawing failed: " + e.javaClass.simpleName + ": " + (e.message ?: "")) }
         catch (e: LinkageError) { onUnsupported("drawing failed: " + e.javaClass.simpleName + ": " + (e.message ?: "")) }
     }
 
+    private var missed = false                      // entities changed while the screen was dark
     private var laidOutMinute = Long.MIN_VALUE      // the clock minute the pane was last laid out for (clockTick)
 
     private val clockTick = object : Runnable {
@@ -226,7 +245,8 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
                 // Entity changes lay out on their own (entitiesChanged); a full relayout measures every auto-height widget.
                 val c = PaneText.parts(com.nimrod.mirrorkiosk.ClockFix.now(), io.zone)
                 val minute = ((c.y * 13L + c.mo) * 32 + c.d) * 1440 + c.h * 60 + c.mi
-                if (minute != laidOutMinute) { laidOutMinute = minute; relayout() }
+                if (missed) { missed = false; restyle(); laidOutMinute = minute; relayout() }
+                else if (minute != laidOutMinute) { laidOutMinute = minute; relayout() }
             } catch (e: Exception) {
                 onUnsupported("drawing failed: " + e.javaClass.simpleName + ": " + (e.message ?: ""))
                 return
@@ -234,7 +254,7 @@ class PaneView(context: Context, internal val io: Io) : FrameLayout(context) {
                 onUnsupported("drawing failed: " + e.javaClass.simpleName + ": " + (e.message ?: ""))
                 return
             }
-            main.postDelayed(this, if (stillMode) 60_000 else 1_000)
+            main.postDelayed(this, if (isStill) 60_000 else 1_000)
         }
     }
 

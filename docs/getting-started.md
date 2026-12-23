@@ -215,7 +215,7 @@ Each group shows the few settings people change most. **Fine-tune** under a grou
 | **Connection** | Pair again, time zone | Address and key, sign-in link, the player page, **Rename…**, **Remove this mirror** |
 | Diagnostics (closed) | Memory, app version and update, swipe counts, exact presence numbers, **Measure what presence costs…** | |
 
-**Brightness:** a pane can set its own brightness (**Brightness while this pane shows**, in the pane's settings). Whichever happened last wins: switching to that pane, or moving the mirror's Brightness slider. The mirror reloading its page or a save of the same pane doesn't count, so your slider setting stays. The Screen group says how many panes set their own.
+**Brightness:** switching panes leaves the brightness alone, unless a pane sets its own (**Brightness while this pane shows**, in the pane's settings). Whichever happened last wins: switching to that pane, or moving the mirror's Brightness slider. The mirror reloading its page or a save of the same pane doesn't count, so your slider setting stays. The Screen group says how many panes set their own.
 
 **Measure what presence costs…** asks first, then turns presence off for about 20 seconds, compares the mirror's memory before and after, and turns presence back on. It shows the numbers the mirror reported and when they were read.
 

@@ -66,7 +66,7 @@ object PaneCamera {
             if (st?.get("state") == "unavailable") { if (shown) { if (cam.state != "offline") cam.showProblem("offline") } else cam.stop(); return }
             val p = host.io.presenceEntity?.let { host.io.state(it)?.get("state") as? String }
             val presenceKnown = p != null && p != "unavailable" && p != "unknown"
-            val live = shown && (opts.str("live") == "always" || !presenceKnown || p == "on" || host.io.someoneHere)
+            val live = shown && (opts.str("live") == "always" || !host.resting && (!presenceKnown || p == "on" || host.io.someoneHere))      // dark: nobody is looking, even while the sensor lags
             val login = host.io.cameraLogin()
             if (live && login != null) cam.play(login.first, login.second, e) else if (cam.entity != null || cam.state == "offline") cam.stop()
         }

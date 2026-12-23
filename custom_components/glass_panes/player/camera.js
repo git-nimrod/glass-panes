@@ -143,7 +143,9 @@ export function camera(ctx) {
       if (!ctx.alive()) return;
       // while a corner camera is up, the pane's own cameras wait (the Android app plays one camera at a time)
       const shown = root.isConnected && !root.classList.contains('gp-hidden') && !(cornerUp && ctx.widgetId !== CORNER_ID);
-      const live = wantLive(o, shown, presenceKnown, someone) && entityState !== 'unavailable';
+      // a dark screen: nobody is looking, even while the sensor lags (`always` stays live: it is meant to be there at once)
+      const dark = o.live !== 'always' && !!root.closest('.gp-resting');
+      const live = !dark && wantLive(o, shown, presenceKnown, someone) && entityState !== 'unavailable';
       if (entityState === 'unavailable' && shown) { player.stop(); showCard('offline'); return; }
       if (live) player.start(); else { player.stop(); if (shown) player.idle(); }
     };
