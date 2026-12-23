@@ -59,7 +59,7 @@ Every command, with its risk: [Shell commands for the mirror](shell-commands.md)
 
 ## Reports
 
-Report a board that reads differently, or a result on A0B, on the [lemon.glass Discord](https://discord.gg/ueUDvpYGU) or in an [issue](https://github.com/git-nimrod/glass-panes/issues/new/choose). Do not post the serial number.
+Report a board that reads differently, or a result on A0B, on the [lemon.glass Discord](https://lemon.glass/discord) or in an [issue](https://github.com/git-nimrod/glass-panes/issues/new/choose). Do not post the serial number.
 
 [^lmhw]: ikiiftekhar2, [LemonadeMirror hardware reference](https://github.com/ikiiftekhar2/lemonademirror/blob/main/docs/hardware-reference.md).
 [^lm4]: [LemonadeMirror issue #4](https://github.com/ikiiftekhar2/lemonademirror/issues/4).

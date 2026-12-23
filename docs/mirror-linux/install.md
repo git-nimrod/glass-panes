@@ -14,14 +14,14 @@ Want to keep the mirror's own Android 10 instead? There is an [experimental Andr
 
 > [!IMPORTANT]
 > This has run on only a few mirrors so far. If something goes wrong, report it on
-> [lemon.glass Discord](https://discord.gg/ueUDvpYGU) or [open an issue](https://github.com/git-nimrod/glass-panes/issues/new/choose).
+> [lemon.glass Discord](https://lemon.glass/discord) or [open an issue](https://github.com/git-nimrod/glass-panes/issues/new/choose).
 > Every step can be undone (see [Going back to stock Android](#going-back-to-stock-android)).
 
 > [!WARNING]
 > **Board rev A0B:** one Mirror 1.1 printed "Mirror v 1.1 EVT rev A0B", with a Kingston memory chip, stopped right after the first
 > boot stage when started over USB in programming mode ([lemonademirror #4](https://github.com/ikiiftekhar2/lemonademirror/issues/4)).
 > LemonadeMirror's author's own unit is an A0B and gets in over a serial console instead: its stock U-Boot stops if you send keys from the
-> moment power is on. So on A0B, use the serial route (step 1), not `PROG1`, and ask on [lemon.glass Discord](https://discord.gg/ueUDvpYGU) if you get stuck.
+> moment power is on. So on A0B, use the serial route (step 1), not `PROG1`, and ask on [lemon.glass Discord](https://lemon.glass/discord) if you get stuck.
 
 ## Credits
 

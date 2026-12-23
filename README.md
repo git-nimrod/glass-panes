@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/git-nimrod/glass-panes/actions/workflows/ci.yml/badge.svg)](https://github.com/git-nimrod/glass-panes/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/github/v/release/git-nimrod/glass-panes?label=version&color=a3df90)](https://github.com/git-nimrod/glass-panes/releases/latest)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/ueUDvpYGU)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://lemon.glass/discord)
 
 Lemon Glass Panes is a Home Assistant integration that turns a Lululemon Studio mirror into a display whose screens you design yourself. Each screen is a **pane**: you build it in a drag-and-drop builder in the Home Assistant sidebar, and your automations decide which pane the mirror shows and when.
 
@@ -237,7 +237,7 @@ Update the integration through HACS. Updating keeps your panes, uploads and logi
 
 - Found a problem? Press **Report an issue** in the builder's top bar. It opens [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose), and the form asks for your version numbers.
 - Please don't paste tokens, webhook addresses or other private details into an issue.
-- Questions and ideas go to the [lemon.glass Discord](https://discord.gg/ueUDvpYGU). Lenny, the help bot there, answers Mirror and Lemon Glass Panes questions from these docs and the lemon.glass guides: mention @Lenny or use `/ask` in the help channel. If Lenny can't sort it out, it tags a maintainer.
+- Questions and ideas go to the [lemon.glass Discord](https://lemon.glass/discord). Lenny, the help bot there, answers Mirror and Lemon Glass Panes questions from these docs and the lemon.glass guides: mention @Lenny or use `/ask` in the help channel. If Lenny can't sort it out, it tags a maintainer.
 
 ## Privacy
 
@@ -262,7 +262,7 @@ Lemon Glass Panes is here because of the help and research of others. The docume
 - @zarif98, for the phone-friendly builder, calendar grid fixes, the custom widgets folder idea and your own wake word.
 - @tonyvan222, for screen orientation, wide panes, the OV5645 camera fix and the Mirror 1.1 field reports.
 - @wlai-lp, for the wake chime and the wake word loop test on the Mirror 1.1.
-- Everyone on the [Discord](https://discord.gg/ueUDvpYGU) who tested on their own mirrors, including the first Mirror 1.1 tester, and the community contributor who sent the gapless video change (#8, #9).
+- Everyone on the [Discord](https://lemon.glass/discord) who tested on their own mirrors, including the first Mirror 1.1 tester, and the community contributor who sent the gapless video change (#8, #9).
 
 Built in:
 

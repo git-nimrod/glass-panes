@@ -161,7 +161,7 @@ To make the backlight follow the room's light instead, import `https://github.co
 
 ## 7. Put it on a Lululemon Studio mirror
 
-Installing the mirror software takes two steps, and the first one **erases the mirror's original software**. Going back to it means messaging the maintainer privately on the [lemon.glass Discord](https://discord.gg/ueUDvpYGU).
+Installing the mirror software takes two steps, and the first one **erases the mirror's original software**. Going back to it means messaging the maintainer privately on the [lemon.glass Discord](https://lemon.glass/discord).
 
 ### Check the board before you flash
 

@@ -11,7 +11,7 @@ Summary: **put the mirror in fastboot, double-click the installer, then pair the
 With the lemon glass panes 2AO image the app is built in, so you **don't need part 2**. [Part 2: install the app](install-app-lululemon-studio.md) is only for mirrors still on images 1 or 2.
 
 > [!CAUTION]
-> **This erases the lululemon software.** You can't take a backup first, because the bootloader refuses reads. Going back is possible by messaging the maintainer privately on the [lemon.glass Discord](https://discord.gg/ueUDvpYGU) (see [Going back to stock](https://lemon.glass/docs/mirror/back-to-stock/)). Don't do this to a mirror you still want to use as a Lululemon mirror.
+> **This erases the lululemon software.** You can't take a backup first, because the bootloader refuses reads. Going back is possible by messaging the maintainer privately on the [lemon.glass Discord](https://lemon.glass/discord) (see [Going back to stock](https://lemon.glass/docs/mirror/back-to-stock/)). Don't do this to a mirror you still want to use as a Lululemon mirror.
 
 > [!WARNING]
 > **Don't root it, and never run `fastboot flash boot`.** The locked bootloader still lets you write `boot`, but it only starts Lululemon's own signed one, and nobody has a copy to put back. Owners have bricked mirrors this way (with lk2nd or an AOSP `boot.img`). If you root or flash `boot` and hit problems, **there's no known fix**: the mirror is likely done for good. `fastboot boot <file>` is the safe way to try an image (it writes nothing), but the locked bootloader refuses unsigned ones, so it isn't a way in either. If you have root anyway, back up `boot` before you touch it.
