@@ -14,8 +14,8 @@ Reference values and commands for the Gen 2 board the guides were written on, ma
 
 | Revision | Memory chip | Storage | USB start (`PROG1`) | USB disk mode | Flashing | Display | Camera |
 |---|---|---|---|---|---|---|---|
-| EVT rev A08 | Not recorded | About 14.6 GiB (the tested unit); other sizes reported on A08 | Works | Works | Works | Works | OV5640 works; OV5645 needs [one fix](shell-commands.md#screen-and-camera) |
-| EVT rev A0B | Kingston, at U4 | Not reported | Stops after the first boot stage[^lm4] | Not reached | Not tried | Not tried | Not tried |
+| EVT rev A08 | Micron, at U2 (one unit, from a photo) | About 14.6 GiB (the tested unit); other sizes reported on A08. Kingston `EMMC16G` at U4 on one unit | Works | Works | Works | Works | OV5640 works; OV5645 needs [one fix](shell-commands.md#screen-and-camera) |
+| EVT rev A0B | Not reported | Kingston, at U4 | Stops after the first boot stage[^lm4] | Not reached | Not tried | Not tried | Not tried |
 
 Check your own board before writing anything: `sudo ./flash-mirror.sh /dev/sdX --check` reads the storage and writes nothing
 (flashers after v1.3.1216). Add a row by [reporting](#reports) the board's printed revision, its memory chip and that printout.

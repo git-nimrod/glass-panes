@@ -39,4 +39,12 @@ class PaneCalGridTest {
         else { val m = e.obj(); assertEquals("agenda $k", listOf(m.num("w"), m.num("gap"), m.num("gridW"), m.num("lines")), listOf(got!!.w.toDouble(), got.gap.toDouble(), got.gridW.toDouble(), got.lines.toDouble()))
             assertEquals(m.num("font")!!, got.font, 1e-9) }
     }
+
+    @Test fun theGridAndTheTodayColumnTogether() = c["sides"].list().forEachIndexed { k, p ->
+        val l = p.list(); val e = want["sides"].list()[k].obj(); val a = e["A"]?.obj(); val g = e["L"].obj()
+        val got = PaneCalGrid.sideLayout(l[0].obj(), l[1] as Double, l[2] as Double, l[3] as Double?, (l[4] as Double).toInt())
+        assertEquals("side $k", listOf(a?.num("w"), a?.num("gridW"), e.num("wk"), g["useTitles"], g.num("lines")),
+            listOf(got.A?.w?.toDouble(), got.A?.gridW?.toDouble(), got.wk.toDouble(), got.L.useTitles, got.L.lines.toDouble()))
+        assertEquals("side font $k", g.num("font")!!, got.L.font, 1e-9)
+    }
 }

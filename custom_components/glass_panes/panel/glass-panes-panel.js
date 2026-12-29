@@ -1656,7 +1656,7 @@ class GlassPanesPanel extends HTMLElement {
   /** The opacity slider (one element list, so it can be spread into a section). */
   _opacityRow(style, setStyle) {
     const pct = Math.round((style.opacity == null ? 1 : style.opacity) * 100);
-    const out = h('span', { class: 'hint', text: pct + '%' });
+    const out = h('span', { class: 'hint volout', text: pct + '%' });
     return [h('label', { class: 'lbl', text: 'Opacity' }),
       h('div', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' },
         h('input', { type: 'range', min: 10, max: 100, step: 5, value: pct, style: 'flex:1', 'aria-label': 'Opacity',
@@ -2015,6 +2015,8 @@ class GlassPanesPanel extends HTMLElement {
         h('select', { class: 'field', 'data-option': key, onChange: (ev) => this._patch(w.id, (x) => { x.options = { ...(x.options || {}) }; if (ev.target.value === dflt) delete x.options[key]; else x.options[key] = ev.target.value; }) },
           values.map(([v, text]) => h('option', { value: v, selected: v === current, text }))));
     });
+    const noNames = ops.calendarNamesNote(w);
+    if (noNames) box.append(h('div', { class: 'warnbox', role: 'status', 'data-cal-names': '', text: noNames }));
     // basics that have no hand-made control: drawn from the schema the same way as "More options"
     if (basics) {
       const handled = new Set([...(TOGGLES[w.type] || []).map((t) => t[0]), ...(CHOICES[w.type] || []).map((c) => c[0]), 'timezone', ...lookSet]);

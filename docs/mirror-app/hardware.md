@@ -53,6 +53,10 @@ The locked bootloader refuses reads (no backups, no partition dumps). That is wh
 > [!WARNING]
 > **Don't root it, and never run `fastboot flash boot`.** The locked bootloader still lets you write `boot`, but it only starts Lululemon's own signed one, and nobody has a copy to put back. Owners have bricked mirrors this way (with lk2nd or an AOSP `boot.img`). If you root or flash `boot` and hit problems, **there's no known fix**: the mirror is likely done for good. `fastboot boot <file>` is the safe way to try an image (it writes nothing), but the locked bootloader refuses unsigned ones, so it isn't a way in either. If you have root anyway, back up `boot` before you touch it.
 
+## Mainline Linux on this board
+
+Not possible today. zarif98 mapped this board's parts from a running mirror without root ([#58](https://github.com/git-nimrod/glass-panes/issues/58)): it is close to Inforce's IFC6309 and the DragonBoard 410c, and the display bridge (Toshiba TC358775, DSI to LVDS), OV5640 camera, Wi-Fi and Bluetooth, audio codec, LAN7500 Ethernet and ADXL34x accelerometer all have mainline drivers. The blocker is the boot chain: the bootloader refuses unsigned images over `fastboot boot` (lk2nd included), and writing one to `boot` bricks the mirror (see the warning above). The board's GPIO and LVDS details are also only in the stock device tree.
+
 ## Order of operations
 
 1. [Part 1: install Android](install-android-lululemon-studio.md). This is the risky step, and it removes the lululemon software.

@@ -411,6 +411,7 @@ details.rulesbox[open] > summary { margin-bottom: 2px; }
 .settingspage .card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 650; }
 .settingspage .mirrorbox { margin-top: 0; padding-top: 0; border-top: 0; }
 .settingspage .vol { width: 100%; }
+.volout { flex: none; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }   /* room for "Dimmest" and "100%", so the slider stays put while it moves */
 .settingspage .switch { white-space: normal; align-items: flex-start; }
 .settingspage .switch input { margin-top: 1px; }
 .chip.here { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); border-color: var(--ui-accent); }

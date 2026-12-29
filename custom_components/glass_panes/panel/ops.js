@@ -8,6 +8,7 @@
 
 import { themeColors } from '../player/themes.js';
 import { foldShowIf, withoutReferences } from '../player/conditions.js';
+import { sideLayout } from '../player/calgrid.js';
 import { cardName } from '../player/dashboard.js';                         // "Mushroom entity card": the player's own words for a card       // "show when" rules: pure helpers shared with the player
 
 export const GRID = 40;
@@ -849,6 +850,22 @@ export function calendarGridBox(widget, before) {
   out.x = Math.max(0, Math.min(out.x || 0, CANVAS_W - out.w));
   out.y = Math.max(0, Math.min(out.y || 0, CANVAS_H - out.h));
   return out;
+}
+
+/** What to say when a calendar grid is set to event names but has no room for them, so its days show dots ('' when the names fit). */
+export function calendarNamesNote(widget, now = new Date()) {
+  const o = widget.options || {};
+  if (widget.type !== 'calendar_agenda' || o.cell !== 'titles' || !CAL_GRID_MIN[o.view]) return '';
+  const lead = (new Date(now.getFullYear(), now.getMonth(), 1).getDay() - (o.week_start === 'mon' ? 1 : 0) + 7) % 7;
+  const month = Math.ceil((lead + new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()) / 7);
+  const size = (widget.style || {}).size, rows = o.view === 'month' ? month : o.view === 'two_weeks' ? 2 : 1;
+  const names = (opts, s = size) => sideLayout(opts, widget.w || 0, widget.h || 0, s, rows).L.useTitles;
+  if (names(o)) return '';
+  const side = o.agenda_side === 'left' || o.agenda_side === 'right';
+  const also = side && names({ ...o, agenda_side: 'none' }) ? ', or turn off Today\u2019s events beside the grid'
+    : o.face === 'poster' && names({ ...o, face: 'plain' }) ? ', or pick the Plain style'
+      : o.face !== 'poster' && (size || 32) > 28 && names(o, 28) ? ', or make its text smaller' : '';
+  return 'No room for event names, so the days show dots. Make the calendar bigger' + also + '.';
 }
 
 // ---------------------------------------------------------------- Home Assistant dashboards (New pane, From a dashboard; the dashboard widget)

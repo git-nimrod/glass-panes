@@ -29,13 +29,15 @@ fastboot getvar partition-size:userdata
 
 If any of them differs from the table above, **stop and open an issue** with the **Report your mirror** form on [GitHub Issues](https://github.com/git-nimrod/glass-panes/issues/new/choose) before you flash.
 
-**The stock software version seems to matter more than the revision.** Flashing replaces `system` and `userdata` and keeps the mirror's own kernel, so the kernel the mirror had before decides whether the images' Wi-Fi driver loads. After flashing, `adb shell uname -r` shows it. The 1.27.0 kernel is `3.10.49-perf-gf46dad5260f`.
+**The stock software version seems to matter more than the revision.** Flashing replaces `system` and `userdata` and keeps the mirror's own kernel, so the kernel the mirror had before decides whether the images' Wi-Fi driver loads. After flashing, `adb shell uname -r` shows it. The 1.27.0 kernel is `3.10.49-perf-gf46dad5260f`. Another unit reports `3.10.49-perf-g55aa5800a09` (built June 2021, stock version not known) ([#58](https://github.com/git-nimrod/glass-panes/issues/58)).
 
 ## RevP21
 
 The tested unit (stock 1.25.0). Its own page: [Board page: RevP21](board-revp21.md).
 
 Also reported by another owner on stock **1.27.0** ([#5](https://github.com/git-nimrod/glass-panes/issues/5)): flashed from macOS with Homebrew's `android-platform-tools`, no driver step, `system` in 77 s and `userdata` in 12 s. Everything worked, presence included. That unit had no touch input at all, so its owner set **Screen lock** to **None** and picked **Mirror Kiosk > Always** as the home app over `scrcpy` before closing the case (with the older `mirror-android` images; today's installer hides Android's stock launcher for you).
+
+A third one, also stock **1.27.0** ([#59](https://github.com/git-nimrod/glass-panes/issues/59)): the lemon glass panes 2AO image flashed by hand from Arch Linux on an ARM laptop. Everything tried worked, presence included; voice and audio were not tried. `fastboot` needed no `sudo` or `udev` rule there. On ARM Linux, install `android-tools` from your distribution: Google's own Linux download is for x86-64. Its network has no internet; the settings that took are in [Troubleshooting](../troubleshooting.md).
 
 ## RevP20
 
@@ -78,8 +80,9 @@ Notes from the 1.27.0 report:
 | Stock software | What was flashed | Result | Report |
 |---|---|---|---|
 | not reported | The lemon glass panes 2AO image with the installer, no problems during the install | Pairs and runs (app 1.2.2) | Another owner, Dec 2026 |
+| 1.27.0 | Not said | The app shows a pane. Presence was not working yet | [#55](https://github.com/git-nimrod/glass-panes/issues/55) |
 
-No bootloader values were reported for this one. If you have a RevP11, please report the `fastboot getvar` lines above.
+No bootloader values were reported for either one. If you have a RevP11, please report the `fastboot getvar` lines above.
 
 ## Add your board
 

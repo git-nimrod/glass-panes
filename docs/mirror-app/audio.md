@@ -60,6 +60,18 @@ Lemon Glass Panes does not sign in to any music service, and Plexamp and Spotify
 
 - **Formats:** on the 2AO mirror, the formats Android 6 plays: MP3, AAC, FLAC, Ogg Vorbis and WAV are the safe ones. The VPY mirror plays through mpv, which handles those and more.
 - **Speaker sound (2AO, Mirror app 1.4.5 or newer):** the app turns off a filter Android has for phone speakers, which cut nearly all the bass, and adds an equalizer curve made for these speakers. `--es speaker_eq '0'` over ADB switches off only the equalizer, and `--es speaker_bass '0'` goes back to the old sound ([ADB commands](adb-commands.md)).
+- **Music Assistant DSP settings (2AO):** finnaGIT measured a Gen 1's speakers and tuned these by ear, on top of the app's equalizer, for a fuller sound with less fuzz ([#69](https://github.com/git-nimrod/glass-panes/issues/69)). The trade-off is loudness: about 13 dB quieter from 300 Hz to 6 kHz. Set them in the DSP settings of the mirror's own player in Music Assistant. They only change music from that player, not voice answers or other sounds.
+
+  | Setting | Frequency | Gain | Q |
+  |---|---|---|---|
+  | Input gain | | -8.5 dB | |
+  | High pass | 110 Hz | | 0.8 |
+  | Peak | 170 Hz | +2.5 dB | 1.2 |
+  | Low shelf | 300 Hz | +7 dB | 0.7 |
+  | Peak | 470 Hz | -4 dB | 1.2 |
+  | Peak | 2,220 Hz | -9 dB | 0.7 |
+  | High shelf | 10,000 Hz | +1.5 dB | 0.7 |
+
 - **Errors:** if a stream will not play, the Speaker shows an `error` attribute that says why (for example "this audio format is not supported by the mirror"). A stream that does not start within 25 seconds counts as an error instead of hanging.
 - **Volume:** the media player sets the app's own level, 0 to 100. On the 2AO mirror, Android's system volume is a second layer. From Mirror app 1.4.5 it starts at the top, unless you had changed it, and the app leaves it alone after that. On the VPY mirror, the lower half of the volume slider stays usable (the level follows a curve), and the board's amplifier stays where the installer set it.
 - **Home Assistant's own files** are sent as an address on Home Assistant's **local** network URL (**Settings > System > Network**). Keep that a plain `http://` address on your home network: Android 6 on the 2AO mirror does not trust many modern HTTPS certificates, so an `https://` address can fail to play.

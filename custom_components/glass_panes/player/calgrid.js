@@ -155,17 +155,18 @@ export const GRID_EM = { head: 1.6, wd: 0.95, gap: 0.12, num: 1.25, dots: 0.45, 
 // bold, tightly set, rows nearly touching, weekday letters as big as the numbers, the year and month small at the top right
 // under a thin bar. A day with events gets a small mark beside its number (no dots row, which would break the rhythm).
 export const POSTER_EM = { head: 0.6, wd: 0.92, gap: 0, num: 0.92, dots: 0, line: 0.6, pad: 0.04, minCell: 1.3 };
-export function gridLayout(boxW, boxH, size, view, rows, titles, want = 2, E = GRID_EM) {
+export function gridLayout(boxW, boxH, size, view, rows, titles, want = 2, E = GRID_EM, namesFrom = Infinity) {
   const top = (view === 'month' ? E.head : 0) + E.wd;
   const fit = (rowEm, minCell) => Math.max(6, Math.min(size,
     boxH / (top + rows * rowEm + rows * E.gap),
     (boxW - 6 * E.gap * size) / 7 / minCell));
   // names: the text may shrink to 60% of the chosen size to give every day room for `want` names (two, or cell_items when
   // smaller) and about six letters across; smaller than that is unreadable on a mirror, so the days show dots instead
+  // (namesFrom: a text size that is big enough for names whatever the chosen size, see sideLayout)
   let font = fit(E.num + E.pad + E.dots, E.minCell), useTitles = false;
   if (titles) {
     const f = fit(E.num + E.pad + Math.max(1, want) * E.line, Math.max(3.2, E.minCell));
-    if (f >= 0.6 * font) { font = f; useTitles = true; }
+    if (f >= Math.min(0.6 * font, namesFrom)) { font = f; useTitles = true; }
   }
   const cellW = (boxW - 6 * E.gap * font) / 7;
   const rowH = (boxH - top * font - rows * E.gap * font) / rows;
@@ -193,6 +194,30 @@ export function agendaLayout(boxW, boxH, size, side, pct) {
   return { w, gap, gridW, font, lines: Math.floor((boxH / font - AGENDA_EM.title - AGENDA_EM.gap) / AGENDA_EM.line) };
 }
 
+// The grid and the today column together: { A (agendaLayout or null), L (gridLayout), wk (the week-number column's width) }.
+// The column takes its share, but gives width back (down to 25%) while the grid's text would be smaller than its own. When the
+// days should show names and there is no room for them, it gives back more; at 25% names only need the size they may have in a new
+// calendar (60% of 28 px). Still no room: dots, and the column keeps the width it had. Exported for the tests and the builder.
+export const NAMES_FROM = 16.8;
+export function sideLayout(o, boxW, boxH, styleSize, rows) {
+  const view = o.view, poster = o.face === 'poster', E = poster ? POSTER_EM : GRID_EM, titles = o.cell === 'titles';
+  const text = styleSize || 32, size = poster ? 4000 : text;            // a poster fills its box: the box decides the size
+  // a rolling start (today / yesterday / two_days_ago) has no fixed first weekday, so a row is not one numbered week: no column
+  const numbered = o.week_numbers && !(view !== 'month' && o.week_start in ROLLING_BACK);
+  const at = (pct, namesFrom) => {
+    const A = agendaLayout(boxW, boxH, text, o.agenda_side, pct), w = A ? A.gridW : boxW;
+    const wk = numbered ? Math.round(w * 0.07) : 0;                     // the seven days share the rest
+    return { A, L: gridLayout(w - wk, boxH, size, view, rows, titles, Math.min(2, o.cell_items || 3), E, namesFrom), wk };
+  };
+  let pct = o.agenda_width || 38, got = at(pct);
+  while (got.A && got.L.font < got.A.font * 0.9 && pct > 25) got = at(pct -= 5);
+  if (!got.A || !titles || got.L.useTitles) return got;
+  while (pct > 25) { const more = at(pct -= 5); if (more.L.useTitles) return more; }
+  if (poster) return got;                                               // big numbers are the point of a poster: never shrunk that far
+  const last = at(25, NAMES_FROM);
+  return last.L.useTitles ? last : got;
+}
+
 // Colours per calendar when the person picked none: soft ones for dark panes, deeper ones for light themes (Paper, Cream).
 const CAL_COLORS_DARK_TEXT = ['#1f5fbf', '#b4441c', '#2c7a3c', '#7a3fb0', '#8a6200', '#137a75', '#b0306a', '#5c5c3a'];
 const luminance = (css) => { const m = /(\d+)\D+(\d+)\D+(\d+)/.exec(css || ''); return m ? (0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) / 255 : 1; };
@@ -214,18 +239,8 @@ export function calendarGrid(ctx, cals) {
     if (!cals.length) { clear(ctx.root); return; }
     const now = new Date(), today = t.parts(now);
     let days = gridDays(t, view, o.week_start, now);
-    const size = poster ? 4000 : ctx.style.size || 32;                   // a poster fills its box: the box decides the size
-    const rows = (days.length - 1) / 7, E = poster ? POSTER_EM : GRID_EM;
-    // the today column takes its share, but gives width back (down to 25%) while the grid's text would be smaller than its own
-    let A = null, L = null, wk = 0;
-    for (let pct = o.agenda_width || 38; ; pct -= 5) {
-      A = agendaLayout(ctx.w, ctx.h, ctx.style.size || 32, o.agenda_side, pct);
-      // week numbers take a narrow first column (7% of the grid's width); the seven days share the rest
-      // a rolling start (today / yesterday / two_days_ago) has no fixed first weekday, so a row is not one numbered week: no column
-      wk = o.week_numbers && !(view !== 'month' && o.week_start in ROLLING_BACK) ? Math.round((A ? A.gridW : ctx.w) * 0.07) : 0;
-      L = gridLayout((A ? A.gridW : ctx.w) - wk, ctx.h, size, view, rows, titles, Math.min(2, cap), E);
-      if (!A || L.font >= A.font * 0.9 || pct <= 25) break;
-    }
+    const rows = (days.length - 1) / 7;
+    const { A, L, wk } = sideLayout(o, ctx.w, ctx.h, ctx.style.size, rows);
     // the today column also lists tomorrow, which may sit past the grid's last day (a Saturday in week view): fetch one more day
     const fetchTo = A ? t.midnight(new Date(Math.max(days[days.length - 1].getTime(), t.dayStart(2).getTime()) + 3600000)) : days[days.length - 1];
     shownDay = today.y + '-' + today.mo + '-' + today.d;

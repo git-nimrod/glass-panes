@@ -420,6 +420,254 @@
     "lines": 16
    },
    null
+  ],
+  "sides": [
+   {
+    "A": {
+     "w": 160,
+     "gap": 19,
+     "gridW": 461,
+     "font": 11.428571428571429,
+     "lines": 33
+    },
+    "L": {
+     "font": 19.423214285714284,
+     "cellW": 63.85932653061224,
+     "rowH": 99.763375,
+     "useTitles": true,
+     "lines": 5,
+     "showTimes": false,
+     "maxDots": 7,
+     "longDays": true,
+     "wdLong": false
+    },
+    "wk": 0
+   },
+   {
+    "A": {
+     "w": 140,
+     "gap": 17,
+     "gridW": 403,
+     "font": 10,
+     "lines": 32
+    },
+    "L": {
+     "font": 17.091071428571425,
+     "cellW": 55.81348979591837,
+     "rowH": 85.232625,
+     "useTitles": true,
+     "lines": 5,
+     "showTimes": false,
+     "maxDots": 7,
+     "longDays": true,
+     "wdLong": false
+    },
+    "wk": 0
+   },
+   {
+    "A": {
+     "w": 200,
+     "gap": 24,
+     "gridW": 576,
+     "font": 14.285714285714286,
+     "lines": 28
+    },
+    "L": {
+     "font": 24.3,
+     "cellW": 79.78628571428571,
+     "rowH": 86.7565,
+     "useTitles": true,
+     "lines": 3,
+     "showTimes": false,
+     "maxDots": 7,
+     "longDays": true,
+     "wdLong": false
+    },
+    "wk": 0
+   },
+   {
+    "A": {
+     "w": 330,
+     "gap": 30,
+     "gridW": 640,
+     "font": 23.571428571428573,
+     "lines": 22
+    },
+    "L": {
+     "font": 27.157142857142855,
+     "cellW": 88.63526530612246,
+     "rowH": 142.89100000000002,
+     "useTitles": true,
+     "lines": 5,
+     "showTimes": false,
+     "maxDots": 7,
+     "longDays": true,
+     "wdLong": false
+    },
+    "wk": 0
+   },
+   {
+    "A": {
+     "w": 250,
+     "gap": 30,
+     "gridW": 720,
+     "font": 17.857142857142858,
+     "lines": 30
+    },
+    "L": {
+     "font": 27.98214285714285,
+     "cellW": 92.8361224489796,
+     "rowH": 142.37125,
+     "useTitles": true,
+     "lines": 5,
+     "showTimes": false,
+     "maxDots": 7,
+     "longDays": true,
+     "wdLong": false
+    },
+    "wk": 50
+   },
+   {
+    "A": {
+     "w": 380,
+     "gap": 30,
+     "gridW": 590,
+     "font": 19.84,
+     "lines": 27
+    },
+    "L": {
+     "font": 25.310714285714287,
+     "cellW": 81.68232653061224,
+     "rowH": 144.05425,
+     "useTitles": true,
+     "lines": 6,
+     "showTimes": false,
+     "maxDots": 7,
+     "longDays": true,
+     "wdLong": false
+    },
+    "wk": 0
+   },
+   {
+    "A": {
+     "w": 182,
+     "gap": 14,
+     "gridW": 284,
+     "font": 13,
+     "lines": 21
+    },
+    "L": {
+     "font": 19.40451127819549,
+     "cellW": 38.57553598281418,
+     "rowH": 71.77515789473685,
+     "useTitles": false,
+     "lines": 0,
+     "showTimes": false,
+     "maxDots": 4,
+     "longDays": false,
+     "wdLong": false
+    },
+    "wk": 0
+   },
+   {
+    "A": null,
+    "L": {
+     "font": 44.87218045112782,
+     "cellW": 86.81314715359828,
+     "rowH": 83.73052631578949,
+     "useTitles": false,
+     "lines": 0,
+     "showTimes": false,
+     "maxDots": 4,
+     "longDays": false,
+     "wdLong": false
+    },
+    "wk": 0
+   },
+   {
+    "A": {
+     "w": 243,
+     "gap": 19,
+     "gridW": 378,
+     "font": 17.357142857142858,
+     "lines": 21
+    },
+    "L": {
+     "font": 26.47218045112782,
+     "cellW": 51.27714715359828,
+     "rowH": 95.32252631578947,
+     "useTitles": false,
+     "lines": 0,
+     "showTimes": false,
+     "maxDots": 4,
+     "longDays": false,
+     "wdLong": false
+    },
+    "wk": 0
+   },
+   {
+    "A": {
+     "w": 380,
+     "gap": 30,
+     "gridW": 590,
+     "font": 27.142857142857142,
+     "lines": 19
+    },
+    "L": {
+     "font": 64.83516483516483,
+     "cellW": 84.28571428571429,
+     "rowH": 140.2901098901099,
+     "useTitles": false,
+     "lines": 0,
+     "showTimes": false,
+     "maxDots": 2,
+     "longDays": false,
+     "wdLong": false
+    },
+    "wk": 0
+   },
+   {
+    "A": {
+     "w": 200,
+     "gap": 24,
+     "gridW": 576,
+     "font": 14.285714285714286,
+     "lines": 18
+    },
+    "L": {
+     "font": 24.3,
+     "cellW": 79.78628571428571,
+     "rowH": 185.5415,
+     "useTitles": true,
+     "lines": 9,
+     "showTimes": false,
+     "maxDots": 7,
+     "longDays": true,
+     "wdLong": true
+    },
+    "wk": 0
+   },
+   {
+    "A": {
+     "w": 380,
+     "gap": 30,
+     "gridW": 590,
+     "font": 19.84,
+     "lines": 9
+    },
+    "L": {
+     "font": 25.310714285714287,
+     "cellW": 81.68232653061224,
+     "rowH": 272.91753571428575,
+     "useTitles": true,
+     "lines": 13,
+     "showTimes": false,
+     "maxDots": 7,
+     "longDays": true,
+     "wdLong": true
+    },
+    "wk": 0
+   }
   ]
  }
 }

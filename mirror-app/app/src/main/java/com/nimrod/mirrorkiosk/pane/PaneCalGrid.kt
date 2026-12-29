@@ -65,13 +65,13 @@ object PaneCalGrid {
                       val maxDots: Int, val longDays: Boolean, val wdLong: Boolean)
 
     /** calgrid.js gridLayout. */
-    fun gridLayout(boxW: Double, boxH: Double, size: Double, view: String?, rows: Int, titles: Boolean, want: Int = 2, E: Em = GRID_EM): Layout {
+    fun gridLayout(boxW: Double, boxH: Double, size: Double, view: String?, rows: Int, titles: Boolean, want: Int = 2, E: Em = GRID_EM, namesFrom: Double = Double.MAX_VALUE): Layout {
         val top = (if (view == "month") E.head else 0.0) + E.wd
         fun fit(rowEm: Double, minCell: Double) = maxOf(6.0, minOf(size, boxH / (top + rows * rowEm + rows * E.gap), (boxW - 6 * E.gap * size) / 7 / minCell))
         var font = fit(E.num + E.pad + E.dots, E.minCell); var useTitles = false
         if (titles) {
             val f = fit(E.num + E.pad + maxOf(1, want) * E.line, maxOf(3.2, E.minCell))
-            if (f >= 0.6 * font) { font = f; useTitles = true }
+            if (f >= minOf(0.6 * font, namesFrom)) { font = f; useTitles = true }
         }
         val cellW = (boxW - 6 * E.gap * font) / 7
         val rowH = (boxH - top * font - rows * E.gap * font) / rows
@@ -90,6 +90,28 @@ object PaneCalGrid {
         val w = Math.floor(boxW * share + 0.5).toInt(); val gridW = (boxW - w - gap).toInt()
         val font = maxOf(8.0, minOf(size * 0.62, w / 14.0, boxH / 8))
         return Agenda(w, gap, gridW, font, Math.floor((boxH / font - 1.35 - 0.5) / 1.4).toInt())
+    }
+
+    data class Side(val A: Agenda?, val L: Layout, val wk: Int)
+    private const val NAMES_FROM = 16.8
+
+    /** calgrid.js sideLayout: the grid and the today column together. */
+    fun sideLayout(o: Map<String, Any?>, boxW: Double, boxH: Double, styleSize: Double?, rows: Int): Side {
+        val view = o.str("view"); val poster = o.str("face") == "poster"; val titles = o.str("cell") == "titles"
+        val text = styleSize?.takeIf { it != 0.0 } ?: 32.0; val size = if (poster) 4000.0 else text
+        val cap = (o.num("cell_items")?.takeIf { it != 0.0 } ?: 3.0).toInt(); val numbered = o.bool("week_numbers") && !rolling(view, o.str("week_start"))
+        fun at(pct: Double, namesFrom: Double = Double.MAX_VALUE): Side {
+            val A = agendaLayout(boxW, boxH, text, o.str("agenda_side"), pct); val w = A?.gridW?.toDouble() ?: boxW
+            val wk = if (numbered) Math.floor(w * 0.07 + 0.5).toInt() else 0
+            return Side(A, gridLayout(w - wk, boxH, size, view, rows, titles, minOf(2, cap), if (poster) POSTER_EM else GRID_EM, namesFrom), wk)
+        }
+        var pct = o.num("agenda_width")?.takeIf { it != 0.0 } ?: 38.0; var got = at(pct)
+        while (got.A != null && got.L.font < got.A!!.font * 0.9 && pct > 25) { pct -= 5; got = at(pct) }
+        if (got.A == null || !titles || got.L.useTitles) return got
+        while (pct > 25) { pct -= 5; val more = at(pct); if (more.L.useTitles) return more }
+        if (poster) return got
+        val last = at(25.0, NAMES_FROM)
+        return if (last.L.useTitles) last else got
     }
 
     private fun luminance(c: Int) = (0.2126 * ((c shr 16) and 255) + 0.7152 * ((c shr 8) and 255) + 0.0722 * (c and 255)) / 255
@@ -144,19 +166,10 @@ object PaneCalGrid {
             val o = opts
             val W = width.toDouble(); val H = spec.num("h")?.takeIf { it > 0 } ?: 400.0
             val view = o.str("view"); val poster = o.str("face") == "poster"
-            val titles = o.str("cell") == "titles"; val cap = (o.num("cell_items")?.takeIf { it != 0.0 } ?: 3.0).toInt()
+            val cap = (o.num("cell_items")?.takeIf { it != 0.0 } ?: 3.0).toInt()
             val days = gridDays(now, zone, view, o.str("week_start"))
-            val size = if (poster) 4000.0 else style.num("size")?.takeIf { it != 0.0 } ?: 32.0
-            val rows = (days.size - 1) / 7; val E = if (poster) POSTER_EM else GRID_EM
-            var A: Agenda? = null; var L: Layout = gridLayout(W, H, size, view, rows, titles, minOf(2, cap), E); var wk = 0
-            var pct = o.num("agenda_width")?.takeIf { it != 0.0 } ?: 38.0
-            while (true) {
-                A = agendaLayout(W, H, style.num("size")?.takeIf { it != 0.0 } ?: 32.0, o.str("agenda_side"), pct)
-                wk = if (o.bool("week_numbers") && !rolling(view, o.str("week_start"))) Math.floor((A?.gridW?.toDouble() ?: W) * 0.07 + 0.5).toInt() else 0
-                L = gridLayout((A?.gridW?.toDouble() ?: W) - wk, H, size, view, rows, titles, minOf(2, cap), E)
-                if (A == null || L.font >= A.font * 0.9 || pct <= 25) break
-                pct -= 5
-            }
+            val rows = (days.size - 1) / 7
+            val (A, L, wk) = sideLayout(o, W, H, style.num("size"), rows)
             val lightText = luminance(fg) > 0.5
             val palette = if (lightText) CAL_COLORS else CAL_COLORS_DARK_TEXT
             val mine = o["calendar_colors"].list()

@@ -18,10 +18,11 @@ Want to keep the mirror's own Android 10 instead? There is an [experimental Andr
 > Every step can be undone (see [Going back to stock Android](#going-back-to-stock-android)).
 
 > [!WARNING]
-> **Board rev A0B:** one Mirror 1.1 printed "Mirror v 1.1 EVT rev A0B", with a Kingston memory chip, stopped right after the first
+> **Board rev A0B:** one Mirror 1.1 printed "Mirror v 1.1 EVT rev A0B" stopped right after the first
 > boot stage when started over USB in programming mode ([lemonademirror #4](https://github.com/ikiiftekhar2/lemonademirror/issues/4)).
 > LemonadeMirror's author's own unit is an A0B and gets in over a serial console instead: its stock U-Boot stops if you send keys from the
 > moment power is on. So on A0B, use the serial route (step 1), not `PROG1`, and ask on [lemon.glass Discord](https://lemon.glass/discord) if you get stuck.
+> Go by the printed revision, not the chip brand: the Kingston chip at U4 is the storage, and rev A08 boards have it too.
 
 ## Credits
 

@@ -12,6 +12,7 @@ Each integration release, and the mirror software published alongside it. A newe
 
 | Integration | Mirror app (2AO) | Linux kiosk (Mirror 1.1) | Mirror image |
 |---|---|---|---|
+| 1.4.6 | 1.4.6 | 0.1.7 | |
 | 1.4.5 | 1.4.5 | 0.1.7 | |
 | 1.4.4 | 1.4.4 | 0.1.7 | |
 | 1.4.3 | 1.4.3 | 0.1.7 | |
@@ -133,8 +134,10 @@ Lemon Glass Panes is built for the **Lululemon Studio mirror** ("Model One"). Th
 |---|---|---|---|---|
 | `MIR63A0-00-P1` RevP21 | 1.25.0 | Yes, with the project's ready-made images | Works: the player loads, and `/status` shows presence and memory numbers | The project (one unit) |
 | `MIR63A0-00-P1` RevP21 | 1.27.0 | **Yes**, with the ready-made mirror-android-1 images, flashed from macOS | Works, presence included (app 0.10.7) | Another owner, Nov 2026 |
+| `MIR63A0-00-P1` RevP21 | 1.27.0 | **Yes**, with the lemon glass panes 2AO image, flashed by hand from ARM Linux | Works, presence included, on a network with no internet (app 1.2.2) | Another owner, Dec 2026 |
 | `MIR63A0-00-P1` RevP19 | 1.27.0 | **Yes**, with the ready-made images | Works (app 0.10.7) | Another owner, Nov 2026 |
 | `MIR63A0-00-P1` RevP18 | 1.27.0 | **Yes**, with the ready-made mirror-android-2 images, flashed from macOS | Works, presence, microphone and speaker included (app 0.12.0) | Another owner, Nov 2026 |
+| `MIR63A0-00-P1` RevP11 | 1.27.0 | **Yes** | The app shows a pane; presence was not working yet when it was reported | Another owner, Dec 2026 |
 | `MIR63A0-00-P1` RevP11 | not reported | **Yes**, with the lemon glass panes 2AO image and the installer, no problems during the install | Pairs and runs (app 1.2.2) | Another owner, Dec 2026 |
 | `MIR63A0-00-P1` RevP18 | 1.21.0 | **Yes**, rebuilt by its owner with another community project's tools ([report](https://github.com/GlassworksHQ/glassworks/discussions/1807)): system and userdata flashed, the stock kernel kept. Wi-Fi worked once its driver was rebuilt for that kernel (`-perf-ga517f00fb8b`). The project's ready-made images have **not** been tried on this one. RevP18 units have behaved differently from one owner to the next. If Wi-Fi or anything else fails, [open an issue](https://github.com/git-nimrod/glass-panes/issues) or ask on the lemon.glass Discord | Not yet tested | Another owner, Dec 2026 |
 | `MIR63A0-00-P1` RevP18 | 1.14.2 | Reported to behave differently: needed kernel module changes | Not tested by the project | Other owners |
@@ -145,7 +148,7 @@ Lemon Glass Panes is built for the **Lululemon Studio mirror** ("Model One"). Th
 
 **The stock software version seems to matter more than the board revision.** The RevP18 that needed kernel changes was on stock 1.14.2; a RevP18 on 1.27.0 ran the ready-made images unchanged, with the same kernel as a RevP19 and a RevP21 on 1.27.0. This is based on a few reports. Most reports above are mirror-android-1 or 2; the RevP11 ran the lemon glass panes 2AO image.
 
-**A Mirror 1.1 with a rev A0B board** (printed "Mirror v 1.1 EVT rev A0B", with a Kingston memory chip at U4) has been reported to stop right after the first boot stage when started over USB in programming mode ([lemonademirror #4](https://github.com/ikiiftekhar2/lemonademirror/issues/4)). The boards those guides were written on are rev A08. LemonadeMirror's author's own unit is an A0B with a different signed first stage; it gets in over a serial console (its stock U-Boot stops if you send keys from power-on). On A0B use that route, and ask on [lemon.glass Discord](https://lemon.glass/discord) if you get stuck.
+**A Mirror 1.1 with a rev A0B board** (printed "Mirror v 1.1 EVT rev A0B") has been reported to stop right after the first boot stage when started over USB in programming mode ([lemonademirror #4](https://github.com/ikiiftekhar2/lemonademirror/issues/4)). The boards those guides were written on are rev A08. LemonadeMirror's author's own unit is an A0B with a different signed first stage; it gets in over a serial console (its stock U-Boot stops if you send keys from power-on). On A0B use that route, and ask on [lemon.glass Discord](https://lemon.glass/discord) if you get stuck. Go by the printed revision, not the chip brand: the Kingston chip at U4 is the storage, and rev A08 boards have it too.
 
 If Wi-Fi never turns on after flashing a mirror with other stock software, report it with the output of `adb shell uname -r`: flashing keeps the mirror's own kernel, and the images' Wi-Fi driver is built for the 1.27.0 kernel (it has also loaded on the 1.25.0 and 1.16.0 kernels).
 

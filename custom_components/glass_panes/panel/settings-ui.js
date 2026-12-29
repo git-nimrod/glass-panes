@@ -598,7 +598,7 @@ class SettingsPage {
         h('span', { class: 'pill ' + (s && s.state === 'playing' ? 'on' : off ? 'bad' : ''), 'data-settings': 'speaker-state', text: word }),
         a.media_title || a.media_artist ? h('span', { class: 'hint grow', text: [a.media_title, a.media_artist].filter(Boolean).join(' · ') }) : null));
       const level = typeof a.volume_level === 'number' ? Math.round(a.volume_level * 100) : 50;
-      const out = h('span', { class: 'hint', 'data-settings': 'volume-out', text: level + '%' });
+      const out = h('span', { class: 'hint volout', 'data-settings': 'volume-out', text: level + '%' });
       const slider = h('input', { type: 'range', class: 'vol', min: 0, max: 100, step: 1, value: level, 'data-settings': 'volume', disabled: off, 'aria-label': 'Speaker volume',
         onInput: () => { out.textContent = slider.value + '%'; },
         onChange: () => this._svc('media_player', 'volume_set', { entity_id: sp.id, volume_level: Number(slider.value) / 100 }) });
@@ -975,7 +975,7 @@ class SettingsPage {
     if (b) {
       const v = b.st && !isNaN(Number(b.st.state)) ? Number(b.st.state) : 50;
       const word = (x) => (Number(x) === 0 ? 'Dimmest' : Math.round(x) + '%');
-      const out = h('span', { class: 'hint', text: word(v) });
+      const out = h('span', { class: 'hint volout', text: word(v) });
       const r = h('input', { type: 'range', class: 'vol', min: 0, max: 100, step: 1, value: v, 'aria-label': 'Brightness', disabled: !b.st || b.st.state === 'unavailable',
         onInput: () => { out.textContent = word(r.value); }, onChange: () => this._svc('number', 'set_value', { entity_id: b.id, value: Number(r.value) }) });
       const now = this._ent(d, 'brightness_now');
@@ -1050,7 +1050,7 @@ class SettingsPage {
   _percent(e, label, hint) {
     if (!e) return null;
     const v = e.st && !isNaN(Number(e.st.state)) ? Number(e.st.state) : 0;
-    const out = h('span', { class: 'hint', text: Math.round(v) + '%' });
+    const out = h('span', { class: 'hint volout', text: Math.round(v) + '%' });
     const r = h('input', { type: 'range', class: 'vol', min: 0, max: 100, step: 1, value: v, 'aria-label': label,
       disabled: !e.st || e.st.state === 'unavailable',
       onInput: () => { out.textContent = r.value + '%'; }, onChange: () => this._svc('number', 'set_value', { entity_id: e.id, value: Number(r.value) }) });
