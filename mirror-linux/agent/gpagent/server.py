@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -488,6 +489,7 @@ class Handler(BaseHTTPRequestHandler):
     def _start(self, local: bool) -> None:
         if not local:
             return self._err(403, "only the mirror itself")
+        self.agent.browser_seen_ms = self.agent.now()
         if self.agent.pairing_open():     # not paired yet, or `pairing` set on the mirror to pair it again
             return self._send(200, pairing_page().encode(), "text/html; charset=utf-8")
         return self._send(200, boot_page().encode(), "text/html; charset=utf-8")   # the start-up screen, then the player (bootpage.py)
@@ -602,10 +604,22 @@ poll();
 </script></body></html>"""
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # Python's default lets 5 callers wait at the door; Home Assistant can ask for 30 things at once and the rest were turned away
+    # (they try again a second or more later, which can be too late for its 6 s limit). The page's heartbeat uses the same door.
+    request_queue_size = 64
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """A caller that hung up before its answer is ordinary (Home Assistant stops waiting, a page reloads): no traceback for it."""
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def make_server(agent: Agent, host: str = "0.0.0.0", port: int = 8099) -> ThreadingHTTPServer:
     handler = type("BoundHandler", (Handler,), {"agent": agent})
-    server = ThreadingHTTPServer((host, port), handler)
-    server.daemon_threads = True
+    server = Server((host, port), handler)
     agent.hub_port = server.server_address[1]
     return server
 

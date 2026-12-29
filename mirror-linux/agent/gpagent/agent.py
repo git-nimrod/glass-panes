@@ -10,6 +10,7 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -35,6 +36,10 @@ from .update import Updater
 from .video import VideoPlayer, wayland_socket
 
 QUIET_AFTER_S = 95              # three missed beats (the player beats every 30 s, player.js) = the page is not working
+
+MEASURE_FRESH_MS = 3000         # one reading of memory, gpu and cpu is shared by the /status calls that come this close together
+MEASURE_WAIT_S = 2.0            # how long a /status call waits for a reading another call is taking
+LATE_TICK_MS = 15_000           # a watchdog round this late (it runs every 5 s) = the whole mirror was held up, not just the page
 
 KIOSK_API = 1
 # The kiosk API's required calls (custom_components/glass_panes/schema/kiosk_api.json). Optional ones are added in capabilities()
@@ -82,9 +87,45 @@ def camera_device() -> str:
 def default_restart() -> None:
     """Restart the browser: stop cage, and systemd starts gp-kiosk.service again (Restart=always). Runs as the same user, so it
     needs no extra rights. Set GP_RESTART_CMD to use something else."""
-    import os
-    cmd = os.environ.get("GP_RESTART_CMD", "pkill -x cage")
-    subprocess.run(shlex.split(cmd), check=False, timeout=10)
+    cmd = os.environ.get("GP_RESTART_CMD")
+    if cmd:
+        subprocess.run(shlex.split(cmd), check=False, timeout=10)
+        return
+    pids = [int(p) for p in subprocess.run(["pgrep", "-x", "cage"], check=False, timeout=10, capture_output=True, text=True).stdout.split()]
+    for pid in pids:
+        _signal_cage(pid, signal.SIGTERM)
+    if pids:            # a cage that hangs with its page may never act on a polite stop: after a while, take it down
+        threading.Thread(target=_make_sure, args=(pids,), name="kiosk-stop", daemon=True).start()
+
+
+STOP_WAIT_S = 8         # how long cage gets to close by itself
+
+
+def _is_cage(pid: int) -> bool:
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            stat = f.read()
+        return "(cage)" in stat and stat.rpartition(")")[2].split()[0] != "Z"      # gone, or a dead entry nobody collected yet
+    except (OSError, IndexError):
+        return False
+
+
+def _signal_cage(pid: int, sig: int) -> None:
+    if _is_cage(pid):
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            pass
+
+
+def _make_sure(pids: list[int], wait_s: float = STOP_WAIT_S) -> None:
+    until = time.monotonic() + wait_s
+    while time.monotonic() < until:
+        if not any(_is_cage(p) for p in pids):
+            return
+        time.sleep(0.25)
+    for pid in pids:
+        _signal_cage(pid, signal.SIGKILL)
 
 
 PNG_MAGIC = bytes([0x89]) + b"PNG"         # how every PNG file starts
@@ -119,6 +160,13 @@ class Agent(HubSide):
         self.restarts = 0                 # kiosk restarts by the watchdog or /reload this run
         self.stall_attempt = 0
         self.last_restart_ms = 0
+        self.browser_seen_ms = 0          # when the browser last asked this agent for a screen (/start, /boot/state)
+        self._last_tick_ms = 0
+        self._late: tuple[int, int] = (0, 0)      # the last late watchdog round: (when, how many ms late)
+        self._measured: dict[str, Any] | None = None
+        self._measured_ms = 0
+        self._measure_lock = threading.Lock()
+        self._facts: Callable[[], list[str]] = lambda: system.freeze_facts(paths)
         self.next_try_ms = 0
         self.last_reload_ms = now()
         # Can Chromium reach Home Assistant at the saved address? Asked (probe: load the player page once) only while the page is
@@ -381,6 +429,7 @@ class Agent(HubSide):
     def boot_state(self) -> dict[str, Any]:
         """What the start-up screen (bootpage.py) shows now, and `go`: the player's address once the network is up (the page then
         moves on). Only for the page on the mirror itself: `go` carries the display's login."""
+        self.browser_seen_ms = self.now()
         b = self.boot
         # Home Assistant did not answer at the saved address: stay here and say so, rather than send Chromium to its error page
         cant = self.reach_ok is False
@@ -556,9 +605,30 @@ class Agent(HubSide):
             "sign": (self.esp.sign(), g.swipes, g.last, repr(g.setup.screen()), self.hub_code_on_screen()),
         }
 
+    def measured(self) -> dict[str, Any]:
+        """Memory, gpu and cpu for /status. Reading them walks every process and adds up the browser's memory, which costs far more than
+        the rest of /status together, and Home Assistant can ask many times at once. So one call reads and the others share it.
+        A reading that gets stuck on a hung browser holds up nobody else: they get the last one."""
+        fresh = lambda: self._measured is not None and 0 <= self.now() - self._measured_ms < MEASURE_FRESH_MS      # noqa: E731
+        if fresh():
+            return self._measured
+        if not self._measure_lock.acquire(timeout=MEASURE_WAIT_S):
+            return self._measured or self._measure([])
+        try:
+            if not fresh():
+                self._measured = self._measure(system.processes(self.paths))
+                self._measured_ms = self.now()
+            return self._measured
+        finally:
+            self._measure_lock.release()
+
+    def _measure(self, procs: system.Procs) -> dict[str, Any]:
+        return {"memory": system.memory(self.paths, system.own_pss_kb(self.paths), presence_enabled=self.presence.enabled(), procs=procs),
+                "gpu": system.browser_gpu(self.paths, procs), "cpu": system.cpu(self.paths, os.getpid(), procs)}
+
     def status(self) -> dict[str, Any]:
         now = self.now()
-        own = system.own_pss_kb(self.paths)
+        measured = self.measured()
         return {
             "ok": True, "app": APP, "version": VERSION,
             "platform": "linux", "board": system.board(self.paths), "kiosk_api": KIOSK_API, "capabilities": self.capabilities(),
@@ -589,9 +659,9 @@ class Agent(HubSide):
             "audio": self.audio.json() if self._tool("mpv") else {"state": "idle", "volume": self.audio.volume},
             "cast": self.cast.json() if self._tool("mpv") else None,
             "gesture": self.gestures.json(),
-            "memory": system.memory(self.paths, own, presence_enabled=self.presence.enabled()),
-            "gpu": system.browser_gpu(self.paths),                  # how the browser draws (for measuring; see docs)
-            "cpu": system.cpu(self.paths, os.getpid()),             # CPU seconds so far: agent, browser, presence camera
+            "memory": {**measured["memory"], "presence_enabled": self.presence.enabled()},
+            "gpu": measured["gpu"],                                 # how the browser draws (for measuring; see docs)
+            "cpu": measured["cpu"],                                 # CPU seconds so far: agent, browser, presence camera
             "network_watch": system.network_watch(self.paths),      # None = no watchdog on this install (run the installer again)
             "uptime_s": (now - self.boot.started_ms) // 1000,
         }
@@ -599,6 +669,9 @@ class Agent(HubSide):
     # ---- the watchdog: called every few seconds ----
     def tick(self) -> None:
         now = self.now()
+        if self._last_tick_ms and now - self._last_tick_ms > LATE_TICK_MS:
+            self._late = (now, now - self._last_tick_ms)
+        self._last_tick_ms = now
         try:
             self.alive_report.maybe_send()
         except Exception as e:                # noqa: BLE001
@@ -623,12 +696,16 @@ class Agent(HubSide):
         if alive and (now - alive) // 1000 > QUIET_AFTER_S:
             self._retry(now, f"heartbeat stopped {(now - alive) // 1000} s ago")
             return
-        # 3. the start as a whole is stuck too long
+        # 3. a restarted browser that never asked for its first screen: it hangs before it can say anything, so 1 and 2 never see it
+        if self.last_restart_ms and self.browser_seen_ms < self.last_restart_ms and now - self.last_restart_ms > timeout * 1000:
+            self._retry(now, f"the browser did not open its start page {timeout} s after a restart")
+            return
+        # 4. the start as a whole is stuck too long
         stuck_for = self.boot.waited_s() if self.boot.stuck() else 0
         if recovery.should_restart(stuck_for, int(self.settings.get("restart_after_min")), self.last_restart_ms, now):
             self.restart_browser(f"start stuck at '{(self.boot.waiting_for() or ('?',))[0]}' for {stuck_for} s")
             return
-        # 4. the optional reload timer
+        # 5. the optional reload timer
         hours = int(self.settings.get("reload_hours"))
         if hours > 0 and now - self.last_reload_ms > hours * 3_600_000:
             self.last_reload_ms = now
@@ -638,7 +715,22 @@ class Agent(HubSide):
         wait = recovery.wait_ms(self.stall_attempt)
         self.stall_attempt += 1
         self.next_try_ms = now + wait
+        if self.stall_attempt == 1:       # the first time only: a night of retries must not push the reason out of the diary
+            self._log_facts(now)
         self.restart_browser(f"{why}; next check in {wait // 1000} s")
+
+    def _log_facts(self, now: int) -> None:
+        """Why did the page stop? Two diary lines about the mirror, written before the restart wipes the evidence."""
+        try:
+            facts = self._facts()
+        except Exception as e:                # noqa: BLE001 - never in the way of the restart itself
+            self.log("kiosk_facts", type(e).__name__)
+            return
+        at, late = self._late
+        if at and now - at < 180_000:
+            facts[0] += f"; this watchdog ran {late // 1000 - 5} s late {(now - at) // 1000} s ago"
+        for line in facts:
+            self.log("kiosk_facts", line)
 
 
 def _has_opencv() -> bool:

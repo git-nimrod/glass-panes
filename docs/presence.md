@@ -10,7 +10,7 @@ Both use the mirror's camera, and both work from changes in light only. No pictu
 | What does not count | Nothing moving for **Stays on after they leave** | Walking through the room, coming into view, walking out of view, small movements far away |
 | Settings | **Presence** on the mirror's page | **Gestures** on the mirror's page |
 
-The two do not affect each other. Raising **How close** so presence notices someone across the room does not make swipes more sensitive, and a swipe does not need presence to be on.
+The two do not affect each other. Raising **How close** so presence notices someone across the room does not make swipes more sensitive, and on a 2AO mirror a swipe does not need presence to be on (Mirror app 1.1.0 or newer). On a Mirror 1.1 it does.
 
 A swipe to your left shows the next pane and a swipe to your right the one before. The pane changes about a fifth of a second after your hand stops, because the mirror waits to see that the movement ended. Swipes up and down are off until you choose what they do under **Swipes up and down** (Mirror app 1.1): tell Home Assistant, change pane, or both.
 

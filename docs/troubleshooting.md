@@ -102,7 +102,7 @@ For problems with the mirror itself (adb, the launch screen, presence), see the 
 |---|---|
 | A video or picture won't show on the mirror's Screen | See the error messages in [Show videos and pictures on the mirror](screen-player.md#troubleshooting). |
 | A camera widget says **Camera off**, **Offline** or **Not available** | See [Live cameras on a pane](cameras.md#what-the-small-card-says). |
-| Swipes don't change the pane, or change it by themselves | Presence detection must be on. Then see [Swipe between panes](swipes.md#troubleshooting). |
+| Swipes don't change the pane, or change it by themselves | On a Mirror 1.1, or with a Mirror app older than 1.1.0, **Presence detection** must be on. Then see [Swipe between panes](swipes.md#troubleshooting). |
 
 ## FAQ
 

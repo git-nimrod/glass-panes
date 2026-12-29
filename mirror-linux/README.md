@@ -4,7 +4,7 @@ The third part of this repo, kept apart from the other two (the integration in `
 It turns a mirror that already runs Linux into a Lemon Glass Panes display, here the NXP Lululemon mirror (FCC ID `VPYLBEE5HY1MW`)
 running the community's LemonadeMirror port. It ships two ways: built into the **lemon glass VPY** image (made from `image/`, which flashes LemonadeMirror with the kiosk already on it), or installed over SSH on a mirror that already runs LemonadeMirror.
 
-**Status:** released, in the lemon glass VPY image and as `kiosk-linux-v0.1.6`. Tested on a PC (including with ESPHome's own client and the project's contract checker) and on a tester's Mirror 1.1, where pairing, panes, the kiosk API check and presence worked.
+**Status:** released, in the lemon glass VPY image and as `kiosk-linux-v0.1.8`. Tested on a PC (including with ESPHome's own client and the project's contract checker) and on a tester's Mirror 1.1, where pairing, panes, the kiosk API check and presence worked.
 
 ## What is in here
 
@@ -15,6 +15,9 @@ running the community's LemonadeMirror port. It ships two ways: built into the *
 | `tools/kiosk_bundle.py` | Makes the release key (once) and builds + signs an update bundle (every release). |
 | `tools/camera_check.py` | Run on a mirror: a guided check of how its camera does lit and dim (picture brightness, swipe frame rate, what became of each sweep). Prints numbers only. |
 | `tools/fix-ov5645-camera.sh` | Run on a Mirror 1.1 whose camera never starts (no `/dev/video10`): checks whether the sensor is an OV5645 and, only then, fixes the device tree, adds a boot service that sets up the camera links, and points camhub at the OV5645. Keeps every original; `--check` only looks, `--undo` puts them back. Tested on one mirror; run it again after reflashing the image. |
+| `tools/fix-woofers.sh` | Run on a Mirror 1.1 whose woofers are silent (LemonadeMirror, and lemon glass VPY images up to v1.4.1217): opens the speakers with 4 channels so both amplifiers get sound. `--check` plays four quiet beeps and reads which amplifier got each one, `--test` says PASS or FAIL for the bass, `--undo` puts the original back. Tried on one mirror so far (LemonadeMirror, Dec 29, 2026). |
+| `tools/fix-reboot.sh` | Adds LemonadeMirror's restart fix when a Mirror 1.1 lacks it (fetched from their repository at a fixed commit, checked by SHA-256, kernel `6.18.60-dirty` only). `install.sh` runs it; `--check` only looks, `--undo` removes what it added. Not yet run on a mirror. |
+
 | `get.sh` | The one-line install: finds the newest kiosk release, checks the download against its `SHA256SUMS` and runs `install.sh`. |
 | `install.sh` | The installer, run on the mirror over SSH. |
 

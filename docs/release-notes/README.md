@@ -65,6 +65,7 @@ Four things are released separately, each with its own version numbers. [Compati
 
 ## Linux kiosk (Mirror 1.1, VPY)
 
+- [kiosk-linux-v0.1.8](kiosk-linux-v0.1.8.md)
 - [kiosk-linux-v0.1.7](kiosk-linux-v0.1.7.md)
 - [kiosk-linux-v0.1.6](kiosk-linux-v0.1.6.md)
 - [kiosk-linux-v0.1.5](kiosk-linux-v0.1.5.md)
@@ -80,6 +81,7 @@ Four things are released separately, each with its own version numbers. [Compati
 - [lemonglass-panes-2ao-v1.2.1209](lemonglass-panes-2ao-v1.2.1209.md)
 - [lemonglass-panes-2ao-v1.0.1226](lemonglass-panes-2ao-v1.0.1226.md)
 - [mirror-android-2](mirror-android-2.md)
+- [lemonglass-vpy-v1.4.1229](lemonglass-vpy-v1.4.1229.md)
 - [lemonglass-vpy-v1.4.1217](lemonglass-vpy-v1.4.1217.md)
 - [lemonglass-vpy-v1.3.1216](lemonglass-vpy-v1.3.1216.md)
 - [lemonglass-vpy-v1.3.1215](lemonglass-vpy-v1.3.1215.md)

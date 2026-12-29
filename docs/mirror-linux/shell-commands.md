@@ -32,7 +32,7 @@ Two services run it: `gp-kiosk` (the screen) and `gp-agent` (the helper on port 
 | `sudo systemctl restart gp-kiosk` | Restarts the screen | Reversible |
 | `journalctl -u gp-kiosk -b --no-pager \| tail -80` | The screen service's log since boot, for an issue report | None |
 | `curl -s http://127.0.0.1:8099/setup/state` | Shows the pairing code when the screen does not (kiosks before 0.1.4) | None |
-| `sudo reboot` | Restarts the mirror | Reversible |
+| `sudo reboot` | Restarts the mirror, about 40 seconds. Never `reboot -f`: it can hang until the mirror is unplugged | Reversible |
 
 ## Settings set by hand
 
@@ -59,7 +59,19 @@ Never post a webhook id or the key.
 | `echo GP_TRANSFORM=270 \| sudo tee /etc/default/glass-panes-kiosk` then restart `gp-kiosk` | Turns an upside-down picture | Reversible |
 | `sudo sh /var/lib/glass-panes/installer/mirror-linux/tools/fix-ov5645-camera.sh --check` | Says whether the camera is an OV5640 or an OV5645. Changes nothing | None |
 | The same script without `--check`, then reboot | Sets up an OV5645 camera. Keeps the original files; `--undo` puts them back. Run it again after reflashing | Reversible |
+| `sudo sh /var/lib/glass-panes/installer/mirror-linux/tools/fix-reboot.sh --check` | Says whether the restart fix is there. Changes nothing | None |
+| The same script without `--check` | Adds the restart fix if it is missing; `--undo` removes it | Reversible |
 | `sudo systemctl edit gp-agent`, add `[Service]` and `Environment=GP_CAMERA_FORMAT=yuyv422` | For "camera error": reads the picture in the other byte order | Reversible |
+
+## Sound
+
+The script is in `/var/lib/glass-panes/installer/mirror-linux/tools/`. An installer folder from kiosk 0.1.7 or older doesn't have it.
+
+| Command | What it does | Risk |
+|---|---|---|
+| `sudo sh fix-woofers.sh --test` | Is the bass working? Plays two quiet low tones and answers PASS or FAIL. Changes nothing | None |
+| `sudo sh fix-woofers.sh --check` | Plays four quiet beeps and says which amplifier got each one. Changes nothing | None |
+| `sudo sh fix-woofers.sh`, then `sudo systemctl restart gp-agent gp-kiosk` | Sends sound to the woofers as well as the tweeters. `--undo` puts the original file back | Reversible |
 
 ## Installing and removing
 

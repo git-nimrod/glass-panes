@@ -17,7 +17,8 @@
 #      itself later), the start guard and the release key in /usr/lib/glass-panes, and the services in /etc/systemd/system
 #   4. lets that user set the screen light (a udev rule) and write Glass Panes' own Chromium policy file
 #   5. stops any other kiosk.service found (remembered, so --uninstall can switch it back on)
-#   6. starts the agent and the kiosk: the mirror shows a pairing code
+#   6. adds LemonadeMirror's restart fix if this mirror doesn't have it (tools/fix-reboot.sh), so `sudo reboot` comes back by itself
+#   7. starts the agent and the kiosk: the mirror shows a pairing code
 #
 # --music adds only the Music Assistant player: the Open Home Foundation's `sendspin` (Apache-2.0) from PyPI, pinned to one version,
 # in its own folder /opt/sendspin (a Python venv), plus PortAudio from Debian. It needs the internet and about 150 MB. The agent
@@ -49,6 +50,8 @@ if [ "${1:-}" = "--uninstall" ]; then
     say "switched the earlier kiosk.service back on"
   fi
   systemctl daemon-reload
+  [ ! -f /usr/local/lib/mirror-reboot/added-by-glass-panes ] ||
+    say "kept the restart fix, so the mirror still restarts by itself (tools/fix-reboot.sh --undo removes it)"
   say "removed. Settings and the diary stay in $STATE and /etc/glass-panes (delete them by hand to forget the pairing)."
   exit 0
 fi
@@ -169,6 +172,13 @@ if systemctl list-unit-files kiosk.service >/dev/null 2>&1 && systemctl is-enabl
   say "switched off the existing kiosk.service (--uninstall switches it back on)"
 fi
 
+# Without LemonadeMirror's restart fix this board hangs on `sudo reboot` until it is unplugged. Images carry it already; a mirror set up
+# another way may not. Never a reason to stop the install: the kiosk works without it.
+RESTART_OK=1
+if [ "$IMAGE" = 0 ]; then
+  sh "$HERE/tools/fix-reboot.sh" || RESTART_OK=0
+fi
+
 [ "$IMAGE" = 1 ] || systemctl daemon-reload
 systemctl set-default graphical.target
 systemctl enable gp-agent.service gp-kiosk.service gp-netwatch.service
@@ -188,4 +198,8 @@ say "Health: http://${ADDR:-<mirror address>}:8099/status   Diary: http://${ADDR
 if [ ! -e "${GP_CAMERA:-/dev/video10}" ]; then
   say "the camera (${GP_CAMERA:-/dev/video10}) isn't there yet. Presence keeps looking for it; if it still says \"no camera\" in a"
   say "few minutes, reboot the mirror once (sudo reboot)."
+fi
+if [ "$RESTART_OK" = 0 ]; then
+  say "NOTE: the restart fix is not on this mirror (the reason is above). \"sudo reboot\" may hang: if the mirror isn't back after two"
+  say "minutes, unplug it for ten seconds and plug it back in."
 fi

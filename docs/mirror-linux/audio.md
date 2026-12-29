@@ -43,10 +43,12 @@ Two ways, as on Gen 1:
 | Symptom | Action |
 |---|---|
 | No **Speaker** entity | Check that the mirror is paired and the integration is 1.0.0 or newer |
+| Music sounds thin, with no bass | On images up to v1.4.1217 only the tweeters play.[^woof] `sudo sh fix-woofers.sh --test` says whether the woofers get sound. To fix it, run `sudo sh fix-woofers.sh`, then `sudo systemctl restart gp-agent gp-kiosk`. See [Shell commands](shell-commands.md#sound). Tried on one mirror so far |
 | First boot never finished and `mirror-firstboot.log` says `amp tables not found in boot_a` | Images up to v1.3.1215 stop on a mirror whose speaker tuning differs from the unit the image was made on. See [First boot](install.md#5-first-boot) |
 | Wake word does nothing | It needs one extra library: `sudo pip install --break-system-packages pymicro-wakeword` |
 
 [^lmhw]: ikiiftekhar2, [LemonadeMirror hardware reference](https://github.com/ikiiftekhar2/lemonademirror/blob/main/docs/hardware-reference.md).
 [^lmstat]: ikiiftekhar2, [LemonadeMirror STATUS.md](https://github.com/ikiiftekhar2/lemonademirror/blob/main/docs/STATUS.md).
+[^woof]: ril3y, [LemonadeMirror #6](https://github.com/ikiiftekhar2/lemonademirror/issues/6), measured on one mirror.
 [^gpcan]: git-nimrod, [What your Mirror 1.1 can already do](what-it-can-do.md).
 [^gpinst]: git-nimrod, [Installing Lemon Glass Panes on a Mirror 1.1](install.md).

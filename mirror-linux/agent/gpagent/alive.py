@@ -11,7 +11,7 @@ import threading
 from typing import Any, Callable
 
 # The diary lines worth copying to Home Assistant (the Linux names for the same moments the Android app reports).
-IMPORTANT = {"started", "fully_booted", "kiosk_restart", "kiosk_restart_failed", "pane", "paired", "screen", "button",
+IMPORTANT = {"started", "fully_booted", "kiosk_restart", "kiosk_facts", "kiosk_restart_failed", "pane", "paired", "screen", "button",
              "update_installed", "update_failed", "watchdog_error"}
 
 

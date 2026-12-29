@@ -7,7 +7,7 @@
 - The mirror uses its camera for **presence** (someone is at the mirror) and **swipes**, from changes in light only.
 - Each picture shrinks to a coarse grid of light and dark squares, is compared with the one before, and is thrown away. No picture is saved, sent or shown, to anyone, including you.
 - Only numbers leave the mirror, and only to your Home Assistant: whether someone is there, how much moved, and which way a swipe went.
-- **Presence detection** off closes the camera. Covering the lens works too.
+- To close the camera, switch **Presence detection** and **Swipe between panes** off. Covering the lens works too.
 
 Details: [The mirror's camera](camera.md).
 
@@ -57,7 +57,7 @@ The mirror keeps a short diary of what it did (`/log`), such as the app starting
 
 | To stop | Do this |
 |---|---|
-| The camera | Switch **Presence detection** off (this also stops swipes) |
+| The camera | Switch **Presence detection** and **Swipe between panes** off |
 | The microphone | Switch **Voice** off |
 | Bluetooth | Switch **Bluetooth proxy** off |
 | Outside data | Leave the radar map, moon photo and news widgets off your panes |

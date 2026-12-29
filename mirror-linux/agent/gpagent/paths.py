@@ -78,5 +78,9 @@ class Paths:
         return self._p("proc")
 
     @property
+    def devcoredump(self) -> Path:       # crash reports a driver left (the GPU's, when it hangs)
+        return self._p("sys", "class", "devcoredump")
+
+    @property
     def device_model(self) -> Path:      # "lululemon Mirror V1.1" on the NXP board
         return self._p("proc", "device-tree", "model")

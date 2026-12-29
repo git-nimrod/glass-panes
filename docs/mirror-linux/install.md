@@ -75,7 +75,7 @@ format a disk, choose **Cancel**.
 
 ### 3. Back up and flash
 
-Get `glass-panes-mirror11-flasher.zip` from the newest **lemon glass VPY** release (for example `lemon glass VPY v1.4.1217`) on the
+Get `glass-panes-mirror11-flasher.zip` from the newest **lemon glass VPY** release (for example `lemon glass VPY v1.4.1229`) on the
 [releases page](https://github.com/git-nimrod/glass-panes/releases).
 
 **On Windows:** right-click the zip, choose **Extract All...**, open the folder it makes, and double-click
@@ -230,6 +230,11 @@ The table of settings and every other command used on the mirror: [Shell command
   `sudo systemctl restart gp-kiosk`.
 - **Presence says "no camera" right after installing.** It looks for the camera again every 30 seconds. If it still says that after
   a few minutes, reboot the mirror once (`sudo reboot`).
+- **The mirror drops off the network after `sudo reboot` and stays off.** A normal restart takes about 40 seconds. If it isn't back after
+  two minutes, unplug it for ten seconds and plug it back in. Then run
+  `sudo sh /var/lib/glass-panes/installer/mirror-linux/tools/fix-reboot.sh --check`: if the restart fix is missing, run it again without
+  `--check`. Never use `reboot -f`, which skips the fix. If it hangs with the fix in place, open an issue with
+  `journalctl -b -1 --no-pager | tail -100`.
 - **Presence says "camera error".** Some cameras send their picture in the other byte order. Run `sudo systemctl edit gp-agent`, add
   `[Service]` and `Environment=GP_CAMERA_FORMAT=yuyv422`, save, then `sudo systemctl restart gp-agent`.
 - **The camera never starts** (no `/dev/video10`). Some Mirror 1.1 units have an OV5645 camera instead of the OV5640 the image expects.
