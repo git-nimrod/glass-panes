@@ -22,7 +22,7 @@ Lemon Glass Panes runs in Home Assistant, and each mirror gets an image with the
 
 | You have | FCC ID (sticker near the power input) | What you install |
 |---|---|---|
-| Home Assistant | Not needed | The Lemon Glass Panes integration from HACS: the builder and your panes. Install it first. ([`custom_components/glass_panes/`](custom_components/glass_panes)) |
+| Home Assistant | Not needed | The Lemon Glass Panes integration from HACS or the Marketplace: the builder and your panes. Install it first. ([`custom_components/glass_panes/`](custom_components/glass_panes)) |
 | Lululemon Studio mirror, board `MIR63A0-00-P1` (2AO) | `2AOSD-RLSYM1R0` | The lemon glass panes 2AO image: Android with the Lemon Glass Panes mirror app built in ([`mirror-app/`](mirror-app)). Tested on RevP21; RevP18, RevP19 and RevP20 are reported working. |
 | Mirror 1.1, NXP board (VPY) | `VPYLBEE5HY1MW` | The lemon glass VPY image: the community's [LemonadeMirror](https://github.com/ikiiftekhar2/lemonademirror) Linux with the Lemon Glass Panes kiosk built in ([`mirror-linux/`](mirror-linux)). See [Installing Lemon Glass Panes on a Mirror 1.1](docs/mirror-linux/install.md). |
 | A tablet, wall panel or any web browser | Not needed | Nothing. It opens a sign-in link from the builder: [Use a tablet, wall panel or browser](docs/getting-started.md#use-a-tablet-wall-panel-or-browser). Tested less than the mirrors. |
@@ -31,15 +31,26 @@ The Android image (lemon glass panes 2AO) doesn't work on the `VPYLBEE5HY1MW` mi
 
 [lemon.glass](https://lemon.glass) calls the two boards Gen 1 and Gen 2: Gen 1 is the Lululemon Studio mirror (2AO), Gen 2 is the Mirror 1.1 (VPY).
 
-## Install the integration (HACS)
+## Install the integration (HACS or the Marketplace)
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=git-nimrod&repository=glass-panes&category=integration)
 
 The button above does steps 1 and 2 for you.
 
-1. In HACS, open the three-dot menu (top right) and choose **Custom repositories**.
+On Home Assistant 2026.11 or newer, HACS is built in and called the **Marketplace**:
+
+1. Go to **Settings > Marketplace** and select **Add from link** (top right).
+2. Paste `https://github.com/git-nimrod/glass-panes` and select **Add**. If it asks you to connect GitHub, do that first.
+3. Open **Lemon Glass Panes**, select **Install**, then restart Home Assistant.
+
+On Home Assistant 2026.10, with HACS:
+
+1. Open the three-dot menu (top right) and choose **Custom repositories**.
 2. Paste `https://github.com/git-nimrod/glass-panes`, set the type to **Integration**, and click **Add**.
 3. Find **Lemon Glass Panes** in HACS, click **Download**, then restart Home Assistant.
+
+Then, on either version:
+
 4. Go to **Settings > Devices & services > Add integration**, search for "Lemon Glass Panes", and click **Submit**.
 5. Open **Lemon Glass Panes** in the sidebar. Only administrators see it.
 
@@ -231,7 +242,7 @@ A widget that needs data you don't have yet links to an integration that gives i
 
 ## Updates
 
-Update the integration through HACS. Updating keeps your panes, uploads and logins. The mirror app (`app-v...`) and the Linux kiosk (`kiosk-linux-v...`) have their own releases, and Home Assistant shows an update for each mirror when a new one comes out. [Compatibility](docs/compatibility.md) lists which app version each feature needs, and what's coming next is in the [roadmap](docs/roadmap.md). What changed in each release: [release notes](docs/release-notes/README.md).
+Update the integration under **Settings > Updates**, or in HACS on Home Assistant 2026.10. Updating keeps your panes, uploads and logins. The mirror app (`app-v...`) and the Linux kiosk (`kiosk-linux-v...`) have their own releases, and Home Assistant shows an update for each mirror when a new one comes out. [Compatibility](docs/compatibility.md) lists which app version each feature needs, and what's coming next is in the [roadmap](docs/roadmap.md). What changed in each release: [release notes](docs/release-notes/README.md).
 
 ## Help and feedback
 

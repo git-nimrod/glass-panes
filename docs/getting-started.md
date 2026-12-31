@@ -7,13 +7,24 @@ Steps 1 to 6 work with any web browser as the screen; step 7 covers the Lululemo
 
 You need:
 - Home Assistant (the project is tested on 2026.10).
-- HACS.
+- Home Assistant 2026.11 or newer has the Marketplace built in. On 2026.10 you need HACS.
 
 ## 1. Install
 
-1. In HACS, open the three-dot menu (top right) and choose **Custom repositories**.
+On Home Assistant 2026.11 or newer, HACS is built in and called the **Marketplace**:
+
+1. Go to **Settings > Marketplace** and select **Add from link** (top right).
+2. Paste `https://github.com/git-nimrod/glass-panes` and select **Add**. If it asks you to connect GitHub, do that first.
+3. Open **Lemon Glass Panes**, select **Install**, then restart Home Assistant (**Settings > System > Restart**).
+
+On Home Assistant 2026.10, with HACS:
+
+1. Open the three-dot menu (top right) and choose **Custom repositories**.
 2. Paste `https://github.com/git-nimrod/glass-panes`, set the type to **Integration**, and click **Add**.
-3. Find **Lemon Glass Panes** in HACS and click **Download**. Then restart Home Assistant (**Settings > System > Restart**).
+3. Find **Lemon Glass Panes** in HACS, click **Download**, then restart Home Assistant.
+
+Then, on either version:
+
 4. Go to **Settings > Devices & services > Add integration**, search for "Lemon Glass Panes", and click **Submit**. You can add it only once.
 5. Open **Lemon Glass Panes** in the sidebar. Only administrators see it. If it is missing, reload the browser page and check that you are signed in as an administrator.
 
@@ -227,9 +238,9 @@ Every builder action is also available as a service, with the same checks. An AI
 
 ## Updating, backups and removing
 
-- **Update:** when HACS shows a new release, click **Download**. Restart Home Assistant if the release notes say Python changed. Your panes, uploads and logins are kept. If the builder still shows the old version, reload the page.
+- **Update:** install new releases from **Settings > Updates**, or in HACS on Home Assistant 2026.10. Restart Home Assistant if the release notes say Python changed. Your panes, uploads and logins are kept. If the builder still shows the old version, reload the page.
 - **Backups:** Lemon Glass Panes keeps its data in Home Assistant's storage (`config/.storage/` files named `glass_panes.*`) and its uploads in Lemon Glass Panes' media storage. A normal Home Assistant backup includes both. You can also export individual panes as files.
-- **Removing:** go to **Settings > Devices & services > Lemon Glass Panes**, open the three-dot menu, and choose **Delete**. Then you can remove it in HACS.
+- **Removing:** go to **Settings > Devices & services > Lemon Glass Panes**, open the three-dot menu, and choose **Delete**. Then you can remove it in the Marketplace (or HACS).
   - Deleting the integration **revokes every display login**. Home Assistant deletes the "Lemon Glass Panes: ..." users, their tokens stop working, and signed-in displays go blank.
   - Home Assistant removes the pane `select` and button entities.
   - Your **panes, display list, bindings and uploaded pictures and videos are kept** (in `config/.storage/` and Lemon Glass Panes' media storage). If you add the integration again, they come back; pair each display again, or press **Make a sign-in link…** on it.

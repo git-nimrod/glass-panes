@@ -266,8 +266,10 @@ class MusicAssistantPlayer(MirrorControl, SwitchEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        """Never the pairing code: attributes are open to every user and kept by the recorder. The builder, which is for administrators,
+        reads the code from the glass_panes/mirror/status command."""
         m = self._music()
-        return {k: m[k] for k in ("state", "paired", "server", "volume", "status", "pairing_code") if m.get(k) is not None}
+        return {k: m[k] for k in ("state", "paired", "server", "volume", "status") if m.get(k) is not None}
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._command(lambda: self._manager.mirror_music(self._display_id, True))

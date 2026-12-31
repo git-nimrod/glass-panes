@@ -60,11 +60,17 @@ class CardsUi {
       out.push(h('div', { class: 'warnbox poor', role: 'alert', 'data-field': 'cards-yaml' },
         h('div', { text: 'A dashboard written in YAML already uses the address ' + st.url_path + ', so cards can’t show on the mirror.' }),
         h('div', { class: 'hint', text: 'Lemon Glass Panes never writes over a file. Remove that dashboard from configuration.yaml (or give it another address) and restart Home Assistant.' })));
+    } else if (st.state === 'edited') {
+      const go = h('button', { class: 'btn sm', 'data-field': 'cards-replace', onClick: () => this._replaceCardsDashboard(go) }, 'Replace it with my panes’ cards');
+      out.push(h('div', { class: 'warnbox poor', role: 'alert', 'data-field': 'cards-edited' },
+        h('div', { text: 'The "' + st.title + '" dashboard was changed outside the builder, so it was left alone. Cards you add or change here don’t reach the mirror.' }),
+        h('div', { class: 'hint', text: 'To save what’s in it, copy it to another dashboard first (Settings > Dashboards).' }),
+        go));
     } else if (!st.ready) {
       const go = h('button', { class: 'btn sm primary', 'data-field': 'cards-make', onClick: () => this._makeCardsDashboard(go) }, icon('plus'), 'Set up cards');
       out.push(h('div', { class: 'warnbox', role: 'status' },
         h('div', { text: 'Cards on the mirror live in their own Home Assistant dashboard, "' + st.title + '". It isn’t there yet.' }),
-        h('div', { class: 'hint', text: 'It goes in Settings > Dashboards, hidden from the sidebar. Lemon Glass Panes keeps it up to date; changes made there by hand are replaced.' }),
+        h('div', { class: 'hint', text: 'It goes in Settings > Dashboards, hidden from the sidebar. Lemon Glass Panes keeps it up to date, so change your cards here and not there.' }),
         go));
     }
     if ((st.template_clashes || []).length) {
@@ -86,8 +92,20 @@ class CardsUi {
     }
     try {
       this._cardsStatusCache = await this.ws({ type: 'glass_panes/cards/sync' }); this._cardsStatusAt = Date.now(); this._cardsStatusError = null;
-      this.toast('Cards are set up. Save the pane and the mirror shows them.');
+      if (this._cardsStatusCache.state !== 'edited') this.toast('Cards are set up. Save the pane and the mirror shows them.');
     } catch (e) { this.toast('The dashboard is there, but the cards could not be written: ' + ((e && e.message) || e), true); }
+    this._renderInspector();
+  }
+
+  /** The person's answer to a cards dashboard that was edited by hand: put the panes' cards back in it. */
+  async _replaceCardsDashboard(button) {
+    if (!confirm('Replace everything in the cards dashboard with the cards from your panes? Changes made there by hand are lost.')) return;
+    button.disabled = true;
+    try {
+      const st = await this.ws({ type: 'glass_panes/cards/sync', force: true });
+      this._cardsStatusCache = st; this._cardsStatusAt = Date.now(); this._cardsStatusError = null;
+      if (st.ready) this.toast('The cards dashboard is up to date again.'); else this.toast('The dashboard couldn’t be replaced. Check the Home Assistant log.', true);
+    } catch (e) { this.toast('The dashboard couldn’t be replaced: ' + ((e && e.message) || e), true); }
     this._renderInspector();
   }
 

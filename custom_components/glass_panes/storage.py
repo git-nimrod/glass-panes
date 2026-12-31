@@ -6,6 +6,7 @@
 - glass_panes.media     the index of uploaded images and videos (the files themselves are in config/glass_panes/media/)
 - glass_panes.drafts    panes an agent is still building (a draft becomes a saved pane when the agent finishes it)
 - glass_panes.groups    reusable widget groups you saved from the builder (see groups.py)
+- glass_panes.cards     a hash of what was last written to the cards dashboard (see cards_dashboard.py)
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ DISPLAYS_KEY = f"{DOMAIN}.displays"
 MEDIA_KEY = f"{DOMAIN}.media"
 DRAFTS_KEY = f"{DOMAIN}.drafts"
 GROUPS_KEY = f"{DOMAIN}.groups"
+CARDS_KEY = f"{DOMAIN}.cards"
 
 
 async def _keep_unreadable(hass: HomeAssistant, key: str, stored: Any, problems: list[str]) -> None:
@@ -255,3 +257,23 @@ class GroupStore:
         del self.groups[group_id]
         await self._save()
         return True
+
+
+class CardsStore:
+    """A hash of the config this integration last wrote to the cards dashboard, so an edit made there by a person can be told apart."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, CARDS_KEY, private=True)
+        self.last: str | None = None
+        self.loaded = False
+
+    async def async_load(self) -> None:
+        stored = await self._store.async_load()
+        last = stored.get("written") if isinstance(stored, dict) else None
+        self.last = last if isinstance(last, str) else None
+        self.loaded = True
+
+    async def async_remember(self, fingerprint: str) -> None:
+        if fingerprint != self.last:
+            self.last = fingerprint
+            await self._store.async_save({"schema_version": 1, "written": fingerprint})

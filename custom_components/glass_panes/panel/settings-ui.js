@@ -626,7 +626,8 @@ class SettingsPage {
   }
 
   /** The Music Assistant player (Sendspin): Music Assistant plays to the mirror directly, in step with its other speakers. The switch
-   *  is the music_player switch entity (HA parity); its state attribute says where pairing stands, in words here. */
+   *  is the music_player switch entity (HA parity); its state attribute says where pairing stands, in words here. The pairing code is
+   *  not an attribute (every user could read it): it comes from glass_panes/mirror/status, which is for administrators only. */
   _musicRow(d) {
     const e = this._ent(d, 'music_player');
     if (!e) return null;
@@ -635,6 +636,11 @@ class SettingsPage {
     const server = a.server || 'Music Assistant';
     // the Android app pairs by itself through Home Assistant's ESPHome integration; a Linux kiosk shows a code to type into Music Assistant
     const linux = this._linuxKiosk;
+    const state = e.st.state === 'on' ? (a.state || 'starting') : 'off';
+    const codes = this._musicCodes || (this._musicCodes = {});
+    const asks = linux && state === 'waiting_for_pairing';
+    if (!asks) delete codes[d.id];
+    const pair = asks ? (codes[d.id] || (codes[d.id] = { code: '', error: '', at: 0, req: null })) : null;
     const words = {
       off: 'Music Assistant plays to the mirror as one of its own speakers, in step with your other speakers. ' + (linux
         ? 'Needs Music Assistant 2.10.7 or newer. The first time, Music Assistant asks for a code; it shows here.'
@@ -642,18 +648,35 @@ class SettingsPage {
       starting: 'Starting…',
       connecting: 'Connecting to ' + server + '…',
       looking_for_music_assistant: 'Looking for Music Assistant on your network. It needs to run on this network, and its Sendspin port (8927) open.',
-      waiting_for_pairing: a.pairing_code
-        ? 'Music Assistant asks for a pairing code: enter ' + a.pairing_code + '.'
+      waiting_for_pairing: pair
+        ? (pair.code ? 'Music Assistant asks for a pairing code: enter ' + pair.code + '.'
+          : pair.error ? 'Music Assistant asks for a pairing code, but it couldn’t be read from the mirror: ' + pair.error
+            : pair.at ? 'Pick this mirror as a player in Music Assistant to pair it.' : 'Reading the pairing code from the mirror…')
         : 'Waiting for ' + server + ' to pair. This happens by itself once the mirror is added in Home Assistant’s ESPHome integration (Settings > Devices & services).',
       ready: 'Paired with ' + server + '. Pick this mirror as a player in Music Assistant.',
       ready_guest: 'Connected to ' + server + ' without pairing.',
       playing: 'Playing from ' + server + '.',
       failed: 'The player didn’t start' + (a.status ? ' (' + a.status + ')' : '') + '. Turn it off and on again, or restart the mirror.',
     };
-    const state = e.st.state === 'on' ? (a.state || 'starting') : 'off';
     const row = this._toggle(e, 'Music Assistant player', words[state] || a.status || '');
     row.setAttribute('data-settings', 'music');
+    if (pair) this._watchMusicCode(d, row, pair);
     return row;
+  }
+
+  /** While the mirror waits to be paired: read its code now, then every 10 seconds for as long as this row is on the page. */
+  async _watchMusicCode(d, row, pair) {
+    const shown = pair.code + '|' + pair.error + '|' + !!pair.at;
+    for (;;) {
+      const wait = pair.at + 10000 - Date.now();
+      if (wait > 0) await new Promise((done) => setTimeout(done, wait));
+      else await (pair.req || (pair.req = this.ws({ type: 'glass_panes/mirror/status', display_id: d.id }).then((r) => {
+        pair.code = (r && r.ok && r.music && r.music.pairing_code) || '';
+        pair.error = r && r.ok ? '' : (r && r.error) || 'The mirror didn’t answer.';
+      }, (e) => { pair.code = ''; pair.error = (e && e.message) || String(e); }).then(() => { pair.at = Date.now(); pair.req = null; })));
+      if (!row.isConnected) return;
+      if (shown !== pair.code + '|' + pair.error + '|' + !!pair.at) { const next = this._musicRow(d); if (next) row.replaceWith(next); return; }
+    }
   }
 
   /**

@@ -51,7 +51,7 @@ from . import media as media_lib
 from . import photos as photos_lib
 from . import widget_ops
 from . import custom_widgets
-from .storage import BindingsStore, DisplayStore, DraftStore, GroupStore, MediaStore, PaneStore
+from .storage import BindingsStore, CardsStore, DisplayStore, DraftStore, GroupStore, MediaStore, PaneStore
 
 
 async def remove_user_by_id(hass: HomeAssistant, user_id: str | None) -> None:
@@ -111,6 +111,8 @@ class Manager:
         self.mirror_events = MirrorEvents(hass, self._mirror_target, before=self.forget_status_read)   # one waiting call per mirror that lists `events` (mirror_events.py)
         self._photo_lock = asyncio.Lock()                    # one picture is shrunk at a time, so a big folder cannot starve Home Assistant
         self._cards_lock = asyncio.Lock()                    # cards_dashboard.sync, one at a time
+        self._cards_store = CardsStore(hass)                  # what was last written to the cards dashboard
+        self._cards_edited = False                            # the cards dashboard holds something we did not write: left alone
         self.feed_cache: Any = None                           # feed_cache.FeedCache, made the first time an rss widget asks
         self.shared_sets: Any = None                          # shared_sets.SharedSets, made the first time someone opens Shared sets
         self.screen_schedule: Any = None                      # screen_schedule.ScreenSchedule, set up in __init__.py
@@ -430,26 +432,44 @@ class Manager:
 
     # ------------------------------------------------------------------ Home Assistant cards (ha_card; cards_dashboard.py)
 
-    async def sync_cards(self) -> str:
+    async def sync_cards(self, force: bool = False) -> str:
         """Bring the cards dashboard in step with the saved panes. Never raises: a failed write is logged and tried again at the
-        next pane change."""
+        next pane change. A dashboard a person edited is left alone and a repair issue asks what to do; `force` is their answer
+        that it may be replaced."""
         from . import cards_dashboard
 
         try:
             async with self._cards_lock:                       # one write at a time: the first load of the dashboard store is not cached
-                return await cards_dashboard.sync(self.hass, list(self.pane_store.panes.values()))
+                if not self._cards_store.loaded:
+                    await self._cards_store.async_load()
+                result = await cards_dashboard.sync(self.hass, list(self.pane_store.panes.values()), self._cards_store, force)
+                self._note_cards_edited(result == "edited")
+                return result
         except Exception:                                     # noqa: BLE001 - the dashboard store belongs to Home Assistant
             LOGGER.exception("Could not update the %s dashboard", cards_dashboard.URL_PATH)
             return "failed"
 
+    @callback
+    def _note_cards_edited(self, edited: bool) -> None:
+        """A repair issue (Settings > Repairs) while the cards dashboard is left alone because a person changed it; its fix flow is in
+        repairs.py. Gone once the dashboard is ours again, or deleted."""
+        self._cards_edited = edited
+        if not edited:
+            ir.async_delete_issue(self.hass, DOMAIN, "cards_dashboard_edited")
+            return
+        ir.async_create_issue(self.hass, DOMAIN, "cards_dashboard_edited", is_fixable=True, severity=ir.IssueSeverity.WARNING,
+                              translation_key="cards_dashboard_edited")
+
     def cards_status(self) -> dict[str, Any]:
         """{url_path, ready, state, count, template_clashes}: whether the cards dashboard exists and is ours to write (state ready,
-        missing or not_storage), how many card widgets the saved panes hold, and templates two cards bring with different contents."""
+        missing, not_storage or edited), how many card widgets the saved panes hold, and templates two cards bring with different contents."""
         from . import cards_dashboard
 
         panes = list(self.pane_store.panes.values())
         count = sum(1 for p in panes for w in p.get("widgets", []) if w.get("type") == "ha_card")
         state = cards_dashboard.state(self.hass)
+        if state == "ready" and self._cards_edited:
+            state = "edited"
         return {"url_path": cards_dashboard.URL_PATH, "title": cards_dashboard.TITLE, "icon": cards_dashboard.ICON,
                 "ready": state == "ready", "state": state, "count": count, "template_clashes": cards_dashboard.template_clashes(panes)}
 

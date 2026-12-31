@@ -1018,6 +1018,25 @@
     "panes_set_aside": {
       "title": "Some saved panes are hidden",
       "description": "This version of Lemon Glass Panes can't show these saved panes: {names}. They use a widget or setting it doesn't have, usually because they were made in a different build or a newer version. They are kept, not deleted: go back to the version they were made in and they show again. This message goes away once no pane is hidden."
+    },
+    "cards_dashboard_edited": {
+      "title": "The Lemon Glass Panes cards dashboard was changed",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "The Lemon Glass Panes cards dashboard was changed",
+            "description": "The dashboard \"Lemon Glass Panes cards\" (glass-panes-cards) has content Lemon Glass Panes didn't write, so it was left alone. Until you choose, card widgets you add or change in the builder don't reach the mirror.\n\nTo save your changes first, copy them to another dashboard.",
+            "menu_options": {
+              "replace": "Replace it with the cards from my panes",
+              "keep": "Keep it as it is"
+            }
+          }
+        },
+        "abort": {
+          "kept": "The dashboard stays as it is. Card widgets you add or change in the builder won't show on the mirror. You can replace the dashboard later from any card widget in the builder.",
+          "not_replaced": "The dashboard couldn't be replaced. Check the Home Assistant log for glass_panes, then try again."
+        }
+      }
     }
   }
 }

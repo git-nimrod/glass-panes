@@ -8,14 +8,16 @@ is copied or redrawn by us. The Android app's native renderer reads the card str
 - The dashboard is made once, by the builder, with Home Assistant's own `lovelace/dashboards/create` (a person is there to see it:
   it shows in Settings > Dashboards as "Lemon Glass Panes cards", out of the sidebar, open to every login so a mirror can show it).
   Home Assistant gives an integration no other way to make one. Until it exists, `sync` does nothing and reports it missing.
-- After that, every pane change rewrites its views (`build_config` below), only when something changed. A person who edits that
-  dashboard by hand loses the edit at the next pane change: the widgets are where the cards are kept.
+- After that, every pane change rewrites its views (`build_config` below), only when something changed. The integration remembers a
+  hash of what it last wrote (storage.CardsStore). A dashboard that no longer matches it was edited by a person, and one that had
+  content before the first write is somebody's own: neither is written over. A repair issue asks what to do (repairs.py).
 - button-card and decluttering-card read their templates from the dashboard the card is on, so a card picked from a dashboard brings
   those templates along (`options.templates`), and they are put at the top of this one.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any, Iterable
@@ -23,6 +25,7 @@ from typing import Any, Iterable
 from homeassistant.core import HomeAssistant
 
 from .const import LOGGER
+from .storage import CardsStore
 
 URL_PATH = "glass-panes-cards"
 TITLE = "Lemon Glass Panes cards"
@@ -142,9 +145,17 @@ def state(hass: HomeAssistant) -> str:
     return "ready" if getattr(board, "mode", None) == "storage" else "not_storage"
 
 
-async def sync(hass: HomeAssistant, panes: Iterable[dict[str, Any]]) -> str:
-    """Write the views for these panes into the dashboard. Returns 'saved', 'same', 'missing' (not made yet) or 'not_storage' (someone
-    made a YAML dashboard with our address: we never write over a file)."""
+def fingerprint(config: Any) -> str:
+    """A hash of a dashboard's config, the same whatever order its keys are in."""
+    return hashlib.sha256(json.dumps(config, sort_keys=True, default=str).encode()).hexdigest()
+
+
+async def sync(hass: HomeAssistant, panes: Iterable[dict[str, Any]], written: CardsStore, force: bool = False) -> str:
+    """Write the views for these panes into the dashboard. Returns 'saved', 'same', 'missing' (not made yet), 'not_storage' (someone
+    made a YAML dashboard with our address: we never write over a file) or 'edited' (it holds something this integration did not
+    write, so it is left alone). `force` writes over that too: only for a person who said so. Raises when the dashboard can't be read."""
+    from homeassistant.components.lovelace.const import ConfigNotFound
+
     dashboards = _dashboards(hass)
     board = dashboards.get(URL_PATH) if dashboards else None
     if board is None:
@@ -154,10 +165,15 @@ async def sync(hass: HomeAssistant, panes: Iterable[dict[str, Any]]) -> str:
     config = build_config(panes)
     try:
         current = await board.async_load(False)
-    except Exception:                                    # noqa: BLE001 - ConfigNotFound for a new dashboard, or a broken store
+    except ConfigNotFound:                               # just made, nothing in it yet
         current = None
     if current == config:
+        await written.async_remember(fingerprint(config))   # also how a dashboard from before 1.4.7 becomes a known one
         return "same"
+    empty = current is None or (written.last is None and current in ({}, {"views": []}))
+    if not (force or empty or fingerprint(current) == written.last):
+        return "edited"
     await board.async_save(config)
+    await written.async_remember(fingerprint(config))
     LOGGER.debug("Saved %d card views to the %s dashboard", len(config["views"]), URL_PATH)
     return "saved"

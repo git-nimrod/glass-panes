@@ -4,6 +4,8 @@ Four things are released separately, each with its own version numbers. [Compati
 
 ## Integration (what HACS installs)
 
+- [v1.4.7](v1.4.7.md)
+- [v1.4.6](v1.4.6.md)
 - [v1.4.5](v1.4.5.md)
 - [v1.4.4](v1.4.4.md)
 - [v1.4.3](v1.4.3.md)

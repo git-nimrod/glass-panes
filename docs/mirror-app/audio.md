@@ -36,7 +36,7 @@ On the VPY mirror, add the player once over SSH, from the kiosk's folder (it nee
 
 1. Turn on **Music Assistant player** on the mirror's device (**Settings > Devices & services > Lemon Glass Panes**, then the mirror's device), or on the mirror's page in the builder under **Speaker and voice**. It is off until you do.
 2. **2AO mirror:** add the mirror to Home Assistant's **ESPHome** integration if it isn't there yet: a **Discovered** card shows up under **Settings > Devices & services**; click **Add**. This is how Home Assistant hands Music Assistant the mirror's pairing key, so Music Assistant pairs with it by itself. If you already use the mirror's voice assistant or Bluetooth proxy, it is there already.
-   **VPY mirror:** the first time Music Assistant connects, it asks for a pairing code. The code shows on the mirror's page under the switch (and in the switch's `pairing_code` attribute); type it into Music Assistant.
+   **VPY mirror:** the first time Music Assistant connects, it asks for a pairing code. The code shows on the mirror's page under the switch; type it into Music Assistant.
 3. In Music Assistant, the mirror shows up as a player named after your mirror. Play to it, or add it to a group.
 
 The switch's **state** attribute, and the line under it on the mirror's page, say where it stands: looking for Music Assistant, waiting to be paired, ready, or playing.

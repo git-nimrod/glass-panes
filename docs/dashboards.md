@@ -23,7 +23,7 @@ To show a single card (a Mushroom chip, a mini-graph, a button-card, a power flo
 
 1. Open the pane and press **Edit**.
 2. Press **Add**, and on the **Widgets** tab add **Home Assistant card**.
-3. The first time, press **Set up cards**. This makes a dashboard called **Lemon Glass Panes cards** in **Settings > Dashboards**, hidden from the sidebar. Every card widget is one view in it, so Home Assistant draws the card with your HACS cards, theme and card-mod. Lemon Glass Panes keeps that dashboard up to date: change the cards in the builder, not there.
+3. The first time, press **Set up cards**. This makes a dashboard called **Lemon Glass Panes cards** in **Settings > Dashboards**, hidden from the sidebar. Every card widget is one view in it, so Home Assistant draws the card with your HACS cards, theme and card-mod. Lemon Glass Panes keeps that dashboard up to date: change the cards in the builder, not there. If someone does edit it, Lemon Glass Panes leaves it alone and asks what to do under **Settings > System > Repairs**. Until you choose, new card changes don't reach the mirror.
 4. Under **Pick from a dashboard**, choose the dashboard, the view and the card, then press **Use this card**. A button-card or decluttering-card brings the templates it uses along.
    Or open **Or paste a card** and paste the card's code (in Home Assistant, open the card's editor and choose **Show code editor**).
 5. Size the box and press **Save**. The card fits itself to the box. A card that keeps its own shape (a square button-card) gets narrower, centred in the box, when the box is too short for it.

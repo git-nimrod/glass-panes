@@ -16,7 +16,7 @@ For problems with the mirror itself (adb, the launch screen, presence), see the 
 
 | What you see | What to try |
 |---|---|
-| **Lemon Glass Panes** doesn't show up when you search HACS | It isn't in HACS's default list yet, so add it as a custom repository first: HACS > three-dot menu > **Custom repositories**, paste `https://github.com/git-nimrod/glass-panes`, type **Integration**. Then search again. Full steps: [Getting started, step 1](getting-started.md#1-install). |
+| **Lemon Glass Panes** doesn't show up when you search HACS or the Marketplace | It isn't in the default list yet, so add it by its link first. Home Assistant 2026.11 or newer: **Settings > Marketplace > Add from link**, paste `https://github.com/git-nimrod/glass-panes`. Home Assistant 2026.10: HACS > three-dot menu > **Custom repositories**, paste the same link, type **Integration**. Then search again. Full steps: [Getting started, step 1](getting-started.md#1-install). |
 | No **Lemon Glass Panes** in the sidebar | Add the integration first (**Settings > Devices & services > Add integration**). The sidebar item is for administrators only, so check you're signed in as one. Then reload the browser page. |
 | The builder is blank | Hard-reload the page (Ctrl+F5). Open the browser console (F12) and, if you see a red error, include it in an issue. Also check the Home Assistant log for `glass_panes`. |
 | The builder looks like an old version after an update | If the release notes say Python changed, restart Home Assistant. Then hard-reload once. |
@@ -120,7 +120,7 @@ Not with Home Assistant today: it can't restrict a user to certain entities. A d
 control anything (a login made before 1.0 is an ordinary user until you press **Replace** or pair again).
 
 ### How do I go back to an older version?
-- **The integration:** HACS > Lemon Glass Panes > the three dots > **Redownload**, pick the version, **Download**, then restart Home Assistant.
+- **The integration:** open Lemon Glass Panes in the Marketplace (**Settings > Marketplace**) > the three dots > **Install another version**, pick the version, then restart Home Assistant. On Home Assistant 2026.10: HACS > Lemon Glass Panes > the three dots > **Redownload**.
   Take a Home Assistant backup first if you go back to a version before 1.0.
 - **The mirror app:** run the action `glass_panes.rollback_mirror_app` with the mirror's display id (**Developer tools > Actions** in the
   sidebar). It goes back to the last version that ran well. The app also does this by itself if a new version keeps failing to start.

@@ -479,11 +479,12 @@ async def ws_cards_status(hass: HomeAssistant, connection, msg: dict[str, Any]) 
 
 
 @websocket_api.require_admin
-@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/cards/sync"})
+@websocket_api.websocket_command({Required("type"): f"{DOMAIN}/cards/sync", schema_lib.Optional("force"): bool})
 @websocket_api.async_response
 async def ws_cards_sync(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    """Write the saved panes' cards into that dashboard now (the builder asks right after it made the dashboard)."""
-    result = await _manager(hass).sync_cards()
+    """Write the saved panes' cards into that dashboard now (the builder asks right after it made the dashboard). `force` also replaces
+    a dashboard somebody edited; the builder sends it only after the person confirmed."""
+    result = await _manager(hass).sync_cards(msg.get("force", False))
     connection.send_result(msg["id"], {**_manager(hass).cards_status(), "result": result})
 
 
