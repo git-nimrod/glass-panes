@@ -13,15 +13,17 @@ You need:
 
 On Home Assistant 2026.11 or newer, HACS is built in and called the **Marketplace**:
 
-1. Go to **Settings > Marketplace** and select **Add from link** (top right).
-2. Paste `https://github.com/git-nimrod/glass-panes` and select **Add**. If it asks you to connect GitHub, do that first.
-3. Open **Lemon Glass Panes**, select **Install**, then restart Home Assistant (**Settings > System > Restart**).
+1. Go to **Settings > Marketplace** and search for **Lemon Glass Panes**. If it asks you to connect GitHub, do that first.
+2. Open it and select **Install**.
+3. Restart Home Assistant (**Settings > System > Restart**).
 
 On Home Assistant 2026.10, with HACS:
 
-1. Open the three-dot menu (top right) and choose **Custom repositories**.
-2. Paste `https://github.com/git-nimrod/glass-panes`, set the type to **Integration**, and click **Add**.
-3. Find **Lemon Glass Panes** in HACS, click **Download**, then restart Home Assistant.
+1. Open **HACS** and search for **Lemon Glass Panes**.
+2. Open it and click **Download**.
+3. Restart Home Assistant.
+
+Not in the search results? See [Troubleshooting](troubleshooting.md).
 
 Then, on either version:
 

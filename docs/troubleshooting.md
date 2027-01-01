@@ -16,7 +16,7 @@ For problems with the mirror itself (adb, the launch screen, presence), see the 
 
 | What you see | What to try |
 |---|---|
-| **Lemon Glass Panes** doesn't show up when you search HACS or the Marketplace | It isn't in the default list yet, so add it by its link first. Home Assistant 2026.11 or newer: **Settings > Marketplace > Add from link**, paste `https://github.com/git-nimrod/glass-panes`. Home Assistant 2026.10: HACS > three-dot menu > **Custom repositories**, paste the same link, type **Integration**. Then search again. Full steps: [Getting started, step 1](getting-started.md#1-install). |
+| **Lemon Glass Panes** doesn't show up when you search the Marketplace or HACS | It joined the default list on December 31, 2026, so restart Home Assistant to load the newest list, then search again. Still not there? Add it by its link, `https://github.com/git-nimrod/glass-panes`. Home Assistant 2026.11 or newer: **Settings > Marketplace > Add from link**. Home Assistant 2026.10: HACS > three-dot menu > **Custom repositories**, type **Integration**. |
 | No **Lemon Glass Panes** in the sidebar | Add the integration first (**Settings > Devices & services > Add integration**). The sidebar item is for administrators only, so check you're signed in as one. Then reload the browser page. |
 | The builder is blank | Hard-reload the page (Ctrl+F5). Open the browser console (F12) and, if you see a red error, include it in an issue. Also check the Home Assistant log for `glass_panes`. |
 | The builder looks like an old version after an update | If the release notes say Python changed, restart Home Assistant. Then hard-reload once. |
